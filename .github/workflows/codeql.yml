@@ -1,0 +1,70 @@
+# GitHub CodeQL (advanced setup) for Rust and GitHub Actions.
+# Rust uses build-mode: none (GA since 2025), so this job does not install
+# build dependencies or compile anything. The repository's CodeQL "Default
+# setup" must stay off (Settings > Code security > Code scanning); an enabled
+# default setup rejects this advanced workflow.
+name: CodeQL
+
+on:
+  # Docs-only changes skip this workflow.
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE*'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE*'
+  schedule:
+    # Wednesday 07:27 UTC, staggered from the Monday 06:27 audit cron.
+    - cron: "27 7 * * 3"
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: rust
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Covers the port once the bcachefs-tools fork is a submodule (no-op until then).
+          submodules: recursive
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"

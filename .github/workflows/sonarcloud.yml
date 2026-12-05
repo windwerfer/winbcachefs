@@ -1,0 +1,85 @@
+# CI-based SonarCloud analysis (clippy JSON + lcov). Called from CI on every
+# push and pull request, and runnable by hand. SonarCloud's Automatic Analysis
+# must be turned off (Administration > Analysis method) or the upload is
+# rejected, so the scan only runs once the repository variable
+# SONAR_CI_ANALYSIS is "true" (Settings > Secrets and variables > Actions >
+# Variables) and the SONAR_TOKEN secret exists. Until then it is skipped with
+# a notice; fork pull requests never get the secret and skip the same way.
+name: SonarCloud
+
+on:
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sonarcloud:
+    name: SonarCloud
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check for SONAR_TOKEN and CI analysis switch
+        id: token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_CI_ANALYSIS: ${{ vars.SONAR_CI_ANALYSIS }}
+        run: |
+          if [ "$SONAR_CI_ANALYSIS" != "true" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SONAR_CI_ANALYSIS is not 'true'; skipping the CI SonarCloud scan."
+          elif [ -n "$SONAR_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SONAR_TOKEN is not available (secret not set, or a fork pull request); skipping SonarCloud scan."
+          fi
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: steps.token.outputs.available == 'true'
+        with:
+          toolchain: 1.100.0
+          components: clippy, llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.token.outputs.available == 'true'
+        with:
+          key: sonar
+
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: steps.token.outputs.available == 'true'
+        with:
+          tool: cargo-llvm-cov
+
+      # JSON on stdout is what SonarCloud imports. The CI workflow already gates
+      # on `clippy -D warnings`; this report is for the scanner. Reports stay at
+      # the repo root and the scan step passes absolute paths.
+      - name: Clippy report
+        if: steps.token.outputs.available == 'true'
+        run: cargo clippy --workspace --all-targets --locked --message-format=json > clippy-report.json
+
+      - name: Coverage (lcov)
+        if: steps.token.outputs.available == 'true'
+        run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+
+      - name: Check reports
+        if: steps.token.outputs.available == 'true'
+        run: ls -la clippy-report.json lcov.info
+
+      - name: SonarCloud Scan
+        if: steps.token.outputs.available == 'true'
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.rust.clippyReport.reportPaths=${{ github.workspace }}/clippy-report.json
+            -Dsonar.rust.lcov.reportPaths=${{ github.workspace }}/lcov.info
