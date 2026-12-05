@@ -37,7 +37,7 @@ phase 2, a FUSE-style mount (WinFsp or a licence-compatible
 equivalent). No IFS/kernel driver, no Disk Management integration as a
 goal.
 
-## 2026-12-05 (adopted): two-tree layout, bcachefs-tools fork branch for port code
+## 2026-12-05 (superseded below): two-tree layout, bcachefs-tools fork branch for port code
 
 Control plane in this repo (winbcachefs). Port code on a `windows-user`
 branch of a bcachefs-tools fork (submodule or sibling clone at
@@ -108,4 +108,15 @@ real-device and encryption work now has its own phase.
 
 Contracts (`docs/contracts/`) change only with a decision entry. Style: upstream-bound code follows
 upstream; our own code follows the workspace lints (AGENTS.md §9). Stubs in the OS port fail loudly.
+
+## 2026-12-05 (adopted): the port is a patch series in this repository, not a fork
+
+On the owner's decision (via the manager): the port stays a patch series inside winbcachefs, applied
+on top of a pinned upstream `koverstreet/bcachefs-tools` commit (today `11c35f7`, recorded in
+`UPSTREAM`). `bcachefs-tools/` stays a gitignored clone of upstream; patches are exported with
+`git format-patch` into `patches/` and are the tracked source of truth. No fork and no submodule for
+now. This supersedes "two-tree layout, bcachefs-tools fork branch for port code" and the fork and
+submodule sections of `docs/agents/layout.md`. Reason: it is the cheapest shape to start with and it
+converts to a fork or an upstream PR series later without loss. Revisit when the patch series gets
+hard to rebase, or when we offer it upstream (phase 4).
 
