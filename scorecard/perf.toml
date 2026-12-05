@@ -1,0 +1,52 @@
+# Checklist: Performance. Never invent a number: a scenario the code cannot run is "missing" with the reason.
+area = "perf"
+title = "Performance"
+order = 8
+
+[[item]]
+id = "PERF-1"
+target = "Open an image and print the superblock"
+status = "missing"
+phase = 1
+gap = "G16"
+note = "not measurable yet: no reader exists; method in docs/performance.md"
+
+[[item]]
+id = "PERF-2"
+target = "List a 100000-entry directory"
+status = "missing"
+phase = 1
+gap = "G16"
+note = "not measurable yet: no reader and no big-dir image (TEST-1)"
+
+[[item]]
+id = "PERF-3"
+target = "Read a 1 GiB uncompressed file from an image on local SSD"
+status = "missing"
+phase = 1
+gap = "G16"
+note = "not measurable yet: no reader"
+
+[[item]]
+id = "PERF-4"
+target = "Read a 1 GiB zstd- and lz4-compressed file"
+status = "missing"
+phase = 1
+gap = "G16"
+note = "not measurable yet: compression library choice open (G3)"
+
+[[item]]
+id = "PERF-5"
+target = "Mount to first listing in Explorer"
+status = "missing"
+phase = 2
+gap = "G16"
+note = "not measurable yet: needs a Windows VM (G10)"
+
+[[item]]
+id = "PERF-6"
+target = "Sequential read through the mount versus the same image on Linux"
+status = "missing"
+phase = 2
+gap = "G16"
+note = "not measurable yet: needs a Windows VM (G10)"
