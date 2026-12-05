@@ -206,3 +206,48 @@ fn outside_a_git_checkout_verify_errors() {
     let t = common::TempDir::new("nogit");
     assert!(run(t.path(), &Opts::default()).is_err());
 }
+
+#[test]
+fn progress_gap_and_scorecard_problems_fail_verify() {
+    let t = common::good_repo("progress");
+    common::write(
+        t.path(),
+        "docs/gaps.md",
+        &common::gaps_doc().replace("### G1. First", "### G2. Other"),
+    );
+    common::write(t.path(), "ROADMAP.md", "# Roadmap\n");
+    common::write(
+        t.path(),
+        "scorecard/core.toml",
+        &common::CHECKLIST.replace("G1", "G9"),
+    );
+    let f = failures(&t);
+    assert!(
+        f.iter().any(|m| m.contains("ROADMAP.md: no status line")),
+        "{f:?}"
+    );
+    assert!(
+        f.iter()
+            .any(|m| m.contains("docs/gaps.md: G1 is in the summary table")),
+        "{f:?}"
+    );
+    assert!(f.iter().any(|m| m.contains("CORE-1 refers to G9")), "{f:?}");
+    assert!(
+        f.iter().any(|m| m.contains("docs/scorecard.md is stale")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn a_missing_progress_doc_or_checklist_dir_fails_verify() {
+    let t = common::good_repo("noprogress");
+    std::fs::remove_file(t.path().join("docs/parity.md")).unwrap();
+    std::fs::remove_dir_all(t.path().join("scorecard")).unwrap();
+    let f = failures(&t);
+    assert!(
+        f.iter()
+            .any(|m| m.contains("missing progress doc: docs/parity.md")),
+        "{f:?}"
+    );
+    assert!(f.iter().any(|m| m.starts_with("scorecard:")), "{f:?}");
+}

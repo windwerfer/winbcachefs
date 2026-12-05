@@ -71,6 +71,19 @@ pub fn commit_all(dir: &Path, msg: &str) {
 
 pub const SETTINGS: &str = "{\n  \"includeCoAuthoredBy\": false\n}\n";
 
+/// A progress document that passes the status-line check.
+pub const PROGRESS: &str = "# Doc\n\n> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** minor (test)\n\nBody.\n\n## Revision history\n\n| Date | Change | Summary |\n|---|---|---|\n| 2026-12-05 | minor | test |\n";
+
+/// A gap list with one gap, valid.
+pub fn gaps_doc() -> String {
+    format!(
+        "{PROGRESS}\n## Summary\n\n| # | Gap |\n|---|---|\n| G1 | First |\n\n### G1. First\n- **Missing:** all of it.\n"
+    )
+}
+
+/// One checklist file with one row referring to G1.
+pub const CHECKLIST: &str = "area = \"core\"\ntitle = \"Core\"\norder = 1\n\n[[item]]\nid = \"CORE-1\"\ntarget = \"The thing\"\nstatus = \"missing\"\nphase = 0\ngap = \"G1\"\nnote = \"not started\"\n";
+
 /// A repository that passes every hygiene gate.
 pub fn good_repo(tag: &str) -> TempDir {
     let t = TempDir::new(tag);
@@ -78,6 +91,12 @@ pub fn good_repo(tag: &str) -> TempDir {
     for f in xtask_lib::hygiene::REQUIRED_FILES {
         write(r, f, "# placeholder\n");
     }
+    for f in xtask_lib::progress::PROGRESS_DOCS {
+        write(r, f, PROGRESS);
+    }
+    write(r, "docs/gaps.md", &gaps_doc());
+    write(r, "scorecard/core.toml", CHECKLIST);
+    xtask_lib::scorecard::run(r, false).unwrap();
     write(r, ".claude/settings.json", SETTINGS);
     write(r, "HANDOFF.md", "# HANDOFF: first\n\nDone.\n");
     write(

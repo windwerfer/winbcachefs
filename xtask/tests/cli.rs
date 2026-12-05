@@ -33,6 +33,18 @@ fn verify_options_parse() {
 }
 
 #[test]
+fn scorecard_command_writes_checks_and_rejects_bad_flags() {
+    let t = common::good_repo("cmdscore");
+    cli::run_in(t.path(), &s(&["scorecard", "--check"])).unwrap();
+    std::fs::write(t.path().join("docs/scorecard.md"), "old").unwrap();
+    assert!(cli::run_in(t.path(), &s(&["scorecard", "--check"])).is_err());
+    cli::run_in(t.path(), &s(&["scorecard"])).unwrap();
+    cli::run_in(t.path(), &s(&["scorecard", "--check"])).unwrap();
+    assert!(cli::run_in(t.path(), &s(&["scorecard", "--bad"])).is_err());
+    assert!(cli::run_in(t.path(), &s(&["scorecard", "--check", "x"])).is_err());
+}
+
+#[test]
 fn unsafe_options_parse() {
     let o = cli::parse_unsafe(&s(&["--base", "main", "--dir", "a", "--dir", "b"])).unwrap();
     assert_eq!(o.base.as_deref(), Some("main"));
