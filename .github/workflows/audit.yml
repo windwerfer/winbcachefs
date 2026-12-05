@@ -1,0 +1,57 @@
+# Reusable supply-chain checks. Called from CI (every push and PR) and from
+# Build (artifacts are not produced unless this passes). Also runs weekly so
+# new advisories against existing pins are caught without a lockfile change.
+name: Audit
+
+on:
+  schedule:
+    # Monday 06:27 UTC. Off the hour to dodge the shared Actions rush.
+    - cron: "27 6 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      # cargo-audit refreshes the crates.io index when checking yanked crates.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-audit
+      # Default cargo-audit: fail on vulnerabilities, warn (do not fail) on
+      # yanked, unmaintained and unsound advisories.
+      - name: cargo audit (our workspace)
+        run: cargo audit
+      - name: cargo audit (bcachefs-tools lockfile)
+        run: |
+          if [ -f bcachefs-tools/Cargo.lock ]; then
+            cargo audit -f bcachefs-tools/Cargo.lock
+          else
+            echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (submodule not added yet); skipping, nothing is faked."
+          fi
+
+  # Root workspace only: upstream pins git dependencies on purpose, which the
+  # `sources` check rejects. The port's lockfile is covered by cargo audit above.
+  cargo-deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-deny
+      - name: cargo deny
+        run: cargo deny --all-features --locked check advisories bans licenses sources

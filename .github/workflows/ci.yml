@@ -1,0 +1,245 @@
+name: CI
+
+on:
+  # Docs-only changes skip this workflow.
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE*'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Our own tooling workspace (xtask): fmt, clippy -D warnings, tests, then the
+  # repository hygiene gates (required files, links, secrets, commit identity).
+  tooling:
+    name: Tooling (fmt, clippy, test, verify)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: fmt, clippy -D warnings, tests
+        run: cargo xtask ci
+      - name: Hygiene gates
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          case "$BEFORE" in
+            ""|0000000000000000000000000000000000000000) cargo xtask verify ;;
+            *) cargo xtask verify --range "$BEFORE..$AFTER" ;;
+          esac
+
+  workflows:
+    name: Lint workflows (actionlint)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: actionlint (pinned release, SHA-256 checked)
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 -o actionlint.tgz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz" | sha256sum -c -
+          tar xzf actionlint.tgz actionlint
+          ./actionlint -color
+
+  # Reports new `unsafe` sites against the base commit. Report only: unsafe is
+  # allowed in the Windows port where FFI needs it, but every new site is
+  # listed in the job summary and as an annotation, and goes into HANDOFF.md.
+  unsafe:
+    name: Unsafe report
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: unsafe
+      - name: Count unsafe sites
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          case "$BASE" in
+            ""|0000000000000000000000000000000000000000) BASE=HEAD~1 ;;
+          esac
+          cargo xtask unsafe-report --base "$BASE"
+
+  audit:
+    name: Audit
+    uses: ./.github/workflows/audit.yml
+
+  sonarcloud:
+    name: SonarCloud
+    needs: audit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sonarcloud.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  # Is the bcachefs-tools port tree (a submodule of the fork branch) present?
+  # Every port job below depends on this and is skipped, with a visible reason,
+  # until it is. Nothing is faked: no port job ever passes without running.
+  detect:
+    name: Detect port tree
+    runs-on: ubuntu-24.04
+    outputs:
+      port: ${{ steps.status.outputs.port }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: detect
+      - name: Port tree present?
+        id: status
+        run: cargo xtask port-status
+
+  port-skipped:
+    name: Port jobs (skipped)
+    needs: detect
+    if: needs.detect.outputs.port != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say why the port jobs did not run
+        run: |
+          msg="Port jobs skipped: bcachefs-tools/ is not present. Add the fork branch as a submodule (docs/agents/layout.md). Skipped jobs: native build, windows-gnu cross build, Wine tests, windows-msvc build. No checks are faked."
+          echo "::notice title=Port jobs skipped::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  # Native Linux build of the tools: the reference everything else is compared to.
+  port-native:
+    name: Port, native Linux build and tests
+    needs: detect
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install build dependencies (bcachefs-tools/INSTALL.md)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
+            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: port-native
+      - name: Build and test
+        working-directory: bcachefs-tools
+        run: |
+          cargo build --locked
+          cargo test --locked
+
+  # Cross build of the engine for Windows. Only `cargo check`: clippy on
+  # upstream code would report upstream's own warnings, not ours.
+  port-windows-gnu:
+    name: Port, x86_64-pc-windows-gnu cross build
+    needs: detect
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install MinGW and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 pkg-config libclang-dev
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: port-windows-gnu
+      - name: Cross check
+        working-directory: bcachefs-tools
+        run: cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
+
+  # Windows binaries run under Wine: image reader tests only (phase 1). Wine has
+  # no Windows kernel, so this says nothing about WinFsp or raw disks.
+  port-wine:
+    name: Port, tests under Wine
+    needs: detect
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER: wine64
+      RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install MinGW and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 pkg-config libclang-dev
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: port-wine
+      - name: Test the Windows build under Wine
+        working-directory: bcachefs-tools
+        run: cargo test --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel -- --test-threads=1
+
+  port-windows-msvc:
+    name: Port, windows-latest MSVC check
+    needs: detect
+    if: needs.detect.outputs.port == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: port-windows-msvc
+      - name: Check
+        working-directory: bcachefs-tools
+        run: cargo check --locked --target x86_64-pc-windows-msvc -p bcachefs-kernel

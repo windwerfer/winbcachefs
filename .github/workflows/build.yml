@@ -1,0 +1,187 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    # Docs-only pushes don't need a build. GitHub never applies path filters
+    # to tag pushes, so v* tags always build.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to main cancels the older build; tag builds always finish.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Artifacts are not produced unless the supply-chain checks pass.
+  audit:
+    name: Audit
+    uses: ./.github/workflows/audit.yml
+
+  # CI already scans branch pushes. Tags and manual Build runs would otherwise
+  # have no scan, because ci.yml does not run on those events.
+  sonarcloud:
+    name: SonarCloud
+    needs: audit
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sonarcloud.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  codeql:
+    name: CodeQL
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+
+  # The only real artifact until the port exists: our tooling binary, built
+  # on Linux and on Windows (the project targets Windows, so its own tooling
+  # must compile there too).
+  xtask:
+    name: xtask (${{ matrix.os }})
+    needs: audit
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: build-${{ matrix.os }}
+      - name: Build
+        run: cargo build --release --locked -p xtask
+      - name: Smoke test
+        run: cargo run --release --locked -p xtask -- port-status
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-${{ matrix.os }}
+          path: |
+            target/release/xtask
+            target/release/xtask.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  detect:
+    name: Detect port tree
+    runs-on: ubuntu-24.04
+    outputs:
+      port: ${{ steps.status.outputs.port }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: detect
+      - name: Port tree present?
+        id: status
+        run: cargo xtask port-status
+
+  port-skipped:
+    name: Port artifacts (skipped)
+    needs: detect
+    if: needs.detect.outputs.port != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say why no port artifacts were built
+        run: |
+          msg="Port artifacts skipped: bcachefs-tools/ is not present (docs/agents/layout.md). Not built: native Linux bcachefs, Windows bcachefs.exe, Wine smoke test. No artifacts are faked."
+          echo "::notice title=Port artifacts skipped::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  port-linux:
+    name: Port, native Linux bcachefs
+    needs: [audit, detect]
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
+            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: build-port-linux
+      - name: Build
+        working-directory: bcachefs-tools
+        run: cargo build --release --locked --bin bcachefs
+      - name: Smoke test
+        working-directory: bcachefs-tools
+        run: target/release/bcachefs version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bcachefs-linux-x86_64
+          path: bcachefs-tools/target/release/bcachefs
+          if-no-files-found: error
+          retention-days: 14
+
+  port-windows:
+    name: Port, Windows bcachefs.exe (cross, Wine smoke test)
+    needs: [audit, detect]
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Install MinGW and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 pkg-config libclang-dev
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bcachefs-tools
+          key: build-port-windows
+      - name: Cross build
+        working-directory: bcachefs-tools
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu --bin bcachefs
+      # Wine has no Windows kernel: this only shows the exe starts, not that
+      # any mount works.
+      - name: Smoke test under Wine
+        working-directory: bcachefs-tools
+        run: wine64 target/x86_64-pc-windows-gnu/release/bcachefs.exe version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bcachefs-windows-x86_64
+          path: bcachefs-tools/target/x86_64-pc-windows-gnu/release/bcachefs.exe
+          if-no-files-found: error
+          retention-days: 14
