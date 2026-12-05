@@ -1,3 +1,8 @@
 /bcachefs-tools/
 /target/
 *.img
+/prompts/*.json
+/prompts/*.err
+/.claude/*
+!/.claude/settings.json
+/images/
