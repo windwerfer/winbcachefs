@@ -16,12 +16,13 @@ this file wins.
 
 A userspace Windows port of [bcachefs-tools](https://github.com/koverstreet/bcachefs-tools).
 The filesystem engine in `fs/` is reused as-is. A new OS port,
-`os/windows_user`, stands next to `os/linux_user`. Phase 0 is a
-cross-compile spike; phase 1 is a Windows image reader under Wine; phase
-2 is a read-only WinFsp (or equivalent) mount in a real Windows VM;
-then we offer the port upstream via
-[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983).
-Write support is last and stays experimental for a long time.
+`os/windows_user`, stands next to `os/linux_user`. The phases are in
+[ROADMAP.md](ROADMAP.md): 0 cross-compile spike; 1 Windows image reader
+under Wine; 2 read-only WinFsp (or equivalent) mount in a real Windows
+VM; 3 real devices and the hard features (encryption, multi-device); 4
+offering the port upstream via
+[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983);
+5 write support, last and experimental for a long time.
 
 **Design priority: a rebasable, upstream-acceptable port.** Upstream
 moves very fast. Our hook in upstream files must stay tiny. All
@@ -38,14 +39,24 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
 
 ## Orientation, in this order
 
-1. This file.
-2. [docs/agents/decisions.md](docs/agents/decisions.md): frozen decisions. Do not reopen them without a new entry.
-3. [docs/agents/glossary.md](docs/agents/glossary.md): words we use precisely.
-4. [docs/agents/layout.md](docs/agents/layout.md): two-tree layout, rebase, what may be patched.
-5. [docs/agents/claude-loop.md](docs/agents/claude-loop.md): how sessions are run and verified.
-6. Upstream `bcachefs-tools/AGENTS.md`, then `bcachefs-tools/doc/build.md`.
-7. `HANDOFF.md` (newest section at the top) and `log/devlog.md`.
-8. The code you will touch, and its tests. Read before you edit.
+| Read | Why |
+|---|---|
+| This file | the rules that must not be broken |
+| [ROADMAP.md](ROADMAP.md) | one page: phases, stage gates, current focus |
+| [docs/gaps.md](docs/gaps.md) | every known shortfall, ranked: the work list to pick from |
+| [docs/scorecard.md](docs/scorecard.md) | generated checklist: what is `done`, `partial`, `missing`, with evidence |
+| [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace, and our approach |
+| [docs/contracts/](docs/contracts/README.md) | OS-backend interface, supported on-disk versions, test images, Windows semantics |
+| [docs/architecture.md](docs/architecture.md) | current state, parts, design rules, open decisions |
+| [docs/agents/decisions.md](docs/agents/decisions.md) | frozen decisions; do not reopen them without a new entry |
+| [docs/agents/glossary.md](docs/agents/glossary.md) | words we use precisely |
+| [docs/agents/layout.md](docs/agents/layout.md) | two-tree layout, rebase, what may be patched |
+| [docs/agents/claude-loop.md](docs/agents/claude-loop.md) | how sessions are run and verified |
+| [docs/development.md](docs/development.md) | commands: build, test, regenerate, check upstream facts |
+| [docs/hardening.md](docs/hardening.md), [docs/performance.md](docs/performance.md) | hostile-image rules; how a number may be measured |
+| Upstream `bcachefs-tools/AGENTS.md`, then `bcachefs-tools/doc/build.md` | upstream's rules for upstream-bound code |
+| `HANDOFF.md` (newest section on top) and `log/devlog.md` | where the last session stopped |
+| The code you will touch, and its tests | read before you edit |
 
 ## 1. Never break these
 
@@ -168,3 +179,58 @@ Everything else: decide, record the choice in HANDOFF, keep going.
 
 Show up with results, not a proposal. Until the manager asks, do not
 contact upstream.
+
+## 8. Picking work
+
+Priorities: the spike and measurement first (they decide everything else), then what blocks the
+current phase, then breadth.
+
+1. Read [ROADMAP.md](ROADMAP.md) (current focus), then [docs/gaps.md](docs/gaps.md). Take the
+   highest-ranked gap nobody is working on, unless the brief names one. Briefs cite gap ids (`G3`)
+   and scorecard row ids (`PORT-1-1`), not prose.
+2. Check [docs/scorecard.md](docs/scorecard.md) for the `missing` and `partial` rows of your phase.
+   Its numbers are measured or marked missing; prefer them to estimates.
+3. When your work proves a row, flip it in `scorecard/*.toml` with evidence (a command, a test, a
+   commit), run `cargo xtask scorecard`, and commit the regenerated `docs/scorecard.md`. Never write
+   a status in a hand-written doc: link the row id instead.
+4. Never invent a number. A figure with no measurement behind it is `not measurable yet`
+   ([docs/performance.md](docs/performance.md)). Estimates in hours are labelled as estimates.
+5. Corpus floors and parity numbers only go up. Lowering one is a `NEED_MANAGER` decision.
+
+## 9. Code style
+
+**Upstream-bound code** (anything under `bcachefs-tools/`, including all of `os/windows_user`):
+
+- Follow upstream's `rustfmt.toml` and `.editorconfig` on files **we add** (Rust: 4-space indent,
+  80 columns where it reads well). Never reformat, rename or tidy an upstream file; move-only and
+  format-only changes get their own commit.
+- Every new file starts `// SPDX-License-Identifier: GPL-2.0`. A module opens with a `//!` header
+  saying what it is for and how it differs from the Linux port, as upstream's do
+  (`//! Lockdep, for userspace: there's none, so every hook does nothing.`).
+- Comments explain *why*. No narrating comments, no `SAFETY:` comments, no analysis notes in `fs/` or
+  `os/` (they go in `docs/` or `log/`). No `mem::forget` without a specific reason.
+- `cfg(windows)` appears only inside `os/windows_user` and the front ends, never in `fs/`.
+- One thin layer wraps the Windows APIs; Windows errors map to the error type `fs/` expects in one
+  function. A stub fails loudly (contract: [os-backend](docs/contracts/os-backend.md)).
+- Match the surrounding upstream style for names, error handling and `x`-macros; copy what the
+  Linux port does for the same job before inventing a pattern.
+
+**Our own code** (`xtask/`, front-end crates, scripts):
+
+- Workspace lints in `Cargo.toml` and `clippy.toml` are the gate: no `unsafe`, and no `unwrap`,
+  `expect`, `panic`, `todo`, `unimplemented` or `unreachable` outside tests; functions under 100
+  lines and 7 arguments. Errors are `Result` with a message that says what to do next.
+- `rustfmt` defaults. Pure logic in library modules, thin `main`, so it is unit-testable. Keep
+  files to roughly 500 lines and split by responsibility (a soft limit, not yet a gate).
+- Tests sit beside behaviour; SonarCloud wants 80% coverage on new code.
+- Shell scripts: `set -euo pipefail`, non-interactive, never touch real devices.
+
+## 10. Progress documents
+
+`ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`, `docs/architecture.md`, `docs/performance.md`,
+`docs/hardening.md` and `docs/contracts/*` each carry a status line
+(`> **Last reviewed:** D · **Last updated:** D · **Change:** major|minor (summary)`) and a
+`## Revision history` table with a row for every change. Touch one, bump both. `cargo xtask verify`
+fails on a missing or stale status line, an inconsistent gap list, a scorecard row naming a gap
+that does not exist, or a stale `docs/scorecard.md`. A contract changes only with a dated entry in
+`docs/agents/decisions.md` (see [docs/contracts](docs/contracts/README.md)).

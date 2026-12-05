@@ -1,3 +1,45 @@
+# HANDOFF: progress documents adopted from PhotoCraft (2026-12-05)
+
+## Goal
+Deep study of /workspace/photocraft as the model for a large multi-week AI project; fold the parts
+that fit into winbcachefs's rules and docs.
+
+## Done
+- Study notes and a took / where-it-lives table: `docs/agents/prior-art.md` (new last section).
+- New: `ROADMAP.md` (phases 0-5, stage gates W1-W13, current focus), `docs/gaps.md` (G1-G16),
+  `docs/parity.md`, `docs/architecture.md`, `docs/performance.md`, `docs/hardening.md`,
+  `docs/development.md`, `docs/contracts/{README,os-backend,on-disk-format,test-images,windows-semantics}.md`,
+  `scorecard/*.toml` (69 rows, 8 areas) and the generated `docs/scorecard.md`.
+- `xtask`: `cargo xtask scorecard [--check]`, and `verify` now checks the status line and revision
+  history of every progress doc, gap-list consistency, scorecard validity and that rows name real gaps.
+  New dependencies: `toml`, `serde` (xtask only).
+- `AGENTS.md` gained the orientation table, section 8 Picking work, 9 Code style, 10 Progress
+  documents; six dated entries in `docs/agents/decisions.md`; glossary terms.
+
+## Facts read from upstream at 11c35f7 (2026-12-04), now in the docs
+- OS-port hook: `fs/mod.rs:222-224`; 41 modules in `os/linux_user/mod.rs`.
+- `MetadataVersion::MIN` = 0.14, `CURRENT` = 1.40; `sb_compatible` in `fs/sb/io.rs` already refuses
+  versions outside the range. `bcachefs format --version` and `--source` exist (corpus recipe).
+- Linux-only dependencies: liburcu, lz4/zlib/zstd C libs through bindgen, io_uring, linux-keyutils,
+  fuser, rsblkid. `crypto` is pure RustCrypto.
+
+## Decisions
+- Statuses live only in the scorecard; hand-written docs link row ids.
+- Hours are uncalibrated estimates (summed in ROADMAP: alpha 150-415 h, read-only beta 320-855 h).
+
+## Open questions (owner)
+- WinFsp licence call, Windows machine, corpus repository name, any real-device test.
+- Dependency review needs the repository's dependency graph enabled (it returned 403 on a
+  Dependabot PR).
+- The first Dependabot PR failed the commit-identity gate on its stale merge ref; it passes after a
+  rebase onto current `main` (`@dependabot rebase`).
+- The box still lacks the windows-gnu target, MinGW and Wine (phase 0 prerequisite).
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`, `cargo xtask scorecard --check`.
+
+---
+
 # HANDOFF: CI and tooling setup (2026-12-05)
 
 Newest section on top; older sections stay below.

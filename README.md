@@ -31,13 +31,32 @@ devcontainer and the tooling and CI only. There is no filesystem code yet.**
 |---|---|---|
 | 0 | Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | not started |
 | 1 | Windows image reader (`bcachefs` reading an image file), tested under Wine | not started |
-| 2 | Read-only WinFsp mount, in a real Windows VM, then on a scratch disk | not started |
-| 3 | Offer the port upstream (issue #983) | not started |
-| 4 | Write support (experimental) | not started |
+| 2 | Read-only WinFsp mount, in a real Windows VM | not started |
+| 3 | Real devices (read-only) and the hard features: encryption, multi-device | not started |
+| 4 | Offer the port upstream (issue #983) | not started |
+| 5 | Write support (experimental) | not started |
+
+The one-page plan, with the stage gates that must pass before this project may call itself
+alpha or beta, is [ROADMAP.md](ROADMAP.md). The ranked list of what is missing is
+[docs/gaps.md](docs/gaps.md), and the generated, evidence-based checklist is
+[docs/scorecard.md](docs/scorecard.md).
 
 This is experimental software for a filesystem that upstream itself still marks
 as fast-moving. Nothing here touches a real disk, and until a read-only mount has
 been tested on scratch drives you should not point it at data you care about.
+
+## Documents
+
+| Document | What it answers |
+|---|---|
+| [ROADMAP.md](ROADMAP.md) | Phases, stage gates, current focus, estimates |
+| [docs/gaps.md](docs/gaps.md) | Every known shortfall, ranked |
+| [docs/scorecard.md](docs/scorecard.md) | What is done, partial or missing, with evidence (generated) |
+| [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace |
+| [docs/contracts/](docs/contracts/README.md) | OS-backend interface, supported on-disk versions, test images, Windows semantics |
+| [docs/architecture.md](docs/architecture.md) | Parts, design rules, open decisions |
+| [docs/hardening.md](docs/hardening.md), [docs/performance.md](docs/performance.md) | Hostile images; how a number may be measured |
+| [docs/development.md](docs/development.md) | Commands |
 
 ## How it is developed
 
@@ -58,8 +77,10 @@ Every push to `main` runs these checks, and anyone can read the results in the
   use `unwrap`/`panic` outside tests), with about 95% line coverage.
 - **Repository hygiene** (`cargo xtask verify`): required files exist, documentation
   links resolve, no disk images or large files are committed, no token or private
-  key is committed, and every commit carries the project identity and no AI
-  attribution trailer.
+  key is committed, every commit carries the project identity and no AI
+  attribution trailer, every progress document has a dated status line and a
+  revision history, the gap list is consistent, and the generated scorecard is
+  current.
 - **Workflow lint.** `actionlint` over all GitHub Actions files; third-party actions
   are pinned to full commit SHAs and kept current by Dependabot.
 - **Supply chain.** `cargo audit` (RustSec advisories) and `cargo deny`
@@ -91,7 +112,8 @@ submodule so it stays rebasable on upstream; see
 
 ```sh
 cargo xtask ci        # fmt, clippy -D warnings, tests
-cargo xtask verify    # hygiene gates
+cargo xtask verify    # hygiene gates, progress documents, scorecard check
+cargo xtask scorecard # regenerate docs/scorecard.md from scorecard/*.toml
 scripts/verify.sh 0   # both, plus the phase checks
 ```
 
