@@ -74,6 +74,17 @@ fn disk_images_are_forbidden() {
 fn commits_need_the_right_author_and_no_ai_attribution() {
     assert!(commit_violations(REQUIRED_AUTHOR, "Add things\n\nBody text").is_empty());
     assert_eq!(commit_violations("Someone <a@b.c>", "msg").len(), 1);
+    assert_eq!(
+        commit_violations(
+            "dependabot <49699333+dependabot@users.noreply.github.com>",
+            "msg"
+        )
+        .len(),
+        1
+    );
+    for bot in ALLOWED_BOT_AUTHORS {
+        assert!(commit_violations(bot, "Bump a from 1 to 2").is_empty());
+    }
     let bad = "msg\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nGenerated with a tool";
     assert_eq!(commit_violations(REQUIRED_AUTHOR, bad).len(), 2);
     let human = "msg\n\nCo-authored-by: Alice <alice@example.org>";

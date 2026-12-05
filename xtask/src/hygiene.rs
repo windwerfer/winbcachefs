@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 /// The only commit identity allowed (AGENTS.md §4).
 pub const REQUIRED_AUTHOR: &str = "Thomas Grok Bot Barth <windwerfer@gmail.com>";
 
+/// Dependabot's own pull-request commits (action pins, Cargo.lock bumps) keep
+/// their bot author; they are dependency bumps, not agent work.
+pub const ALLOWED_BOT_AUTHORS: &[&str] =
+    &["dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"];
+
 /// Files every checkout must have.
 pub const REQUIRED_FILES: &[&str] = &[
     "AGENTS.md",
@@ -168,7 +173,7 @@ pub fn forbidden_extension(path: &str) -> bool {
 #[must_use]
 pub fn commit_violations(author: &str, message: &str) -> Vec<String> {
     let mut v = Vec::new();
-    if author != REQUIRED_AUTHOR {
+    if author != REQUIRED_AUTHOR && !ALLOWED_BOT_AUTHORS.contains(&author) {
         v.push(format!(
             "author is '{author}', expected '{REQUIRED_AUTHOR}'"
         ));
