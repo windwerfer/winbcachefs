@@ -1,0 +1,174 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::fs;
+use xtask_lib::{ci, cli, port};
+
+fn s(items: &[&str]) -> Vec<String> {
+    items.iter().map(|i| (*i).to_owned()).collect()
+}
+
+#[test]
+fn unknown_or_missing_command_prints_usage() {
+    let t = common::TempDir::new("usage");
+    for args in [s(&[]), s(&["bogus"])] {
+        let err = cli::run_in(t.path(), &args).unwrap_err();
+        assert!(err.starts_with("usage: cargo xtask"));
+    }
+}
+
+#[test]
+fn verify_options_parse() {
+    let o = cli::parse_verify(&s(&["--phase", "2", "--range", "a..b"])).unwrap();
+    assert_eq!((o.phase, o.range.as_deref()), (2, Some("a..b")));
+    assert_eq!(cli::parse_verify(&[]).unwrap().phase, 0);
+    for bad in [
+        s(&["--phase"]),
+        s(&["--phase", "x"]),
+        s(&["--range"]),
+        s(&["--nope"]),
+    ] {
+        assert!(cli::parse_verify(&bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn unsafe_options_parse() {
+    let o = cli::parse_unsafe(&s(&["--base", "main", "--dir", "a", "--dir", "b"])).unwrap();
+    assert_eq!(o.base.as_deref(), Some("main"));
+    assert_eq!(o.dirs, s(&["a", "b"]));
+    for bad in [s(&["--base"]), s(&["--dir"]), s(&["--what"])] {
+        assert!(cli::parse_unsafe(&bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn verify_command_succeeds_on_a_clean_repo_and_fails_on_a_dirty_one() {
+    let t = common::good_repo("cmdverify");
+    cli::run_in(t.path(), &s(&["verify", "--phase", "0"])).unwrap();
+    fs::remove_file(t.path().join("LICENSE")).unwrap();
+    let err = cli::run_in(t.path(), &s(&["verify"])).unwrap_err();
+    assert!(err.contains("hygiene check(s) failed"));
+    assert!(cli::run_in(t.path(), &s(&["verify", "--bad"])).is_err());
+}
+
+#[test]
+fn unsafe_report_writes_a_summary_and_never_fails_on_findings() {
+    let t = common::TempDir::new("cmdunsafe");
+    let r = t.path();
+    common::init_repo(r);
+    common::write(r, "port/a.rs", "unsafe fn a() {}\n");
+    common::commit_all(r, "first");
+    common::write(r, "port/b.rs", "unsafe fn b() {}\n");
+    let summary = r.join("summary.md");
+    let text = cli::unsafe_report(
+        r,
+        &s(&["--dir", "port", "--dir", "absent", "--base", "HEAD"]),
+        Some(&summary),
+    )
+    .unwrap();
+    assert!(text.contains("| port/b.rs | 1 | 1 |"), "{text}");
+    assert!(
+        fs::read_to_string(&summary)
+            .unwrap()
+            .contains("## Unsafe report")
+    );
+    let nobase =
+        cli::unsafe_report(r, &s(&["--dir", "port", "--base", "no-such-rev"]), None).unwrap();
+    assert!(nobase.contains("No baseline revision available"));
+    let plain = cli::unsafe_report(r, &s(&["--dir", "port"]), None).unwrap();
+    assert!(plain.contains("Unsafe lines now: **2**"));
+    cli::run_in(r, &s(&["unsafe-report", "--dir", "port"])).unwrap();
+    assert!(cli::unsafe_report(r, &s(&["--bogus"]), None).is_err());
+}
+
+#[test]
+fn port_status_follows_the_presence_of_the_port_tree() {
+    let t = common::TempDir::new("port");
+    let (present, reason) = port::status(t.path());
+    assert!(!present);
+    assert!(reason.contains("No port checks are faked"));
+    common::write(t.path(), "bcachefs-tools/Cargo.toml", "[package]\n");
+    assert!(port::status(t.path()).0);
+    assert_eq!(port::output_line(true), "port=true");
+
+    let out = t.path().join("gh-output");
+    assert!(port::report(t.path(), Some(&out)).unwrap());
+    assert_eq!(fs::read_to_string(&out).unwrap(), "port=true\n");
+    assert!(port::report(t.path(), None).unwrap());
+    assert!(port::report(t.path(), Some(&t.path().join("no/such/dir/out"))).is_err());
+    cli::run_in(t.path(), &s(&["port-status"])).unwrap();
+}
+
+#[test]
+fn the_gate_runs_fmt_clippy_and_test_in_order() {
+    let steps = ci::steps();
+    let names: Vec<_> = steps.iter().map(|x| x.name).collect();
+    assert_eq!(names, ["fmt", "clippy", "test"]);
+    assert!(steps[1].args.contains(&"-D"));
+}
+
+#[test]
+fn steps_stop_at_the_first_failure() {
+    let steps = ci::steps();
+    let mut seen = Vec::new();
+    let mut runner = |step: &ci::Step| {
+        seen.push(step.name);
+        if step.name == "clippy" {
+            Err("clippy failed".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    let err = ci::run_steps(&steps, &mut runner).unwrap_err();
+    assert!(err.contains("clippy failed") && err.contains("passed so far: fmt"));
+    assert_eq!(seen, ["fmt", "clippy"]);
+    let mut ok = |_: &ci::Step| Ok(());
+    assert_eq!(
+        ci::run_steps(&steps, &mut ok).unwrap(),
+        ["fmt", "clippy", "test"]
+    );
+}
+
+#[test]
+fn exec_reports_success_failure_and_missing_programs() {
+    let step = |program, args| ci::Step {
+        name: "t",
+        program,
+        args,
+    };
+    ci::exec(&step("cargo", vec!["--version"])).unwrap();
+    assert!(
+        ci::exec(&step("cargo", vec!["definitely-not-a-subcommand"]))
+            .unwrap_err()
+            .contains("failed")
+    );
+    assert!(
+        ci::exec(&step("no-such-program-xyz", vec![]))
+            .unwrap_err()
+            .contains("cannot start")
+    );
+}
+
+#[test]
+fn git_helpers_parse_logs_and_fail_cleanly() {
+    use xtask_lib::git;
+    let t = common::good_repo("githelp");
+    let commits = git::commits(t.path(), None).unwrap();
+    assert_eq!(commits.len(), 1);
+    assert_eq!(
+        commits[0].author,
+        "Thomas Grok Bot Barth <windwerfer@gmail.com>"
+    );
+    assert!(git::rev_exists(t.path(), "HEAD"));
+    assert!(!git::rev_exists(t.path(), "nope"));
+    assert!(git::parse_log("").is_empty());
+    assert!(git::parse_log("\x1f\x1f\x1e").is_empty());
+    assert!(git::git(t.path(), &["no-such-subcommand"]).is_err());
+    assert!(
+        git::tracked_files(t.path())
+            .unwrap()
+            .contains(&"AGENTS.md".to_owned())
+    );
+    assert!(git::commits(t.path(), Some("bad-range")).is_err());
+}

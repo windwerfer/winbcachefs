@@ -1,0 +1,88 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use std::path::Path;
+use xtask_lib::hygiene::*;
+
+#[test]
+fn missing_files_lists_only_absent_ones() {
+    let t = common::TempDir::new("missing");
+    common::write(t.path(), "a.md", "x");
+    let missing = missing_files(t.path(), &["a.md", "b.md", "dir/c.md"]);
+    assert_eq!(missing, vec!["b.md".to_owned(), "dir/c.md".to_owned()]);
+}
+
+#[test]
+fn settings_must_disable_coauthor_trailer() {
+    assert!(check_settings("{\"includeCoAuthoredBy\":false}").is_ok());
+    assert!(check_settings("{ \"includeCoAuthoredBy\" : false }").is_ok());
+    assert!(check_settings("{\"includeCoAuthoredBy\": true}").is_err());
+    assert!(check_settings("{}").is_err());
+}
+
+#[test]
+fn handoff_needs_a_top_heading() {
+    let ok =
+        check_handoff("\n# HANDOFF: one\n\ntext\n\n# HANDOFF: older\nNEED_MANAGER old\n").unwrap();
+    assert_eq!(ok.title, "HANDOFF: one");
+    assert!(!ok.need_manager, "only the newest section counts");
+    let ask = check_handoff("# HANDOFF: now\nNEED_MANAGER: which device?\n").unwrap();
+    assert!(ask.need_manager);
+    assert!(check_handoff("no heading\n# later\n").is_err());
+    assert!(check_handoff("").is_err());
+}
+
+#[test]
+fn link_targets_skip_fences_external_and_anchors() {
+    let md = "[a](docs/a.md) and [b](https://x.org/y) [c](#top) [d](b.md#frag) [e](mailto:x@y.z)\n\
+              ```\n[no](ignored.md)\n```\n[f](c.md \"title\")\n[broken](oops";
+    assert_eq!(link_targets(md), vec!["docs/a.md", "b.md", "c.md"]);
+}
+
+#[test]
+fn broken_links_resolve_relative_to_the_file() {
+    let exists = |p: &Path| p == Path::new("docs/agents/decisions.md");
+    let md = "[ok](decisions.md) [bad](nope.md)";
+    let broken = broken_links(Path::new("docs/agents/layout.md"), md, &exists);
+    assert_eq!(broken, vec!["docs/agents/layout.md -> nope.md".to_owned()]);
+    assert!(broken_links(Path::new("x.md"), "", &exists).is_empty());
+}
+
+#[test]
+fn secrets_are_found_but_prefix_mentions_are_not() {
+    let token = format!("{}{}", ["gh", "p_"].concat(), "a".repeat(30));
+    assert_eq!(secret_hits(&format!("token = {token}")).len(), 1);
+    let pat = format!("{}{}", ["github", "_pat_"].concat(), "B1".repeat(15));
+    assert_eq!(secret_hits(&pat).len(), 1);
+    assert!(secret_hits(&["see the gh", "p_ prefix in docs"].concat()).is_empty());
+    let key = ["-----BEGIN", " RSA PRIVATE KEY-----"].concat();
+    assert_eq!(secret_hits(&key), vec!["private key block".to_owned()]);
+    assert!(secret_hits("nothing to see").is_empty());
+}
+
+#[test]
+fn disk_images_are_forbidden() {
+    for f in ["a.img", "dir/b.QCOW2", "c.iso", "d.vhdx"] {
+        assert!(forbidden_extension(f), "{f}");
+    }
+    for f in ["a.rs", "img", "images/readme.md", "noext"] {
+        assert!(!forbidden_extension(f), "{f}");
+    }
+}
+
+#[test]
+fn commits_need_the_right_author_and_no_ai_attribution() {
+    assert!(commit_violations(REQUIRED_AUTHOR, "Add things\n\nBody text").is_empty());
+    assert_eq!(commit_violations("Someone <a@b.c>", "msg").len(), 1);
+    let bad = "msg\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nGenerated with a tool";
+    assert_eq!(commit_violations(REQUIRED_AUTHOR, bad).len(), 2);
+    let human = "msg\n\nCo-authored-by: Alice <alice@example.org>";
+    assert!(commit_violations(REQUIRED_AUTHOR, human).is_empty());
+}
+
+#[test]
+fn sonar_scope_is_forced_when_a_submodule_exists() {
+    assert!(sonar_scope_ok(false, "").is_ok());
+    assert!(sonar_scope_ok(true, "sonar.exclusions=bcachefs-tools/**").is_ok());
+    assert!(sonar_scope_ok(true, "sonar.exclusions=target/**").is_err());
+}

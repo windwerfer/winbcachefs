@@ -1,0 +1,127 @@
+//! `cargo xtask verify`: repository hygiene gates run after every session.
+
+use crate::{git, hygiene, port};
+use std::fs;
+use std::path::Path;
+
+/// Options of `verify`.
+#[derive(Debug, Default, Clone)]
+pub struct Opts {
+    pub phase: u32,
+    pub range: Option<String>,
+}
+
+/// Failures stop the gate; notes are information for the manager.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub failures: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl Report {
+    fn fail(&mut self, msg: impl Into<String>) {
+        self.failures.push(msg.into());
+    }
+    fn note(&mut self, msg: impl Into<String>) {
+        self.notes.push(msg.into());
+    }
+}
+
+fn read(root: &Path, rel: &str) -> Option<String> {
+    fs::read_to_string(root.join(rel)).ok()
+}
+
+fn check_docs(root: &Path, report: &mut Report) {
+    for f in hygiene::missing_files(root, hygiene::REQUIRED_FILES) {
+        report.fail(format!("missing required file: {f}"));
+    }
+    if let Some(s) = read(root, ".claude/settings.json")
+        && let Err(e) = hygiene::check_settings(&s)
+    {
+        report.fail(e);
+    }
+    match read(root, "HANDOFF.md").map(|t| hygiene::check_handoff(&t)) {
+        Some(Ok(h)) => {
+            report.note(format!("HANDOFF top section: {}", h.title));
+            if h.need_manager {
+                report.note("HANDOFF top section asks for NEED_MANAGER: pause the loop");
+            }
+        }
+        Some(Err(e)) => report.fail(e),
+        None => {}
+    }
+    let sonar = read(root, "sonar-project.properties").unwrap_or_default();
+    if let Err(e) = hygiene::sonar_scope_ok(root.join(".gitmodules").is_file(), &sonar) {
+        report.fail(e);
+    }
+}
+
+fn markdown_files(tracked: &[String]) -> impl Iterator<Item = &String> {
+    tracked
+        .iter()
+        .filter(|f| f.ends_with(".md") && !f.starts_with("bcachefs-tools/"))
+}
+
+fn check_tracked(root: &Path, tracked: &[String], report: &mut Report) {
+    for f in tracked {
+        if hygiene::forbidden_extension(f) {
+            report.fail(format!("disk image tracked in git: {f}"));
+        }
+        let path = root.join(f);
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if meta.len() > hygiene::MAX_TRACKED_BYTES {
+            report.fail(format!("tracked file over 5 MB: {f}"));
+            continue;
+        }
+        if let Ok(text) = fs::read_to_string(&path) {
+            for hit in hygiene::secret_hits(&text) {
+                report.fail(format!("secret-looking string ({hit}) in {f}"));
+            }
+        }
+    }
+    let exists = |p: &Path| root.join(p).exists();
+    for f in markdown_files(tracked) {
+        if let Some(text) = read(root, f) {
+            for b in hygiene::broken_links(Path::new(f), &text, &exists) {
+                report.fail(format!("broken link: {b}"));
+            }
+        }
+    }
+}
+
+fn check_commits(root: &Path, range: Option<&str>, report: &mut Report) {
+    match git::commits(root, range) {
+        Ok(commits) => {
+            report.note(format!("checked {} commit(s)", commits.len()));
+            for c in commits {
+                for v in hygiene::commit_violations(&c.author, &c.message) {
+                    report.fail(format!("commit {}: {v}", &c.sha[..c.sha.len().min(10)]));
+                }
+            }
+        }
+        Err(e) => report.note(format!("commit check skipped: {e}")),
+    }
+}
+
+/// Run all hygiene gates.
+///
+/// # Errors
+/// When the tracked-file list cannot be read (not a git checkout).
+pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
+    let mut report = Report::default();
+    let tracked = git::tracked_files(root)?;
+    check_docs(root, &mut report);
+    check_tracked(root, &tracked, &mut report);
+    check_commits(root, opts.range.as_deref(), &mut report);
+    let (present, reason) = port::status(root);
+    report.note(format!(
+        "phase {}: port present = {present} ({reason})",
+        opts.phase
+    ));
+    Ok(report)
+}
