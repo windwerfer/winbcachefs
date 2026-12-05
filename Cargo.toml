@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["xtask"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-2.0-only"
+repository = "https://github.com/windwerfer/winbcachefs"
+
+# Our own Rust never panics and never uses unsafe (AGENTS.md §1.9).
+# The bcachefs-tools submodule (when present) is its own workspace.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+too_many_lines = "warn"
+too_many_arguments = "deny"

@@ -1,0 +1,208 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod common;
+
+use xtask_lib::verify::{Opts, run};
+
+fn failures(t: &common::TempDir) -> Vec<String> {
+    run(t.path(), &Opts::default()).unwrap().failures
+}
+
+#[test]
+fn a_clean_repo_passes() {
+    let t = common::good_repo("clean");
+    let report = run(
+        t.path(),
+        &Opts {
+            phase: 1,
+            range: None,
+        },
+    )
+    .unwrap();
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("HANDOFF top section: HANDOFF: first"))
+    );
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("phase 1: port present = false"))
+    );
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("checked 1 commit(s)"))
+    );
+}
+
+#[test]
+fn a_missing_file_and_a_bad_settings_file_fail() {
+    let t = common::good_repo("missing");
+    std::fs::remove_file(t.path().join("SECURITY.md")).unwrap();
+    common::write(t.path(), ".claude/settings.json", "{}");
+    let f = failures(&t);
+    assert!(f.iter().any(|m| m.contains("SECURITY.md")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("includeCoAuthoredBy")), "{f:?}");
+}
+
+#[test]
+fn handoff_without_heading_fails_and_need_manager_is_noted() {
+    let t = common::good_repo("handoff");
+    common::write(t.path(), "HANDOFF.md", "text only\n");
+    assert!(
+        failures(&t)
+            .iter()
+            .any(|m| m.contains("HANDOFF.md must start"))
+    );
+    common::write(
+        t.path(),
+        "HANDOFF.md",
+        "# HANDOFF: ask\nNEED_MANAGER: which?\n",
+    );
+    let report = run(t.path(), &Opts::default()).unwrap();
+    assert!(report.notes.iter().any(|n| n.contains("NEED_MANAGER")));
+}
+
+#[test]
+fn images_secrets_big_files_and_broken_links_fail() {
+    let t = common::good_repo("tracked");
+    let token = format!("{}{}", ["gh", "p_"].concat(), "z".repeat(30));
+    common::write(t.path(), "disk.img", "x");
+    common::write(t.path(), "notes/secret.txt", &format!("key {token}"));
+    common::write(t.path(), "docs/bad.md", "[x](missing/file.md)\n");
+    let big = vec![b'a'; 5 * 1024 * 1024 + 1];
+    std::fs::write(t.path().join("big.bin"), big).unwrap();
+    common::commit_all(t.path(), "Add bad things");
+    let f = failures(&t);
+    for needle in [
+        "disk image tracked in git: disk.img",
+        "secret-looking",
+        "broken link: docs/bad.md",
+        "over 5 MB: big.bin",
+    ] {
+        assert!(
+            f.iter().any(|m| m.contains(needle)),
+            "{needle} not in {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_wrong_author_or_ai_trailer_fails_the_commit_check() {
+    let t = common::good_repo("author");
+    common::write(t.path(), "x.txt", "x");
+    common::git(t.path(), &["add", "-A"]);
+    common::git(
+        t.path(),
+        &[
+            "-c",
+            "user.name=Other",
+            "-c",
+            "user.email=o@example.org",
+            "commit",
+            "-q",
+            "--author=Other <o@example.org>",
+            "-m",
+            "Bad\n\nCo-Authored-By: Claude <c@example.org>",
+        ],
+    );
+    let f = failures(&t);
+    assert!(
+        f.iter()
+            .any(|m| m.contains("author is 'Other <o@example.org>'")),
+        "{f:?}"
+    );
+    assert!(
+        f.iter().any(|m| m.contains("AI co-author trailer")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn a_range_checks_every_commit_in_it() {
+    let t = common::good_repo("range");
+    common::write(t.path(), "x.txt", "x");
+    common::commit_all(t.path(), "Second");
+    let opts = Opts {
+        phase: 0,
+        range: Some("HEAD~1..HEAD".to_owned()),
+    };
+    assert!(
+        run(t.path(), &opts)
+            .unwrap()
+            .notes
+            .iter()
+            .any(|n| n.contains("checked 1 commit(s)"))
+    );
+    let all = Opts {
+        phase: 0,
+        range: Some("HEAD".to_owned()),
+    };
+    assert!(
+        run(t.path(), &all)
+            .unwrap()
+            .notes
+            .iter()
+            .any(|n| n.contains("checked 2 commit(s)"))
+    );
+    let bad = Opts {
+        phase: 0,
+        range: Some("no-such-rev..HEAD".to_owned()),
+    };
+    assert!(
+        run(t.path(), &bad)
+            .unwrap()
+            .notes
+            .iter()
+            .any(|n| n.contains("commit check skipped"))
+    );
+}
+
+#[test]
+fn a_submodule_forces_the_sonar_decision() {
+    let sub = common::TempDir::new("vsub");
+    common::init_repo(sub.path());
+    common::write(sub.path(), "Cargo.toml", "[package]\n");
+    common::commit_all(sub.path(), "sub");
+    let t = common::good_repo("gitmodules");
+    common::git(
+        t.path(),
+        &[
+            "submodule",
+            "add",
+            "-q",
+            &sub.path().to_string_lossy(),
+            "bcachefs-tools",
+        ],
+    );
+    common::commit_all(t.path(), "Add the port");
+    let f = failures(&t);
+    assert!(
+        f.iter().any(|m| m.contains("sonar-project.properties")),
+        "{f:?}"
+    );
+    common::write(
+        t.path(),
+        "sonar-project.properties",
+        "sonar.exclusions=bcachefs-tools/**\n",
+    );
+    common::commit_all(t.path(), "Decide Sonar scope");
+    let report = run(t.path(), &Opts::default()).unwrap();
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("port present = true"))
+    );
+}
+
+#[test]
+fn outside_a_git_checkout_verify_errors() {
+    let t = common::TempDir::new("nogit");
+    assert!(run(t.path(), &Opts::default()).is_err());
+}
