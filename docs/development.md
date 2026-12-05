@@ -1,0 +1,80 @@
+# Development guide
+
+How to build, test and check this repository. Rules live in [AGENTS.md](../AGENTS.md); this file is
+the commands. It is not a progress document: it carries no status line.
+
+## Where things run
+
+| What | Where | Notes |
+|---|---|---|
+| Our tooling (`xtask`), docs checks, scorecard | any Linux box or the devcontainer | needs only the pinned Rust toolchain |
+| Spike and Linux oracle builds of upstream | cloud box | `bcachefs-tools/` is a gitignored clone until the submodule exists |
+| Windows `.exe` tests | Wine, in the devcontainer or after installing it | proves nothing about WinFsp or raw disks |
+| WinFsp mount, real devices | a real Windows machine or VM | not available yet (G10) |
+
+The box today lacks the `x86_64-pc-windows-gnu` target, MinGW and Wine (see the last section of
+[claude-loop](agents/claude-loop.md)). `.devcontainer-bcachefs/` installs them; copy it to
+`.devcontainer/` on the machine that will do the Windows work.
+
+## Environment
+
+```sh
+export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target   # never under /workspace (a build is several GB)
+export GIT_PAGER=cat GIT_EDITOR=true
+```
+
+## Everyday commands
+
+```sh
+cargo xtask ci                 # fmt --check, clippy -D warnings, tests: the gate for our workspace
+cargo xtask verify             # hygiene: files, commit identity, secrets, disk images, links,
+                               # progress docs, gap list, scorecard is current
+cargo xtask scorecard          # regenerate docs/scorecard.md after editing scorecard/*.toml
+cargo xtask scorecard --check  # what CI runs
+cargo xtask unsafe-report      # list unsafe sites; --base REF marks the new ones
+cargo xtask port-status        # is bcachefs-tools/ present?
+scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
+```
+
+Faster loop while iterating: `cargo test -p xtask --test scorecard` runs one test file;
+`cargo clippy -p xtask --all-targets -- -D warnings` is the lint half of the gate. Run the whole
+gate before committing.
+
+## Checking upstream facts
+
+Every upstream fact in the docs names the file and SHA it was read at. To re-check after a rebase:
+
+```sh
+git -C bcachefs-tools log -1 --format='%H %cs'
+sed -n 222,224p bcachefs-tools/fs/mod.rs                       # the OS-port hook
+grep -E '^\s*(pub )?mod ' bcachefs-tools/os/linux_user/mod.rs  # the OS-port modules
+sed -n '/pub enum MetadataVersion/,/^}/p' bcachefs-tools/fs/format.rs
+```
+
+## Keeping the progress documents true
+
+1. Work picks a gap from [gaps.md](gaps.md) (highest-ranked, not claimed).
+2. When work lands, flip the rows it proves in `scorecard/*.toml`. A `done` row names evidence: a
+   command, a test, a commit. Run `cargo xtask scorecard` and commit `docs/scorecard.md`.
+3. Update the gap's evidence and estimate, and [ROADMAP.md](../ROADMAP.md) if a phase or a stage
+   gate moved.
+4. In every progress document you touched, bump the status line (`Last updated`, `Change`) and add a
+   dated row to its `## Revision history`. `cargo xtask verify` fails when the status line is missing
+   or when no history row carries the `Last updated` date.
+5. A contract change also needs a decision entry ([decisions.md](agents/decisions.md)).
+
+Progress documents: `ROADMAP.md`, `docs/architecture.md`, `docs/gaps.md`, `docs/parity.md`,
+`docs/performance.md`, `docs/hardening.md` and everything in `docs/contracts/`. The list is
+`PROGRESS_DOCS` in `xtask/src/progress.rs`.
+
+## Test images
+
+Never commit images; the hygiene gate rejects them. Make one by hand with Linux `bcachefs`:
+
+```sh
+mkdir -p images && truncate -s 64M images/scratch.img
+bcachefs-tools/target/release/bcachefs format --source=./some-dir images/scratch.img
+```
+
+(Image files only; never a real device: AGENTS.md §1.1.) The corpus design is in
+[test-images](contracts/test-images.md).

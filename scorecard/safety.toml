@@ -1,0 +1,51 @@
+# Checklist: Safety and hardening. Statuses must be true on main; a done row names its evidence.
+area = "safety"
+title = "Safety and hardening"
+order = 6
+
+[[item]]
+id = "SAFE-1"
+target = "Read-only enforced by construction: the Windows backend refuses any write"
+status = "missing"
+phase = 1
+gap = "G4"
+note = "not started; feature flag for write support stays off until phase 5"
+
+[[item]]
+id = "SAFE-2"
+target = "No panic on any corpus image, including truncated and future-version ones"
+status = "missing"
+phase = 1
+gap = "G7"
+note = "hostile corpus not built"
+
+[[item]]
+id = "SAFE-3"
+target = "Input-sized allocations capped; decompression ratio bounded"
+status = "missing"
+phase = 1
+gap = "G7"
+note = "checklist in docs/hardening.md"
+
+[[item]]
+id = "SAFE-4"
+target = "Fuzz targets: superblock, btree node, journal entry, extent, dirent"
+status = "missing"
+phase = 1
+gap = "G7"
+note = "not started; a time-limited fuzz run is evidence of that run only"
+
+[[item]]
+id = "SAFE-5"
+target = "Future-version and unknown-incompat-feature images refused with a clear message"
+status = "missing"
+phase = 1
+gap = "G7"
+note = "upstream already refuses them (sb_compatible and the features check in fs/sb/io.rs); ours to prove on corpus images, not to reimplement"
+
+[[item]]
+id = "SAFE-6"
+target = "Unsafe in the Windows port limited to FFI, each site listed in HANDOFF"
+status = "partial"
+phase = 1
+note = "unsafe report in CI exists (TOOL-3); the port has no unsafe yet"

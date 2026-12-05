@@ -1,0 +1,68 @@
+# Checklist: Windows mount (phases 2-3). Statuses must be true on main; a done row names its evidence.
+area = "mount"
+title = "Windows mount (phases 2-3)"
+order = 5
+
+[[item]]
+id = "MNT-1"
+target = "WinFsp licence checked against GPL-2.0 distribution; decision recorded"
+status = "missing"
+phase = 2
+gap = "G9"
+note = "open question before phase 2 (docs/agents/decisions.md); needs the owner"
+
+[[item]]
+id = "MNT-2"
+target = "Windows name mapping implemented (reserved names, characters, case, trailing dots)"
+status = "missing"
+phase = 2
+gap = "G8"
+note = "contract: docs/contracts/windows-semantics.md (draft)"
+
+[[item]]
+id = "MNT-3"
+target = "Read-only WinFsp mount of an image in a real Windows VM"
+status = "missing"
+phase = 2
+gap = "G9"
+note = "needs a Windows VM on a dedicated machine"
+
+[[item]]
+id = "MNT-4"
+target = "Explorer lists the volume and a file copies out hash-equal to the oracle"
+status = "missing"
+phase = 2
+gap = "G9"
+note = "not started"
+
+[[item]]
+id = "MNT-5"
+target = "Timestamps, attributes, symlinks (reparse points) and permissions mapped"
+status = "missing"
+phase = 2
+gap = "G8"
+note = "not started"
+
+[[item]]
+id = "MNT-6"
+target = "Directory with 100000 entries lists without timeouts"
+status = "missing"
+phase = 2
+gap = "G16"
+note = "not started"
+
+[[item]]
+id = "MNT-7"
+target = "Clean unmount and no corruption of a read-only image after a killed process"
+status = "missing"
+phase = 2
+gap = "G9"
+note = "not started"
+
+[[item]]
+id = "MNT-8"
+target = "Real USB or SSD device, opened read-only, on a real Windows machine"
+status = "missing"
+phase = 3
+gap = "G10"
+note = "needs hardware and the owner's explicit scratch-device approval"

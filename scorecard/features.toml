@@ -1,0 +1,100 @@
+# Checklist: bcachefs feature parity. Statuses must be true on main; a done row names its evidence.
+area = "features"
+title = "bcachefs feature parity"
+order = 4
+
+[[item]]
+id = "FEAT-1"
+target = "On-disk format versions 0.14 (btree_ptr_sectors_written) to the pinned upstream's current"
+status = "missing"
+phase = 1
+gap = "G5"
+note = "contract: docs/contracts/on-disk-format.md; 0.14 is MetadataVersion::MIN and 1.40 inline_data_csum is CURRENT at upstream 11c35f7"
+
+[[item]]
+id = "FEAT-2"
+target = "Checksums: crc32c, crc64, xxhash and the legacy nonzero variants"
+status = "missing"
+phase = 1
+gap = "G3"
+note = "not started"
+
+[[item]]
+id = "FEAT-3"
+target = "Compression: lz4, gzip, zstd and incompressible extents"
+status = "missing"
+phase = 1
+gap = "G3"
+note = "not started"
+
+[[item]]
+id = "FEAT-4"
+target = "Inline data and small extents"
+status = "missing"
+phase = 1
+gap = "G5"
+note = "not started"
+
+[[item]]
+id = "FEAT-5"
+target = "Subvolumes and snapshots (read every snapshot, list the tree)"
+status = "missing"
+phase = 2
+gap = "G5"
+note = "not started"
+
+[[item]]
+id = "FEAT-6"
+target = "Reflinked extents"
+status = "missing"
+phase = 2
+gap = "G5"
+note = "not started"
+
+[[item]]
+id = "FEAT-7"
+target = "Casefolded directories"
+status = "missing"
+phase = 2
+gap = "G8"
+note = "casefolding exists since format 1.24; interacts with the Windows name rules"
+
+[[item]]
+id = "FEAT-8"
+target = "Encryption: passphrase unlock and chacha20-poly1305 data"
+status = "missing"
+phase = 3
+gap = "G11"
+note = "upstream unlocks through the Linux keyring (os/linux_user/keyring.rs); no Windows equivalent chosen"
+
+[[item]]
+id = "FEAT-9"
+target = "Multi-device filesystems (member discovery, replicas)"
+status = "missing"
+phase = 3
+gap = "G12"
+note = "not started"
+
+[[item]]
+id = "FEAT-10"
+target = "Tiers and targets (foreground, background, promote) on read"
+status = "missing"
+phase = 3
+gap = "G12"
+note = "reading must work wherever data lives; not started"
+
+[[item]]
+id = "FEAT-11"
+target = "Erasure coding stripes on read, degraded read with a missing device"
+status = "missing"
+phase = 3
+gap = "G12"
+note = "not started"
+
+[[item]]
+id = "FEAT-12"
+target = "Write path (create, write, delete, fsck repair)"
+status = "missing"
+phase = 5
+gap = "G14"
+note = "not started; explicitly last and experimental"

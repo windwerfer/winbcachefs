@@ -1,0 +1,100 @@
+# Checklist: OS port (phases 0-1). Statuses must be true on main; a done row names its evidence.
+area = "port"
+title = "OS port (phases 0-1)"
+order = 2
+
+[[item]]
+id = "PORT-0-1"
+target = "bcachefs-tools added as a submodule at a pinned upstream SHA"
+status = "missing"
+phase = 0
+gap = "G1"
+note = "today a gitignored clone at 11c35f7 (upstream 2026-12-04); not tracked"
+
+[[item]]
+id = "PORT-0-2"
+target = "Spike report: every error of cargo check -p bcachefs-kernel for x86_64-pc-windows-gnu, grouped by module"
+status = "missing"
+phase = 0
+gap = "G1"
+note = "not started"
+
+[[item]]
+id = "PORT-0-3"
+target = "Hook in fs/mod.rs selecting os/windows_user (upstream has the cfg_attr path at fs/mod.rs:222-224)"
+status = "missing"
+phase = 0
+gap = "G1"
+note = "not started; at most a few lines outside os/windows_user"
+
+[[item]]
+id = "PORT-0-4"
+target = "fs/ compiles for x86_64-pc-windows-gnu (stubs allowed, every stub listed)"
+status = "missing"
+phase = 0
+gap = "G1"
+note = "not started"
+
+[[item]]
+id = "PORT-1-1"
+target = "Sync primitives: mutex, rwsem, spinlock, percpu_rwsem, rcu, srcu"
+status = "missing"
+phase = 1
+gap = "G3"
+note = "upstream uses pthread, futex and liburcu (os/linux_user/{mutex,rwsem,spinlock,rcu,srcu}.rs)"
+
+[[item]]
+id = "PORT-1-2"
+target = "Threads and time: sched, kthread, workqueue, timer, kernel"
+status = "missing"
+phase = 1
+gap = "G2"
+note = "upstream uses futex, gettid, signals and rustix (os/linux_user/{sched,kthread,workqueue,timer,kernel}.rs)"
+
+[[item]]
+id = "PORT-1-3"
+target = "Memory: alloc, slab, percpu, shrinker"
+status = "missing"
+phase = 1
+gap = "G2"
+note = "percpu upstream reads /proc and uses mmap and urcu (os/linux_user/percpu.rs)"
+
+[[item]]
+id = "PORT-1-4"
+target = "Block device and bio: read-only image file backend"
+status = "missing"
+phase = 1
+gap = "G4"
+note = "upstream blkdev uses io_uring, ioctl and rustix (os/linux_user/blkdev.rs)"
+
+[[item]]
+id = "PORT-1-5"
+target = "Checksum, compression and crypto glue (crc32c, lz4, zlib, zstd, chacha20-poly1305)"
+status = "missing"
+phase = 1
+gap = "G3"
+note = "upstream binds lz4, zlib, zstd and urcu through os/linux_user/shim (bindgen on wrapper.h)"
+
+[[item]]
+id = "PORT-1-6"
+target = "Stubs with a stated error: sysfs, debugfs, kobject, module, module_param, tracepoint, jump_label, power_supply, posix_acl, stacktrace, lockdep"
+status = "missing"
+phase = 1
+gap = "G2"
+note = "not started"
+
+[[item]]
+id = "PORT-1-7"
+target = "Image reader binary builds for x86_64-pc-windows-gnu"
+status = "missing"
+phase = 1
+gap = "G5"
+note = "not started"
+
+[[item]]
+id = "PORT-1-8"
+target = "Image reader binary runs under Wine and matches the Linux oracle on the corpus"
+status = "missing"
+phase = 1
+gap = "G5"
+note = "not started; Wine runs prove nothing about WinFsp or raw disks"

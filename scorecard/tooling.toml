@@ -1,0 +1,82 @@
+# Checklist: Project tooling. Statuses must be true on main; a done row names its evidence.
+area = "tooling"
+title = "Project tooling"
+order = 1
+
+[[item]]
+id = "TOOL-1"
+target = "cargo xtask ci: fmt, clippy -D warnings, tests"
+status = "done"
+phase = 0
+note = "xtask/src/ci.rs; CI job 'Tooling'"
+
+[[item]]
+id = "TOOL-2"
+target = "cargo xtask verify: required files, commit identity, secrets, disk images, links, progress docs, scorecard"
+status = "done"
+phase = 0
+note = "xtask/src/verify.rs and xtask/tests/; runs in CI and scripts/verify.sh"
+
+[[item]]
+id = "TOOL-3"
+target = "Unsafe report on the port tree (new sites annotated)"
+status = "done"
+phase = 0
+note = "xtask/src/unsafe_scan.rs; CI job 'Unsafe'"
+
+[[item]]
+id = "TOOL-4"
+target = "cargo audit (both lockfiles) and cargo deny"
+status = "done"
+phase = 0
+note = ".github/workflows/audit.yml, deny.toml"
+
+[[item]]
+id = "TOOL-5"
+target = "Dependabot for actions and cargo"
+status = "done"
+phase = 0
+note = ".github/dependabot.yml; first pull requests opened"
+
+[[item]]
+id = "TOOL-6"
+target = "Generated scorecard checked in CI"
+status = "done"
+phase = 0
+note = "cargo xtask scorecard --check, run by cargo xtask verify"
+
+[[item]]
+id = "TOOL-7"
+target = "SonarCloud analysis with clippy and coverage reports"
+status = "partial"
+phase = 0
+note = "workflow is on main and skips until the owner adds SONAR_TOKEN and sets SONAR_CI_ANALYSIS=true"
+
+[[item]]
+id = "TOOL-8"
+target = "CodeQL (Rust and Actions, build-mode none)"
+status = "partial"
+phase = 0
+note = "workflow is on main; the repository's CodeQL default setup must be off (owner action, not verified from the box)"
+
+[[item]]
+id = "TOOL-9"
+target = "Dependency review on pull requests"
+status = "partial"
+phase = 0
+note = "workflow is on main; it failed with 403 on the first Dependabot pull request until the repository's dependency graph is enabled (owner action)"
+
+[[item]]
+id = "TOOL-10"
+target = "Upstream-diff gate: changes outside os/windows_user stay within the allowed hook"
+status = "missing"
+phase = 0
+gap = "G13"
+note = "needs the submodule (PORT-0-1) and a recorded hook shape; see docs/agents/layout.md"
+
+[[item]]
+id = "TOOL-11"
+target = "Headless Claude loop with usage gating run end to end"
+status = "partial"
+phase = 0
+note = "scripts/run-gated.sh written; the first session was blocked by usage caps, so the loop is not yet exercised"

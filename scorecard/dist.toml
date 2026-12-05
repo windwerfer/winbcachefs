@@ -1,0 +1,36 @@
+# Checklist: Distribution and people. Statuses must be true on main; a done row names its evidence.
+area = "dist"
+title = "Distribution and people"
+order = 7
+
+[[item]]
+id = "DIST-1"
+target = "Windows VM test rig on a dedicated machine"
+status = "missing"
+phase = 2
+gap = "G10"
+note = "owner is arranging hardware; until then Wine only"
+
+[[item]]
+id = "DIST-2"
+target = "Release binary built in CI for x86_64-pc-windows-gnu"
+status = "missing"
+phase = 2
+gap = "G15"
+note = "port jobs skip until the submodule exists"
+
+[[item]]
+id = "DIST-3"
+target = "Installer or portable zip, WinFsp dependency documented"
+status = "missing"
+phase = 2
+gap = "G15"
+note = "not started"
+
+[[item]]
+id = "DIST-4"
+target = "Upstream conversation (koverstreet/bcachefs-tools#983) opened with results"
+status = "missing"
+phase = 4
+gap = "G13"
+note = "owner decision; agents do not contact upstream"
