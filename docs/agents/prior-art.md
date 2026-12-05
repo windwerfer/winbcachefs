@@ -134,7 +134,7 @@ Rules any upstreamable patch must follow:
 
 ## Proposed layout
 
-See [LAYOUT.md](LAYOUT.md). Short version: this repo is the control
+See [LAYOUT.md](layout.md). Short version: this repo is the control
 plane; `bcachefs-tools/` is a (later) submodule of a `windows-user`
 branch on a fork; Windows code lives in `os/windows_user/`; the
 upstream diff stays a cfg path hook plus target-specific Cargo deps.
@@ -143,7 +143,7 @@ disk, ~121 GB free), not under `/workspace` (~30 GB free).
 
 ## Key rules (draft AGENTS.md)
 
-See [AGENTS.md](AGENTS.md). The load-bearing ones:
+See [AGENTS.md](../../AGENTS.md). The load-bearing ones:
 
 - Image files only; no writes to real devices without a named owner go-ahead.
 - Rebasable hook; do not reformat upstream `fs/` or `os/linux_*`.
@@ -164,7 +164,7 @@ See [AGENTS.md](AGENTS.md). The load-bearing ones:
 ## Claude Code run recommendation
 
 See [claude-loop.md](claude-loop.md) and
-[scripts/run-gated.sh](scripts/run-gated.sh).
+[scripts/run-gated.sh](../../scripts/run-gated.sh).
 
 ```sh
 export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target
