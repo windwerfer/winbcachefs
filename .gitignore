@@ -1,0 +1,3 @@
+/bcachefs-tools/
+/target/
+*.img
