@@ -202,3 +202,87 @@ is why builds must go to `/var/tmp/bcachefs-windows-target`. Phase 0–1
 fit this box after MinGW and Wine are installed (neither is present
 yet). A Windows VM, or both fat debug targets plus a growing image
 library, is the signal to move to Thomas's machine.
+
+## PhotoCraft deep study (2026-12-05)
+
+PhotoCraft (`/workspace/photocraft`) is a ~540k-line Rust project built in weeks by many fresh agent
+sessions (1,004 merged PRs by 2026-10-13). What it does, and where each part now lives here.
+
+### What it does
+
+- **Orientation table, not a wall of text.** `AGENTS.md` opens with a "Read | Why" table; 160 lines,
+  rules in numbered golden rules, "Picking work" ranked, "Before you finish" as a command list.
+- **Three-layer progress documents.** `ROADMAP.md` (one page: stage, two parity numbers, every
+  dimension, what's next), `docs/target-app-parity.md` (methodology, weights, evidence),
+  `docs/gaps.md` (ranked work list), plus per-dimension parity files (`file-format-parity.md`,
+  `ui-parity.md`, `hardware-parity.md`, …) and generated `parity-checklist.md` and `scorecard.md`.
+- **Dated status line and revision history on every one**
+  (`Last reviewed · Last updated · Change · Target`), from the craftrules `progress-docs` standard.
+- **Gap entries** with a fixed shape: Missing / Partial / Evidence / Impact / Estimate, ranked,
+  each linked to a parity doc and to checklist ids (`TOOL-…`, `FILE-…`), with an hours estimate
+  calibrated from merged PRs, and "Human" marking what an agent cannot finish.
+- **A stage with a gate.** The alpha gate lists six core workflows run end to end; any "no" keeps
+  the project pre-alpha. Estimates by audience.
+- **Milestones M0–M12 with a definition of done each**, and a ranked "Current focus".
+- **Scorecard generated from committed TOML** (`scorecard/*.toml`: id, target, status, issue, note)
+  plus perf budgets and corpus floors; `cargo xtask scorecard --check` fails CI when stale. "Statuses
+  must be true on main."
+- **Never invent a number.** Budget scenarios the code cannot run carry `not_measurable` and a
+  reason; a contended machine's baseline is labelled as such and refused by `--update-baseline`.
+- **Measured-performance documents**, one per change: what was slow and the evidence (assembly,
+  counters), no API change, an output-equivalence table (fixtures, FNV hashes, max delta), and a
+  timing table (machine, rustc, interleaved runs, median).
+- **Oracles and floors.** The CPU compositor is the oracle for the GPU path; real Photoshop-authored
+  PSDs are the oracle for the PSD code; corpus floors (`pass_floor`, `roundtrip_floor`) only rise;
+  corpora are pinned by commit with sha256 manifests (`xtask/src/corpus_pins.rs`, `xtask/*.sha256`),
+  fetched not committed, opt-in by cargo feature, and a missing corpus fails loudly.
+- **Enforced architecture.** `cargo xtask layers` rejects a dependency from a lower layer to a
+  higher one; a native-format crate fails to compile when the document model gains a field.
+- **Never-crash discipline.** Lints forbid `unwrap`/`panic` in non-test code; a `panic_hunt` test
+  fuzzes every command with adversarial parameters; a parser-hardening checklist (checked
+  arithmetic, bounds before allocation, zero/max/max+1/truncation tests) and a fuzzing policy
+  ("a time-limited run with no findings is evidence of that run only").
+- **Dated decision records** (`docs/decisions.md`) that explain a hard choice and its rejected
+  alternative; the devlog and a green tree carry state across sessions (the devlog is local there).
+- **Tooling hygiene.** `rustfmt.toml` with a `.git-blame-ignore-revs` for the bulk format commit,
+  `clippy.toml` with `disallowed-types` and a cognitive-complexity threshold, nextest with a
+  pinned version (advisory-driven), `fail-fast` and slow-test timeouts in CI, a nightly perf workflow
+  that never runs on pull requests.
+- **Parallel-agent rules.** Own `CARGO_TARGET_DIR`, edit only your files, new commands in new
+  modules, manifests created atomically.
+
+### What we took, and where it lives
+
+| PhotoCraft | winbcachefs |
+|---|---|
+| Orientation table, "Picking work", "Before you finish" | `AGENTS.md` (orientation table, §8 Picking work, §3 gates) |
+| One-page `ROADMAP.md` with stage, dimensions, upcoming, progress log | `ROADMAP.md` (phases 0–5, stage gates, current focus, estimates) |
+| Alpha gate: core workflows end to end | `ROADMAP.md` › Stage gates (W1–W13) |
+| Milestones with a DoD | `ROADMAP.md` › Phases |
+| `gaps.md`, ranked, Missing/Partial/Evidence/Impact/Estimate, "Human" | `docs/gaps.md` (G1–G16) |
+| Per-dimension parity documents | `docs/parity.md` (one file, sections per capability area; statuses delegated to the scorecard) |
+| `scorecard/*.toml` and generated `docs/scorecard.md` with `--check` | `scorecard/*.toml`, `xtask/src/scorecard.rs`, `docs/scorecard.md`; verified inside `cargo xtask verify` |
+| Status line and revision history on every progress doc | `xtask/src/progress.rs` (checked), `AGENTS.md` §10 |
+| Format and protocol contracts with golden tests | `docs/contracts/` (OS backend, on-disk versions, test images, Windows semantics) and rule "bless goldens with a reason" |
+| Corpus pins, sha256 manifests, fetch-not-commit, fail-if-missing | `docs/contracts/test-images.md` (design; implementation is TEST-1) |
+| Oracle (CPU compositor, Photoshop PSDs) | Linux build plus seeded generator as the two oracles (`test-images.md`, `architecture.md`) |
+| Floors only rise | `docs/contracts/README.md` rule 4, `AGENTS.md` §8 |
+| Measured-performance documents; contended baselines; `not_measurable` | `docs/performance.md` (method, no numbers), `scorecard/perf.toml` |
+| Parser-hardening checklist, fuzz policy, hostile inputs | `docs/hardening.md`, `scorecard/safety.toml` |
+| Never-crash lints and `panic_hunt` | workspace lints, hostile corpus (SAFE-2), `AGENTS.md` §1.4 and §9 |
+| Architecture "current state wins over plan", "rules from day one" table | `docs/architecture.md` |
+| `cargo xtask layers` | planned as the upstream-diff gate (TOOL-10) |
+| Dated decision records | `docs/agents/decisions.md` (six new entries) |
+| Own code style vs upstream-compatible style | `AGENTS.md` §9 |
+| Parallel-agent rules | already in `AGENTS.md` §4 (worktrees, own `CARGO_TARGET_DIR`) |
+
+### What we did not take
+
+- **Hours calibrated from merged PRs.** We have none; hours are labelled uncalibrated.
+- **A devlog that is local and gitignored.** Ours is committed: the loop spans machines.
+- **mdBook, contributor credits, release playbook, nextest, `.git-blame-ignore-revs`, a nightly perf
+  workflow.** Each needs something we do not have yet (users, a release, a baseline, a bulk format
+  commit); add them when the need appears.
+- **A command registry or UI parity lists.** No equivalent here; the parity file is organised by
+  bcachefs capability instead.
+

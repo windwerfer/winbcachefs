@@ -42,13 +42,15 @@ winbcachefs/                  # our repo (this project)
   .claude/settings.json            # attribution off, no Co-Authored-By
   .devcontainer-bcachefs/          # already present; copy to .devcontainer on Fedora later
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
-  docs/agents/
-    decisions.md
-    glossary.md
-    layout.md                      # this file, once adopted
-    testing.md
-    roadmap.md
-    upstream.md                    # how we rebase and what a PR may contain
+  ROADMAP.md                       # phases, stage gates, current focus
+  docs/
+    gaps.md parity.md architecture.md performance.md hardening.md development.md
+    scorecard.md                   # generated from scorecard/*.toml
+    contracts/                     # os-backend, on-disk-format, test-images, windows-semantics
+    agents/
+      decisions.md glossary.md layout.md claude-loop.md prior-art.md
+  scorecard/*.toml                 # checklists: the only place a status lives
+  xtask/                           # our tooling (ci, verify, scorecard, unsafe-report)
   log/devlog.md                    # append-only; survives crashed sessions
   prompts/                         # one brief per Claude session (not secrets)
   scripts/

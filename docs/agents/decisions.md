@@ -70,3 +70,42 @@ Author: `Thomas Grok Bot Barth <windwerfer@gmail.com>`. No
 `Co-Authored-By` AI trailers, no "Generated with" lines.
 `.claude/settings.json` sets `includeCoAuthoredBy: false` and empty
 attribution strings.
+
+## 2026-12-05 (adopted): progress-documents standard, taken from PhotoCraft
+
+On the owner's request after a study of PhotoCraft: `ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`,
+`docs/architecture.md`, `docs/performance.md`, `docs/hardening.md` and `docs/contracts/*` carry a
+dated status line and a revision history, checked by `cargo xtask verify`. Reason: a project worked
+by many fresh sessions needs documents whose staleness is visible and whose gaps are ranked, or each
+session re-derives the plan.
+
+## 2026-12-05 (adopted): statuses live only in the generated scorecard
+
+Row statuses are kept in `scorecard/*.toml`; `docs/scorecard.md` is generated and CI checks it is
+current. Hand-written documents link row ids and never copy a status. A `done` row names its
+evidence. Reason: PhotoCraft's parity documents and its scorecard disagreed in places; one source
+cannot.
+
+## 2026-12-05 (adopted): no invented numbers; estimates are labelled
+
+Performance figures need a recorded method (`docs/performance.md`). An unmeasurable scenario is
+`not measurable yet`. Hour estimates are agent wall-clock hours, labelled uncalibrated until phase 0
+supplies real session data.
+
+## 2026-12-05 (adopted): two oracles, corpus outside the repository, floors only rise
+
+The Linux build of the same engine and a seeded generator are the oracles
+(`docs/contracts/test-images.md`). Images live in a separate corpus repository pinned by commit with
+a sha256 manifest, never here. Corpus floors never go down.
+
+## 2026-12-05 (adopted): phases renumbered 0-5
+
+0 spike, 1 image reader (Wine), 2 read-only mount (Windows VM), 3 real devices and hard features,
+4 upstream (#983), 5 write support. Earlier text listed upstream as phase 3 and write as phase 4;
+real-device and encryption work now has its own phase.
+
+## 2026-12-05 (adopted): contracts and coding style
+
+Contracts (`docs/contracts/`) change only with a decision entry. Style: upstream-bound code follows
+upstream; our own code follows the workspace lints (AGENTS.md §9). Stubs in the OS port fail loudly.
+
