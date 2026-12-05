@@ -69,6 +69,8 @@ Ranked; each item links to its gap. Pick from the top unless the brief says othe
    [G4](docs/gaps.md#g4-read-only-block-device-backend)): 75–210 h.
 4. **Image reader** ([G5](docs/gaps.md#g5-image-reader)) and **hostile-image limits**
    ([G7](docs/gaps.md#g7-hostile-images)): 50–130 h.
+5. **Fuzz CI workflow** (`cargo-fuzz`, modelled on MirrorWire's; scorecard SAFE-7, [G7](docs/gaps.md#g7-hostile-images)):
+   add it only once on-disk parsing code and the SAFE-4 targets exist; not before.
 
 ## What's next, with estimates
 
@@ -96,3 +98,4 @@ repository, any real-device test, and contact with upstream.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: phases 0–5, stage gates W1–W13, current focus, estimates summed from gaps.md |
+| 2026-12-05 | minor | Current focus: fuzz CI workflow item, deferred until parsing code exists |

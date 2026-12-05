@@ -111,6 +111,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Missing:** every control in [hardening](hardening.md) is a plan: size and count limits, checked
   arithmetic review, a hostile corpus, fuzz targets, refusal of future versions and unknown
   incompatible features.
+- **Follow-up (not yet):** once the image reader has on-disk parsing code and the SAFE-4 fuzz targets
+  exist, add a fuzz CI workflow (`cargo-fuzz`, nightly) modelled on MirrorWire's fuzz workflow
+  (scorecard row SAFE-7). Building it earlier would fuzz nothing.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something
   fsck repairs. A Windows user opening an image from someone else makes the image untrusted input.
 - **Impact:** an agent rule ("never panic on hostile input") with nothing yet enforcing it. Phase 1
@@ -183,3 +186,4 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: 16 gaps, ranked by the phase they block, with upstream facts read at 11c35f7 |
+| 2026-12-05 | minor | G7: fuzz CI workflow follow-up, deferred until parsing code exists |
