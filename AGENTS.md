@@ -119,6 +119,8 @@ A red `main` is fixed before anything else.
 
 - Commit identity: `Thomas Grok Bot Barth <windwerfer@gmail.com>`.
   Never `bot@users.noreply.github.com` or a bot account as author.
+- Dependabot's own pull-request commits keep their bot author (the only
+  exception, listed in `xtask/src/hygiene.rs`); the manager reviews them.
 - **No AI attribution in commits:** no `Co-Authored-By` AI trailer, no
   "Generated with" line. `.claude/settings.json` turns it off.
 - Small, focused commits, imperative subject, one topic each. Only
