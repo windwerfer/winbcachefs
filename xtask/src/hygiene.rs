@@ -23,6 +23,7 @@ pub const REQUIRED_FILES: &[&str] = &[
     "docs/agents/glossary.md",
     "docs/agents/layout.md",
     ".claude/settings.json",
+    "docs/scorecard.md",
 ];
 
 /// Extensions that must never be tracked (disk images belong outside git).

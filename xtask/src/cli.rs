@@ -1,6 +1,6 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{ci, port, repo_root, unsafe_scan, verify};
+use crate::{ci, port, repo_root, scorecard, unsafe_scan, verify};
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "usage: cargo xtask <command>\n  \
 ci                                  fmt, clippy -D warnings, tests\n  \
 verify [--phase N] [--range A..B]   repository hygiene gates\n  \
+scorecard [--check]                 regenerate docs/scorecard.md (or check it is current)\n  \
 unsafe-report [--base REF] [--dir DIR]...  report unsafe sites (never fails)\n  \
 port-status                         is bcachefs-tools/ present? (writes $GITHUB_OUTPUT)";
 
@@ -28,6 +29,7 @@ pub fn run_in(root: &Path, args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("ci") => ci::run_steps(&ci::steps(), &mut ci::exec).map(|_| ()),
         Some("verify") => cmd_verify(root, rest),
+        Some("scorecard") => cmd_scorecard(root, rest),
         Some("unsafe-report") => cmd_unsafe(root, rest),
         Some("port-status") => {
             let out = std::env::var_os("GITHUB_OUTPUT").map(PathBuf::from);
@@ -66,6 +68,17 @@ pub fn parse_verify(args: &[String]) -> Result<verify::Opts, String> {
         }
     }
     Ok(opts)
+}
+
+fn cmd_scorecard(root: &Path, args: &[String]) -> Result<(), String> {
+    let check = match args {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => return Err(format!("usage: cargo xtask scorecard [--check]\n{USAGE}")),
+    };
+    scorecard::run(root, check)?;
+    println!("scorecard: {}", if check { "current" } else { "written" });
+    Ok(())
 }
 
 fn cmd_verify(root: &Path, args: &[String]) -> Result<(), String> {

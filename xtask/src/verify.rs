@@ -1,6 +1,6 @@
 //! `cargo xtask verify`: repository hygiene gates run after every session.
 
-use crate::{git, hygiene, port};
+use crate::{git, hygiene, port, progress, scorecard};
 use std::fs;
 use std::path::Path;
 
@@ -53,6 +53,42 @@ fn check_docs(root: &Path, report: &mut Report) {
     let sonar = read(root, "sonar-project.properties").unwrap_or_default();
     if let Err(e) = hygiene::sonar_scope_ok(root.join(".gitmodules").is_file(), &sonar) {
         report.fail(e);
+    }
+}
+
+/// Progress docs carry a dated status line; the gap list is consistent; the
+/// scorecard checklists are valid, refer only to real gaps, and the generated
+/// `docs/scorecard.md` is current.
+fn check_progress(root: &Path, report: &mut Report) {
+    for f in progress::PROGRESS_DOCS {
+        if let Some(text) = read(root, f) {
+            for p in progress::progress_doc_problems(&text) {
+                report.fail(format!("{f}: {p}"));
+            }
+        } else {
+            report.fail(format!("missing progress doc: {f}"));
+        }
+    }
+    let gaps = read(root, "docs/gaps.md").unwrap_or_default();
+    for p in progress::gaps_problems(&gaps) {
+        report.fail(format!("docs/gaps.md: {p}"));
+    }
+    match scorecard::load(root) {
+        Err(e) => report.fail(format!("scorecard: {e}")),
+        Ok(lists) => {
+            for p in scorecard::validate(&lists) {
+                report.fail(format!("scorecard: {p}"));
+            }
+            let (_, gap_ids) = progress::gap_ids(&gaps);
+            for p in scorecard::unknown_gaps(&lists, &gap_ids) {
+                report.fail(format!("scorecard: {p}"));
+            }
+            let rows: usize = lists.iter().map(|l| l.item.len()).sum();
+            report.note(format!("scorecard: {rows} rows in {} areas", lists.len()));
+        }
+    }
+    if let Err(e) = scorecard::run(root, true) {
+        report.fail(format!("scorecard: {e}"));
     }
 }
 
@@ -116,6 +152,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
     let mut report = Report::default();
     let tracked = git::tracked_files(root)?;
     check_docs(root, &mut report);
+    check_progress(root, &mut report);
     check_tracked(root, &tracked, &mut report);
     check_commits(root, opts.range.as_deref(), &mut report);
     let (present, reason) = port::status(root);

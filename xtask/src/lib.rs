@@ -6,6 +6,8 @@ pub mod cli;
 pub mod git;
 pub mod hygiene;
 pub mod port;
+pub mod progress;
+pub mod scorecard;
 pub mod unsafe_scan;
 pub mod verify;
 
