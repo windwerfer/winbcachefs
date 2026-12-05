@@ -1,0 +1,104 @@
+# winbcachefs
+
+<p>
+  <a href="https://github.com/windwerfer/winbcachefs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/windwerfer/winbcachefs/actions/workflows/ci.yml/badge.svg?branch=main&style=flat-square"></a>
+  <a href="https://github.com/windwerfer/winbcachefs/actions/workflows/build.yml"><img alt="Build" src="https://github.com/windwerfer/winbcachefs/actions/workflows/build.yml/badge.svg?branch=main&style=flat-square"></a>
+  <a href="#license"><img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-blue?style=flat-square"></a>
+  <br>
+  <a href="https://sonarcloud.io/project/overview?id=windwerfer_winbcachefs"><img alt="Scanned by SonarCloud" src="https://img.shields.io/badge/Scanned_by-SonarCloud-4b9fd5?style=flat-square&logo=sonarqubecloud&logoColor=white"></a>
+  <a href="https://sonarcloud.io/summary/new_code?id=windwerfer_winbcachefs"><img alt="Quality Gate Status" src="https://sonarcloud.io/api/project_badges/measure?project=windwerfer_winbcachefs&metric=alert_status"></a>
+  <a href="https://github.com/windwerfer/winbcachefs/security/code-scanning"><img alt="CodeQL" src="https://github.com/windwerfer/winbcachefs/actions/workflows/codeql.yml/badge.svg?branch=main&style=flat-square"></a>
+</p>
+
+Use [bcachefs](https://bcachefs.org) volumes on Windows.
+
+winbcachefs is a **userspace port of upstream
+[bcachefs-tools](https://github.com/koverstreet/bcachefs-tools) to Windows**.
+bcachefs-tools already runs the whole filesystem in userspace (`fs/`, almost all
+Rust). The port adds a Windows OS layer, `os/windows_user`, next to
+`os/linux_user`, so the same engine can read bcachefs images and, later, disks.
+A read-only mount through [WinFsp](https://winfsp.dev) comes after that. The aim
+is to offer the work upstream through
+[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983).
+It is **not** a Windows kernel driver.
+
+## Status
+
+**Phase 0 has not started. This repository holds the project rules, the
+devcontainer and the tooling and CI only. There is no filesystem code yet.**
+
+| Phase | What | State |
+|---|---|---|
+| 0 | Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | not started |
+| 1 | Windows image reader (`bcachefs` reading an image file), tested under Wine | not started |
+| 2 | Read-only WinFsp mount, in a real Windows VM, then on a scratch disk | not started |
+| 3 | Offer the port upstream (issue #983) | not started |
+| 4 | Write support (experimental) | not started |
+
+This is experimental software for a filesystem that upstream itself still marks
+as fast-moving. Nothing here touches a real disk, and until a read-only mount has
+been tested on scratch drives you should not point it at data you care about.
+
+## How it is developed
+
+The code is written by AI coding agents (Claude Code) under strict rules and a
+human owner, with no human code review in the loop. That is why the rules and the
+checks matter: see [AGENTS.md](AGENTS.md) for the rules,
+[docs/agents/decisions.md](docs/agents/decisions.md) for the frozen decisions and
+[docs/agents/claude-loop.md](docs/agents/claude-loop.md) for how sessions run and
+are verified. A manager pushes to `main`; the agent sessions never do.
+
+## How this code is checked
+
+Every push to `main` runs these checks, and anyone can read the results in the
+[Actions tab](https://github.com/windwerfer/winbcachefs/actions):
+
+- **Formatting, lints and tests.** `cargo fmt --check`, `cargo clippy -D warnings`
+  and `cargo test` for our own Rust (`xtask`, which is `unsafe`-free and cannot
+  use `unwrap`/`panic` outside tests), with about 95% line coverage.
+- **Repository hygiene** (`cargo xtask verify`): required files exist, documentation
+  links resolve, no disk images or large files are committed, no token or private
+  key is committed, and every commit carries the project identity and no AI
+  attribution trailer.
+- **Workflow lint.** `actionlint` over all GitHub Actions files; third-party actions
+  are pinned to full commit SHAs and kept current by Dependabot.
+- **Supply chain.** `cargo audit` (RustSec advisories) and `cargo deny`
+  (advisories, licences, sources), on every push and weekly. Pull requests also run
+  GitHub's dependency review.
+- **Static analysis.** [GitHub CodeQL](https://github.com/windwerfer/winbcachefs/security/code-scanning)
+  for Rust and for the workflows, and
+  [SonarCloud](https://sonarcloud.io/project/overview?id=windwerfer_winbcachefs)
+  with Clippy and coverage reports and its quality gate.
+- **Unsafe code.** Every change is compared with the previous commit and any new
+  `unsafe` site is reported in the job summary.
+- **The port, once it exists.** The checks that matter most are written but are
+  *skipped, with the reason shown*, until the port is added to this repository:
+  native Linux build and tests, the `x86_64-pc-windows-gnu` cross build, tests
+  of the Windows build under Wine, and a `windows-latest` MSVC build. Nothing is
+  reported green that did not run.
+- **Real disks.** Agents work on image files only. Writing to a real device needs an
+  explicit go-ahead from the owner for a named scratch drive.
+
+What this does *not* give you: an audit, a formal verification, or a promise that
+a Windows build is safe for your data. See [SECURITY.md](SECURITY.md).
+
+## Repository layout
+
+The repository is the control plane (rules, tooling, CI, devcontainer). Port code
+lives on a branch of a bcachefs-tools fork, added here as the `bcachefs-tools/`
+submodule so it stays rebasable on upstream; see
+[docs/agents/layout.md](docs/agents/layout.md).
+
+```sh
+cargo xtask ci        # fmt, clippy -D warnings, tests
+cargo xtask verify    # hygiene gates
+scripts/verify.sh 0   # both, plus the phase checks
+```
+
+The devcontainer for development on Linux is in
+[.devcontainer-bcachefs/](.devcontainer-bcachefs/README.md).
+
+## License
+
+GPL-2.0-only, the same as bcachefs, because this work is derived from it. See
+[LICENSE](LICENSE).
