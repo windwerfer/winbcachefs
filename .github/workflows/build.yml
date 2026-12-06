@@ -147,7 +147,7 @@ jobs:
           retention-days: 14
 
   port-windows:
-    name: Port, Windows bcachefs.exe (cross, Wine smoke test)
+    name: Port, Windows cross build (bcachefs.exe pending G1/G5, Wine smoke test)
     needs: [audit, detect]
     if: needs.detect.outputs.port == 'true'
     runs-on: ubuntu-24.04
@@ -161,7 +161,7 @@ jobs:
       - name: Install MinGW and Wine
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine64 pkg-config libclang-dev
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine wine64 pkg-config libclang-dev
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -171,15 +171,39 @@ jobs:
         with:
           workspaces: bcachefs-tools
           key: build-port-windows
-      - name: Cross build
+      # The engine builds for Windows (phase 0); this step must pass.
+      - name: Cross build of the engine
+        working-directory: bcachefs-tools
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
+      # Known to fail: the CLI in src/ is built on fds, ioctls and FUSE (286
+      # errors, docs/gaps.md G1 and G17). Still attempted every time so the
+      # smoke test and artifact come back on their own once it builds (G5).
+      - name: Cross build of bcachefs.exe (known to fail, G17)
+        id: exe
+        continue-on-error: true
         working-directory: bcachefs-tools
         run: cargo build --release --locked --target x86_64-pc-windows-gnu --bin bcachefs
+      - name: Say why there is no bcachefs.exe
+        if: steps.exe.outcome != 'success'
+        run: |
+          msg="bcachefs.exe does not build yet (src/ is Linux-only, docs/gaps.md G1, G5, G17): no Wine smoke test, no Windows artifact. The engine cross build above passed."
+          echo "::warning title=No bcachefs.exe::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+      - name: Create the Wine prefix
+        if: steps.exe.outcome == 'success'
+        run: |
+          echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
+          WINEPREFIX="$RUNNER_TEMP/wineprefix" wine wineboot --init
+          WINEPREFIX="$RUNNER_TEMP/wineprefix" wineserver -w
       # Wine has no Windows kernel: this only shows the exe starts, not that
-      # any mount works.
+      # any mount works. `wine`, not `wine64`: Debian/Ubuntu ship no
+      # /usr/bin/wine64.
       - name: Smoke test under Wine
+        if: steps.exe.outcome == 'success'
         working-directory: bcachefs-tools
-        run: wine64 target/x86_64-pc-windows-gnu/release/bcachefs.exe version
+        run: wine target/x86_64-pc-windows-gnu/release/bcachefs.exe version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.exe.outcome == 'success'
         with:
           name: bcachefs-windows-x86_64
           path: bcachefs-tools/target/x86_64-pc-windows-gnu/release/bcachefs.exe

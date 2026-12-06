@@ -33,10 +33,26 @@ jobs:
       # yanked, unmaintained and unsound advisories.
       - name: cargo audit (our workspace)
         run: cargo audit
+      # Upstream's lockfile, strict except for advisories that belong to
+      # upstream's pins, not to us. Each ignore is listed in docs/gaps.md G17
+      # with its reason; drop it when a rebase moves upstream past the fix.
+      # The ignored advisories are still printed in the job summary.
+      #   RUSTSEC-2026-0385 ctutils 0.4.2, fixed in >=0.4.4
+      #     https://rustsec.org/advisories/RUSTSEC-2026-0385
+      #   RUSTSEC-2026-0486 rustix 1.1.4 xattr, fixed in >=1.1.6
+      #     https://rustsec.org/advisories/RUSTSEC-2026-0486
       - name: cargo audit (bcachefs-tools lockfile)
+        env:
+          UPSTREAM_IGNORES: RUSTSEC-2026-0385 RUSTSEC-2026-0486
         run: |
           if [ -f bcachefs-tools/Cargo.lock ]; then
-            cargo audit -f bcachefs-tools/Cargo.lock
+            args=()
+            for id in $UPSTREAM_IGNORES; do
+              args+=(--ignore "$id")
+              echo "::warning title=Upstream advisory ignored::$id in bcachefs-tools/Cargo.lock (docs/gaps.md G17)"
+              echo "- $id ignored in bcachefs-tools/Cargo.lock (upstream pin, docs/gaps.md G17)" >> "$GITHUB_STEP_SUMMARY"
+            done
+            cargo audit -f bcachefs-tools/Cargo.lock "${args[@]}"
           else
             echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (no patch series applied); skipping, nothing is faked."
           fi
