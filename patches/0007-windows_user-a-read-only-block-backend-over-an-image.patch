@@ -1,0 +1,282 @@
+From 1ed4ddb52a81eb670a1969c76051418e65cc8866 Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 08:59:43 +0000
+Subject: [PATCH] windows_user: a read-only block backend over an image file
+
+Positional reads through std's FileExt::seek_read(), synchronous, the
+bio completed before submit_bio() returns. A write open is refused with
+EACCES, which fs/ answers with a read-only nochanges open; write and
+discard bios fail; a raw \\.\ device is refused until phase 3. The
+size is the file's, the logical block 512.
+---
+ os/windows_user/blkdev.rs | 205 +++++++++++++++++++++++++++++++++++---
+ 1 file changed, 191 insertions(+), 14 deletions(-)
+
+diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
+index 795c1bb..bd6bfbf 100644
+--- a/os/windows_user/blkdev.rs
++++ b/os/windows_user/blkdev.rs
+@@ -1,17 +1,26 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! Block devices: an image file, then a raw device. linux_user's is io_uring
+-//! over a file descriptor; Windows' is overlapped IO (or ReadFile/WriteFile on
+-//! a worker) over a handle, which is not bound yet - opening fails loudly.
+-//! Keeps linux_user's surface, minus the file descriptor, which fs/ must stop
+-//! naming.
++//! Block devices, read-only: an image file, by ordinary positional reads.
++//! linux_user's is io_uring over a file descriptor and writes as well; here
++//! nothing opens a device for writing and a bio that would write fails, so
++//! no write path exists to reach (phase 5 adds one). A raw disk
++//! (\\.\PhysicalDriveN) is refused until phase 3. IO is synchronous: a bio
++//! completes before submit_bio() returns, as linux_user's does without
++//! io_uring.
+ 
+ use crate::c;
+-use crate::os::kobject::Kobject;
++use crate::os::{bio::Bio, kobject::Kobject};
+ use crate::posix::dev::dev_t;
+ use crate::util::errno::Errno;
+ use crate::util::Printbuf;
+ use core::ffi::{c_void, CStr};
++use std::fs::File;
++use std::os::windows::fs::{FileExt, OpenOptionsExt};
++
++/// FILE_SHARE_READ: an exclusive open still lets others read, as O_EXCL does.
++const FILE_SHARE_READ: u32 = 1;
++/// FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: std's default.
++const FILE_SHARE_ALL: u32 = 7;
+ 
+ #[repr(C)]
+ pub struct blk_holder_ops {
+@@ -21,6 +30,9 @@ pub struct blk_holder_ops {
+ pub struct BlockDevice {
+     name: String,
+     dev:  dev_t,
++    file: File,
++    /// Bytes, as the file was when opened: nothing here changes it
++    size: u64,
+     kobj: Kobject,
+ }
+ 
+@@ -32,11 +44,47 @@ impl BdevFile {
+     }
+ }
+ 
+-pub fn open_by_path(_path: &CStr, _mode: c::blk_mode_t, _holder: *const c_void,
++fn is_raw_device(path: &str) -> bool {
++    path.starts_with(r"\\.\") || path.starts_with(r"\\?\GLOBALROOT") || path.starts_with("//./")
++}
++
++/// @path, a file, opened for reading: bdev_file_open_by_path(). Write access
++/// is refused with EACCES, which fs/ answers with a read-only, nochanges
++/// open; BLK_OPEN_EXCL keeps writers out.
++pub fn open_by_path(path: &CStr, mode: c::blk_mode_t, _holder: *const c_void,
+                     _ops: *const c::blk_holder_ops) -> Result<BdevFile, Errno> {
+-    unimplemented!("windows_user: opening a block device needs CreateFileW and overlapped IO")
++    let path = path.to_str().map_err(|_| Errno::EINVAL)?;
++    if mode & c::BLK_OPEN_WRITE != 0 {
++        return Err(Errno::EACCES);
++    }
++    if is_raw_device(path) {
++        eprintln!("{path}: raw devices are not supported yet; use an image file");
++        return Err(Errno::EOPNOTSUPP);
++    }
++
++    let share = if mode & c::BLK_OPEN_EXCL != 0 { FILE_SHARE_READ } else { FILE_SHARE_ALL };
++    let file = std::fs::OpenOptions::new()
++        .read(true)
++        .share_mode(share)
++        .open(path)
++        .map_err(|e| super::sys::errno(&e))?;
++    let meta = file.metadata().map_err(|e| super::sys::errno(&e))?;
++    if !meta.is_file() {
++        return Err(Errno::ENOTBLK);
++    }
++
++    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
++
++    Ok(BdevFile(Box::new(BlockDevice {
++        name: name.into(),
++        dev:  dev_t::NONE,
++        file,
++        size: meta.len(),
++        kobj: ::pin_init::zeroed(),
++    })))
+ }
+ 
++/// A file's number: 0, as Linux gives a file.
+ pub fn dev(bdev: &BlockDevice) -> dev_t {
+     bdev.dev
+ }
+@@ -55,22 +103,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
+     Err(Errno::EINVAL)
+ }
+ 
+-pub fn capacity(_bdev: &BlockDevice) -> u64 {
+-    unimplemented!("windows_user: device size needs GetFileSizeEx / IOCTL_DISK_GET_LENGTH_INFO")
++/// The file's size, in 512 byte sectors.
++pub fn capacity(bdev: &BlockDevice) -> u64 {
++    bdev.size >> 9
+ }
+ 
++/// 512: reads are buffered, so a file takes any sector-aligned IO; the
++/// filesystem's own block size comes from its superblock.
+ pub fn logical_block_size(_bdev: &BlockDevice) -> u32 {
+-    unimplemented!("windows_user: block size needs IOCTL_STORAGE_QUERY_PROPERTY")
++    512
+ }
+ 
+ pub fn max_discard_sectors(_bdev: &BlockDevice) -> u32 {
+     0
+ }
+ 
++/// Nothing to discard on a read-only device: refused.
+ pub fn issue_discard(_bdev: &BlockDevice, _sector: u64, _nr_sectors: u64, _gfp: crate::util::alloc::Flags)
+     -> Result<(), Errno>
+ {
+-    Ok(())
++    Err(Errno::EROFS)
+ }
+ 
+ pub fn rotational(_bdev: &BlockDevice) -> bool {
+@@ -91,12 +143,137 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
+ 
+ pub fn init() {}
+ 
++/// @len bytes at @offset into @p, whole: a short read is EOF, which a probe
++/// past a small device's end gets and which isn't worth a message.
++fn read_at(file: &File, p: *mut u8, len: usize, mut offset: u64) -> Result<(), Option<std::io::Error>> {
++    let buf = unsafe { core::slice::from_raw_parts_mut(p, len) };
++    let mut done = 0;
++    while done < len {
++        match file.seek_read(&mut buf[done..], offset) {
++            Ok(0) => return Err(None),
++            Ok(n) => {
++                done += n;
++                offset += n as u64;
++            }
++            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
++            Err(e) => return Err(Some(e)),
++        }
++    }
++    Ok(())
++}
++
++fn read_bio(bdev: &BlockDevice, bio: &c::bio) -> Result<(), u8> {
++    let mut offset = bio.bi_iter.bi_sector.checked_mul(512).ok_or(c::BLK_STS_IOERR)?;
++    for chunk in unsafe { Bio::from_raw(bio) }.range() {
++        let r = chunk.with_mapped(|p, len| (read_at(&bdev.file, p, len, offset), len));
++        match r {
++            (Ok(()), len)        => offset += len as u64,
++            (Err(None), _)       => return Err(c::BLK_STS_IOERR),
++            (Err(Some(e)), _)    => {
++                eprintln!("{}: read error at byte {offset}: {e}", bdev.name);
++                return Err(c::BLK_STS_IOERR);
++            }
++        }
++    }
++    Ok(())
++}
++
++/// submit_bio(): done, and its bi_end_io called, before this returns. Reads
++/// are read; a flush has nothing to flush; anything that would change the
++/// device fails.
++///
+ /// # Safety
+ /// @bio is ours, ready, and nothing touches it till its endio.
+-pub unsafe fn submit_bio(_bio: *mut c::bio) {
+-    unimplemented!("windows_user: submit_bio needs the Windows IO backend")
++pub unsafe fn submit_bio(bio: *mut c::bio) {
++    let b = unsafe { &mut *bio };
++    let op = b.bi_opf & ((1 << c::REQ_OP_BITS) - 1);
++
++    let ret = match unsafe { bio_bdev(b) } {
++        None => {
++            eprintln!("submit_bio(): a bio with no device");
++            Err(c::BLK_STS_IOERR)
++        }
++        Some(bdev) => match op {
++            c::req_op_REQ_OP_READ  => read_bio(bdev, b),
++            c::req_op_REQ_OP_FLUSH => Ok(()),
++            _ => {
++                eprintln!("{}: opened read-only: a bio of op {op} refused", bdev.name);
++                Err(c::BLK_STS_IOERR)
++            }
++        },
++    };
++    if let Err(status) = ret {
++        b.bi_status = status;
++    }
++    unsafe { super::bio::sys::endio(bio) };
+ }
+ 
+ pub fn plugged<R>(f: impl FnOnce() -> R) -> R {
+     f()
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::os::bio::{BioBox, BioOwner};
++    use std::io::Write;
++
++    fn image(name: &str, bytes: &[u8]) -> std::path::PathBuf {
++        let p = std::env::temp_dir().join(format!("bcw-blkdev-{}-{name}", std::process::id()));
++        std::fs::File::create(&p).unwrap().write_all(bytes).unwrap();
++        p
++    }
++
++    fn cpath(p: &std::path::Path) -> std::ffi::CString {
++        std::ffi::CString::new(p.to_str().unwrap()).unwrap()
++    }
++
++    fn read(bdev: &BlockDevice, sector: u64, len: usize) -> (Result<(), crate::os::bio::BlkStatus>, Vec<u8>) {
++        let mut out = vec![0u8; len];
++        let mut b = BioBox::<Bio>::new::<Errno, _>(4, c::req_op_REQ_OP_READ, |bio| bio.init()).unwrap();
++        let r = b.remap_read(&mut out).unwrap().submit_wait(bdev, sector);
++        (r, out)
++    }
++
++    #[test]
++    fn reads_an_image_and_refuses_writes() {
++        let data: Vec<u8> = (0..8192u32).map(|i| (i * 7 + i / 512) as u8).collect();
++        let p = image("rw", &data);
++
++        assert_eq!(open_by_path(&cpath(&p), c::BLK_OPEN_READ | c::BLK_OPEN_WRITE, core::ptr::null(),
++                                core::ptr::null()).err(), Some(Errno::EACCES));
++
++        let f = open_by_path(&cpath(&p), c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).unwrap();
++        let bdev = f.bdev();
++        assert_eq!(capacity(bdev), 16);
++        assert_eq!(logical_block_size(bdev), 512);
++        assert_eq!(issue_discard(bdev, 0, 1, crate::util::alloc::Flags::empty()), Err(Errno::EROFS));
++
++        let (r, out) = read(bdev, 3, 1024);
++        assert!(r.is_ok());
++        assert_eq!(out, data[3 * 512..3 * 512 + 1024]);
++
++        // past the end: an error, not a partial buffer passed off as data
++        let (r, _) = read(bdev, 15, 1024);
++        assert!(r.is_err());
++
++        let mut b = BioBox::<Bio>::new::<Errno, _>(4, c::req_op_REQ_OP_WRITE, |bio| bio.init()).unwrap();
++        let buf = [0u8; 512];
++        assert!(b.remap_write(&buf).unwrap().submit_wait(bdev, 0).is_err());
++        drop(b);
++        drop(f);
++        assert_eq!(std::fs::read(&p).unwrap(), data);
++        std::fs::remove_file(&p).unwrap();
++    }
++
++    #[test]
++    fn refuses_what_is_not_an_image() {
++        let none = cpath(&std::env::temp_dir().join("bcw-blkdev-does-not-exist.img"));
++        assert_eq!(open_by_path(&none, c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).err(),
++                   Some(Errno::ENOENT));
++        assert_eq!(open_by_path(c"\\\\.\\PhysicalDrive0", c::BLK_OPEN_READ, core::ptr::null(),
++                                core::ptr::null()).err(), Some(Errno::EOPNOTSUPP));
++        let dir = cpath(&std::env::temp_dir());
++        assert!(open_by_path(&dir, c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).is_err());
++    }
++}

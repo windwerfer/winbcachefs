@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU landed; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU; G4 image backend; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -112,13 +112,20 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Impact:** blocks phase 1 until the codecs land.
 
 ### G4. Read-only block-device backend
-- **Status:** `os/windows_user/blkdev.rs` has the surface `fs/` uses (21 items, from the compile
-  errors) as stubs: `open_by_path`, `submit_bio` and the size queries fail loudly. `fs/` never names
-  `BlockDevice::fd()`; only `src/` does, so the backend can use a Windows handle internally.
-- **Done when:** images open through ordinary file I/O, raw devices through `CreateFileW` on
-  `\\.\PhysicalDriveN` opened read-only with sector-aligned reads, and no write path is compiled in
-  until phase 5 (SAFE-1).
-- **Impact:** blocks phase 1 (images) and phase 3 (devices).
+- **Status (2026-12-06):** images done. `os/windows_user/blkdev.rs` opens an image file with
+  `std::fs::OpenOptions::read(true)` (no write access is ever requested) and serves bios
+  synchronously with positional reads (`FileExt::seek_read`), the bio completed before
+  `submit_bio()` returns, as linux_user's does without io_uring. A write open is refused with
+  `EACCES`, which `fs/` answers with a read-only `nochanges` open; write and discard bios fail;
+  `BLK_OPEN_EXCL` shares read access only. Capacity is the file's size; the logical block is 512,
+  since buffered reads take any sector-aligned IO and the filesystem's block size comes from its
+  superblock. Tests: `blkdev::tests` (2, under Wine: reads at an offset, EOF is an error, a write
+  bio fails and leaves the file unchanged, missing file `ENOENT`, raw device refused). End to end
+  through `bcw` under Wine: the image file's sha256 and mtime are unchanged after `list`, `cat` and
+  `export` (2026-12-06).
+- **Not done:** raw devices. `\\.\PhysicalDriveN` is refused with `EOPNOTSUPP` and a message
+  (phase 3: `CreateFileW` read-only, sector-aligned reads, the device's own sector size).
+- **Impact:** phase 3 (devices) only.
 
 ### G5. Image reader
 - **Missing:** the first user-visible program: `show-super`, list, stat, cat, export a tree, on an
@@ -260,3 +267,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G17: known CI exceptions (upstream advisories, upstream backtrace test bug, Wine stub skips, no bcachefs.exe); G1 actual corrected to ≈20 min |
 | 2026-12-06 | minor | G3: Rust RCU landed (urcu.rs), G17: the two call_rcu Wine skips dropped |
 | 2026-12-06 | minor | G2: futex, clocks, sysinfo, mmap, gettid over windows-sys; module constructor |
+| 2026-12-06 | minor | G4: read-only image backend done; raw devices refused until phase 3 |
