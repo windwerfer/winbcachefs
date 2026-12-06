@@ -20,9 +20,9 @@ note = "xtask/src/verify.rs and xtask/tests/; runs in CI and scripts/verify.sh"
 [[item]]
 id = "TOOL-3"
 target = "Unsafe report on the port tree (new sites annotated)"
-status = "done"
+status = "partial"
 phase = 0
-note = "xtask/src/unsafe_scan.rs; CI job 'Unsafe'"
+note = "xtask/src/unsafe_scan.rs; CI job 'Unsafe' never applies the series, so it scans xtask only (docs/agents/shortcut-audit.md U1)"
 
 [[item]]
 id = "TOOL-4"
