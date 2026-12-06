@@ -138,7 +138,9 @@ def build(row, d, oracle):
         if superblock.fields(imgs[0])["clean"] != 0:
             raise RuntimeError("the format finished before it was killed: the image is clean")
     else:
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if r.returncode:
+            raise RuntimeError("format exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
     return imgs, m
 
 
@@ -366,7 +368,11 @@ def check_refusals(t, work, native, exe, counts):
             continue
         img = os.path.join(work, base, name + ".img")
         shutil.copyfile(src, img)
-        change(img)
+        try:
+            change(img)
+        except ValueError as e:
+            t.check(False, "%s: %s is not a built image: %s" % (name, src, e))
+            continue
         before = file_sha(img)
         good = True
         for cmd in (["list", "-R", img], ["cat", img, "files/size-1.bin"], ["export", img, "{out}"]):
