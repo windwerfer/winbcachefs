@@ -1,9 +1,9 @@
 name: Fuzz
 
-# The image reader's fuzz targets (fuzz/, docs/hardening.md, scorecard SAFE-4 and SAFE-7), modelled
-# on MirrorWire's fuzz workflow: scheduled and on demand, 60 s per target, findings uploaded as
-# artifacts. Stable Rust with `--sanitizer none` (cargo-fuzz 0.13.2 builds on stable that way), so
-# no nightly is needed here; an AddressSanitizer run would need nightly and is not set up.
+# The image reader's fuzz targets (fuzz/, docs/hardening.md, scorecard SAFE-4 and SAFE-7):
+# scheduled and on demand, 60 s per target, findings uploaded as artifacts. Stable Rust with
+# `--sanitizer none` (cargo-fuzz 0.13.2 builds on stable that way), so no nightly is needed here;
+# an AddressSanitizer run would need nightly and is not set up.
 # A clean run is evidence of that run only, not that the parsers are safe.
 on:
   schedule:
@@ -41,8 +41,7 @@ jobs:
           key: fuzz
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
-      # The seeds are formatted by the Linux build of the patched tree; the
-      # patches are cfg(windows) only, so on Linux it is upstream's bcachefs.
+      # Why the series' Linux bcachefs formats the seeds: docs/development.md, Test images
       - name: Seed images
         run: |
           (cd bcachefs-tools && cargo build --locked --release --bin bcachefs)

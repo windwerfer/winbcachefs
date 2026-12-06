@@ -6,7 +6,6 @@
 name: CodeQL
 
 on:
-  # Docs-only changes skip this workflow.
   push:
     branches: [main]
     paths-ignore:

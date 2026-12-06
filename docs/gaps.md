@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G7: the slice 3 hang settled; revision table dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G17: the CI runner workarounds and their reasons) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -310,6 +310,20 @@ them after every upstream rebase and drop the ones that no longer apply.
 - **No `bcachefs.exe`** (gone 2026-12-06): Build's `port-windows` job now builds `bcw.exe` (must
   pass), smoke-tests it under Wine and uploads it. Upstream's `src/` is not built for Windows (owner
   decision 2026-12-06).
+- **Runner setup** (`.github/workflows/ci.yml`, `build.yml`, `canary.yml`), not skips but
+  workarounds a reader would otherwise "fix":
+  - `port-corpus` runs on `ubuntu-26.04`, the other port jobs on 24.04: upstream's `format` (the
+    oracle that writes the corpus images) refuses libblkid older than 2.40.1, and 24.04 has 2.39.3.
+    The other jobs never format.
+  - On 26.04, Wine 10 installs `wineserver` in `/usr/lib/x86_64-linux-gnu/wine`, not `/usr/bin`,
+    so the job adds that directory to `PATH` for `wineserver -w` and `corpus.py`'s `wineserver -k`
+    (e45b7ff). Goes away when Ubuntu's package links it into `/usr/bin` again.
+  - `update-alternatives ... x86_64-w64-mingw32-gcc-posix`: Rust's std for windows-gnu needs the
+    posix-threads MinGW (winpthreads); Ubuntu's default alternative is the win32-threads one.
+  - `-C target-feature=+crt-static` for windows-gnu: bcw.exe and the test binaries then run under
+    Wine (and on a bare Windows) without MinGW's DLLs next to them. `port-corpus` sets it through
+    `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS` because that job also builds the Linux oracle,
+    which must not get it.
 - **Not an exception:** the windows-latest MSVC check (`port-windows-msvc`) is strict. It never ran
   before (the patch step ran under pwsh and did nothing); a local `cargo check --target
   x86_64-pc-windows-msvc -p bcachefs-kernel` from Linux passes, which does not prove the Windows
