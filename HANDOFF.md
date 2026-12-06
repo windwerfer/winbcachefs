@@ -1,24 +1,69 @@
-# HANDOFF: phase 1 slice 3b: code-quality contract, sys shim, slice 3 leftovers (2026-12-06, in progress)
+# HANDOFF: phase 1 slice 3b, stopped by the usage watchdog (2026-12-06, 17:36 UTC)
 
 ## Goal
 Brief: prompts/phase1-slice3b.md (steps 0, A, B, C1-C7, D, E).
 
 ## Done (committed)
-- 5094c54 step 0: the slice 3 hang is unreproduced (~2,850 reruns), row rerun clean: 480/480 clean;
-  SAFE-2 done, W7 yes (Wine), hostile floors 480; `corpus.py hostile --rerun ROW`, hang tail logged.
+- 5094c54 step 0: the slice 3 hang (v1.33-empty/flip-18-block257, export) did not reproduce in
+  ~2,850 reruns under load; `corpus.py hostile --rerun ROW` (hang logs bcw's last lines); rerun of
+  that row, same bcw.exe, during builds and Wine tests: 480/480 clean. SAFE-2 done, W7 yes (Wine),
+  floors hostile_variants/hostile_clean = 480, G7 records the unreproduced hang.
 - d4e2912, 573bb9d step A: docs/contracts/code-quality.md (frozen), AGENTS.md §9, decisions entry.
-- 1aaef27 step B (+ C2 docs): `sys` shim in linux_user/mod.rs (patch 0001), six copies deleted
-  (-2061 lines), drift check removed, canary kept. Fresh apply tree 15a3c8c9 = clone.
+- 1aaef27 step B (+ C2 series docs): `mod sys` (rustix re-exports) in os/linux_user/mod.rs, six
+  linux_user modules name `super::sys`, windows_user reuses them by #[path]; copies deleted
+  (-2061 lines); drift check, its ci step and TOOL-12 removed; canary kept without drift.
+- 06bd55a C6: revision tables only on contracts; `cargo xtask roadmap [--check]` generates the
+  ROADMAP stage-gate table from scorecard/stage-gates.toml (checked by verify); bookkeeping cap rule.
+- 00a167f C3: percpu chunk via `sys::mm::reserve`, arena growth via `sys::mm::commit` in every chunk
+  under the allocator lock (Linux: NORESERVE mmap + no-op; Windows: MEM_RESERVE/MEM_COMMIT);
+  ignored test os/windows_user/percpu_tests.rs prints the commit charge (Wine: 0 KiB, meaningless);
+  performance.md says how to measure on Windows, plus the FlushProcessWriteBuffers note.
+  Fresh apply at the pin = clone tree 7e8abab0a9bf8a13828b883fffe969947352e239; 0001 alone builds on Linux.
+- 2979ad5 C7: docs/winfsp-licence.md (draft, offline: what must be checked online), docs/design/
+  bio-queue.md, docs/design/write-gate.md, docs/upstream-style-check.md.
 
-## State (uncommitted, in progress; nothing stashed)
-- bcachefs-tools/ clone: C3 percpu reserve/commit (linux_user/mod.rs sys::mm, percpu.rs,
-  windows_user/sys.rs, percpu_tests.rs, fs/Cargo.toml ProcessStatus feature): builds, not yet tested.
-- Repo: C4 (corpus.py --subset, ci.yml port-corpus job), C5 (bcw --max-output/--no-limit, exit 8,
-  bcw-core/src/sparse.rs, corpus output-limit check), C6 (xtask/src/roadmap.rs, scorecard/stage-gates.toml,
-  revision tables cut, AGENTS/claude-loop/decisions text), C7 (docs/winfsp-licence.md, docs/design/*).
+## Tested (this box, Wine 10)
+After B: native engine tests 138 passed, Wine 150, bcw 8+8, differential 15 images 10466/10466.
+After C3: native 138, Wine 150 (+1 ignored measurement). With C3+C5: bcw clippy ok, tests 9 native
++ 9 Wine, builds ok. NOT run on C3/C5: the differential (the run was cut off by the stop).
+
+## Uncommitted (half-done, not stashed)
+- C4: scripts/corpus/corpus.py (`check --subset`, SUBSET), .github/workflows/ci.yml (job
+  port-corpus; actionlint passed), docs/development.md (subset section), scorecard/read.toml (TEST-4:
+  its note still has the placeholder "locally SUBSET_RESULT": replace with the local subset run's
+  count/time, then `cargo xtask scorecard`).
+- C5: crates/bcw-core/src/{cli.rs,error.rs,lib.rs,sparse.rs (new)}, crates/bcw/src/lib.rs
+  (`--max-output`/`--no-limit`, default 64 GiB, exit 8 `Class::TooBig`, sparse export),
+  scripts/corpus/corpus.py (CLEAN_CODES 8, `check_limits`), docs/hardening.md, docs/gaps.md (G7),
+  docs/contracts/windows-semantics.md (row + revision row), docs/agents/decisions.md (output-limit entry).
+- corpus.py mixes C4 and C5 hunks; commit them together or split by hunk.
+
+## Decisions (mine)
+- sys shim inline in linux_user/mod.rs (keeps 0001 edits-only), extended to percpu reserve/commit
+  rather than a page-fault handler (decisions.md).
+- Output limit 64 GiB default, exit 8; sparse via zero-block skipping. NTFS sparse needs
+  FSCTL_SET_SPARSE (FFI), not done since our crates are unsafe-free: open in G7.
+- CI subset uses the series' Linux bcachefs as oracle (Linux behaviour unchanged by the series).
+
+## Open
+- D (shortcut audit) and E (quality review) not written; two read-only agents were started and
+  cut off with the session, no results. Known D items: os/windows_user/prompt.rs trailing blank
+  line (git diff --check); futex.rs and sys.rs both wrap WaitOnAddress.
+- Hostile rerun on the final bcw.exe not started.
+- WinFsp licence: online check of docs/winfsp-licence.md items 1-4 (Thomas).
+
+## Verify
+`cargo xtask ci && cargo xtask verify`, then `scripts/verify.sh 1` (or /var/tmp/bcw/logs/stages2.sh:
+bcw tests, full differential, subset run); actionlint .github/workflows/ci.yml.
 
 ## Next step
-Finish and commit C3, C4, C5, C6, C7 in that order; then D (shortcut audit) and E (quality review).
+1. Run /var/tmp/bcw/logs/stages2.sh (log to /var/tmp/bcw/logs/stages2.log); differential must be
+   >= 15 images / 10466 checks plus the new output-limit check; fill TEST-4's note; commit C4, then C5.
+2. D: docs/agents/shortcut-audit.md and the comment cleanup; E: docs/agents/quality-review.md.
+3. Hostile run on the final bcw.exe: build a copy to /var/tmp/bcw/hostile4/bcw.exe, then
+   `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u scripts/corpus/corpus.py
+   hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
+   /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl > /var/tmp/bcw/hostile4.log 2>&1`.
 
 ---
 
