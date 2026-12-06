@@ -111,9 +111,10 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
   `log/devlog.md` (what landed, what is open).
 - **Commit after each finished step** and keep the newest section of
   `HANDOFF.md` current as you go (state and exact next step), not only
-  at the end. A usage watchdog may stop the session at 85% of the
-  5-hour window (see [claude-loop](docs/agents/claude-loop.md)). Leave
-  half-done work uncommitted and list it in HANDOFF; do not stash it.
+  at the end. A usage watchdog may stop the session at 80% of the
+  5-hour window (see [claude-loop](docs/agents/claude-loop.md); the
+  manager may set FIVE_STOP=0.85 only for a session known to be small).
+  Leave half-done work uncommitted and list it in HANDOFF; do not stash it.
   The next session continues from the handoff and the working tree.
 - **File-size discipline applies to our new code**, not to upstream.
 - **Report only what ran.**
