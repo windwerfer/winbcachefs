@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G17 known CI exceptions; G1 actual corrected) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G3 RCU landed; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -92,19 +92,18 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   Win32 bindings and their tests.
 
 ### G3. Sync primitives and C libraries
-- **Status:** Windows needs no liburcu or C codecs to compile: the shim's `build.rs` copies
-  `os/windows_user/shim_bindings.rs` (hand-written `rcu_head`, `urcu_gp_poll_state`, the RCU entry
-  points as loud stubs, zlib/zstd constants) instead of running bindgen; `compress.rs` is a loud stub
-  of the lz4/zlib/zstd surface. `mutex`, `rwsem`, `percpu_rwsem` reuse linux_user's parking_lot-based
-  files unchanged. What is not done: RCU itself, and all three codecs.
-- **Why the C route is expensive:** there is no cross `pkg-config` for the windows-gnu target on the
-  box, and no MinGW build of liburcu (liburcu has no Windows port), zlib, lz4 or zstd.
-  Pure-Rust decompressors are enough for the read-only phases (compression is write-side), so the
-  recommendation is Rust crates for decompression and a Rust RCU; see
-  [architecture](architecture.md#open-decisions).
-- **Tests that hit the RCU stub today:** `os::bio::iter::tests::{ranges_and_chunks,
-  remapping_ends_with_its_borrow}` (`call_rcu`), under Wine.
-- **Impact:** blocks phase 1. Compression is on the critical path of reading real filesystems.
+- **Status (2026-12-06):** RCU done: `os/windows_user/urcu.rs`, our own, behind liburcu's entry points
+  (`rcu_read_lock/unlock`, `synchronize_rcu`, `call_rcu`, `rcu_barrier`, the poll pair), pulled into
+  the shim's hand-written bindings (`shim_bindings.rs`), so `os/linux_user/{rcu,srcu}.rs` are reused
+  unchanged. Readers publish the grace-period count they entered under; a grace period waits for
+  every older reader; callbacks run exactly once on a thread of their own. Tests:
+  `os/windows_user/rcu_tests.rs` (6, under Wine: nesting, grace period waits for an older reader and
+  not for newer ones, 500 callbacks exactly once, a callback waits for a reader, polling). The two
+  `os::bio::iter` tests that hit the stub pass. Codecs: see below.
+- **Why not C:** there is no cross `pkg-config` for the windows-gnu target on the box, and no
+  MinGW build of liburcu (liburcu has no Windows port), zlib, lz4 or zstd. The owner chose Rust
+  decompressors and a Rust RCU (decision 2026-12-06).
+- **Impact:** blocks phase 1 until the codecs land.
 
 ### G4. Read-only block-device backend
 - **Status:** `os/windows_user/blkdev.rs` has the surface `fs/` uses (21 items, from the compile
@@ -215,12 +214,11 @@ them after every upstream rebase and drop the ones that no longer apply.
   `cargo test --locked --bin bcachefs backtrace_test`), so it is upstream's. Not fixed here (no
   upstream logic edits). Upstream-issue candidate, to raise with results when the owner opens
   contact (AGENTS.md §7).
-- **Stub failures under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `--exact --skip`):
-  `os::bio::iter::tests::ranges_and_chunks` and
-  `os::bio::iter::tests::remapping_ends_with_its_borrow` reach `call_rcu`, a stub that panics until
-  the Rust RCU lands (G3; drop both skips then). `locking::seqlock::tests::no_torn_reads` is a
-  400k-iteration stress test that runs for minutes under Wine in a debug build (skipped since the
-  spike; could return in a release-mode run).
+- **Stress test under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `--exact --skip`):
+  `locking::seqlock::tests::no_torn_reads` is a 400k-iteration stress test that runs for minutes
+  under Wine in a debug build (skipped since the spike; could return in a release-mode run). The
+  two `os::bio::iter` tests that reached the `call_rcu` stub run again since the Rust RCU landed
+  (2026-12-06, G3).
 - **No `bcachefs.exe` yet** (`.github/workflows/build.yml`, job `port-windows`): the CLI build step
   is `continue-on-error` because `src/` does not build for Windows (G1, 286 errors; G5). The engine
   cross build in the same job must pass. The Wine smoke test and the artifact run only when the exe
@@ -254,3 +252,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
 | 2026-12-06 | major | Phase 0 spike results: G1 closed for `fs/`, G2–G4 evidence from the skeleton, CLI blockers counted |
 | 2026-12-06 | minor | G17: known CI exceptions (upstream advisories, upstream backtrace test bug, Wine stub skips, no bcachefs.exe); G1 actual corrected to ≈20 min |
+| 2026-12-06 | minor | G3: Rust RCU landed (urcu.rs), G17: the two call_rcu Wine skips dropped |
