@@ -5,7 +5,7 @@
 #
 # usage:
 #   [WEEKLY_CAP=0.85 CAP_UNTIL_EPOCH=<epoch>] \
-#   [FIVE_START=0.60 FIVE_STOP=0.85 FIVE_WRAPUP_STOP=0.97] \
+#   [FIVE_START=0.60 FIVE_STOP=0.80 FIVE_WRAPUP_STOP=0.90] \
 #   [WATCH_INTERVAL=60 STOP_GRACE=30 TERM_GRACE=10 WRAPUP_TIMEOUT=600] \
 #   run-gated.sh <name> <prompt-file>
 #
@@ -14,8 +14,10 @@
 #                      while now < CAP_UNTIL_EPOCH (otherwise 0.80).
 #   CAP_UNTIL_EPOCH    unix time; required for WEEKLY_CAP to take effect.
 #   FIVE_START         do not start if five_hour >= this. Default 0.60.
-#   FIVE_STOP          end the session if five_hour >= this. Default 0.85.
-#   FIVE_WRAPUP_STOP   kill the wrap-up if five_hour >= this. Default 0.97.
+#   FIVE_STOP          end the session if five_hour >= this. Default 0.80.
+#                      FIVE_STOP=0.85 is allowed only for sessions the
+#                      manager knows will be small.
+#   FIVE_WRAPUP_STOP   kill the wrap-up if five_hour >= this. Default 0.90.
 #   WATCH_INTERVAL     seconds between fallback usage probes, and the
 #                      maximum age of a stream reading before a fallback
 #                      probe is attempted. Default 60.
@@ -70,8 +72,8 @@ if [ -n "${WEEKLY_CAP:-}" ] && [ -n "${CAP_UNTIL_EPOCH:-}" ] && [ "$(date +%s)" 
   WC=$WEEKLY_CAP
 fi
 FS=${FIVE_START:-0.60}
-FIVE_STOP=${FIVE_STOP:-0.85}
-FIVE_WRAPUP_STOP=${FIVE_WRAPUP_STOP:-0.97}
+FIVE_STOP=${FIVE_STOP:-0.80}
+FIVE_WRAPUP_STOP=${FIVE_WRAPUP_STOP:-0.90}
 WATCH_INTERVAL=${WATCH_INTERVAL:-60}
 STOP_GRACE=${STOP_GRACE:-30}
 TERM_GRACE=${TERM_GRACE:-10}

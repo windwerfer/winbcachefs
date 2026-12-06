@@ -9,6 +9,8 @@
 
 - 2026-12-06: `scripts/run-gated.sh` now watches usage during a session and wraps up at 85% of the 5-hour window (or at the weekly cap). The watchdog reads `rate_limit_event` from the live stream-json (no extra tokens); a Haiku probe is only the start gate and a fallback. Half-done work is left uncommitted and listed in HANDOFF, not stashed. New exit codes: 6 wrapped up after a usage stop, 7 wrap-up failed. AGENTS.md and docs/agents/claude-loop.md describe the session rules.
 
+- 2026-12-06: Watchdog defaults lowered: FIVE_STOP 0.80 (FIVE_STOP=0.85 only for sessions the manager knows will be small), FIVE_WRAPUP_STOP 0.90.
+
 ## Phase 0 spike report (2026-12-06)
 
 Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo check --keep-going --message-format short`, target `x86_64-pc-windows-gnu`, mingw-w64 gcc, Wine 10. Raw logs were in /var/tmp/bcw (not kept).

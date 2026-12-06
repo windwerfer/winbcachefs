@@ -13,9 +13,10 @@ permissions, adapted for filesystem work.
 - **Usage is gated** before start and watched during the session, by
   `scripts/run-gated.sh`. Default weekly cap 0.80; start only if
   five-hour utilization is below 0.60. While the session runs, a
-  watchdog stops it at 85% of the five-hour window (or at the weekly
-  cap) and resumes the same session for a short wrap-up. See [Usage
-  gate and watchdog](#usage-gate-and-watchdog) below.
+  watchdog stops it at 80% of the five-hour window (or at the weekly
+  cap) and resumes the same session for a short wrap-up. The manager
+  may set FIVE_STOP=0.85 only for a session known to be small. See
+  [Usage gate and watchdog](#usage-gate-and-watchdog) below.
 - **`NEED_MANAGER` pauses the loop.** If the JSON result (including a
   wrap-up result) or the newest HANDOFF section (up to the first
   `---` line) contains `NEED_MANAGER`, do not start the next task.
@@ -136,7 +137,7 @@ fresh reading has appeared for `WATCH_INTERVAL` seconds, it retries
 the Haiku probe; a failed fallback probe is logged and retried, and
 does not stop the session.
 
-When `five_hour` reaches `FIVE_STOP` (default 0.85), `seven_day`
+When `five_hour` reaches `FIVE_STOP` (default 0.80), `seven_day`
 reaches the weekly cap, the stream reports a rejected rate limit, or
 the result is a 429 / `usage_limit_reached`, the script signals the
 Claude process (SIGINT, then SIGTERM, then SIGKILL) and resumes the
@@ -144,7 +145,7 @@ same session id with a short wrap-up prompt: no new work; commit
 finished work in small commits with the repo identity; leave half-done
 changes uncommitted (do not stash) and list them in HANDOFF; update
 `HANDOFF.md` and `log/devlog.md`; stop. The wrap-up has its own
-ceiling (`FIVE_WRAPUP_STOP`, default 0.97) and a wall-clock timeout
+ceiling (`FIVE_WRAPUP_STOP`, default 0.90) and a wall-clock timeout
 (`WRAPUP_TIMEOUT`, default 600 s).
 
 Do not print raw account payloads in logs beyond those two utilization
@@ -157,8 +158,8 @@ numbers, a timestamp, and the stop reason.
 | `WEEKLY_CAP` | 0.80 | seven_day cap for start and stop; only applied while `now < CAP_UNTIL_EPOCH` |
 | `CAP_UNTIL_EPOCH` | unset | required for `WEEKLY_CAP` to take effect; otherwise the cap is 0.80 |
 | `FIVE_START` | 0.60 | do not start if `five_hour` is already at or above this |
-| `FIVE_STOP` | 0.85 | end the session at this five-hour utilization |
-| `FIVE_WRAPUP_STOP` | 0.97 | kill the wrap-up at this five-hour utilization |
+| `FIVE_STOP` | 0.80 | end the session at this five-hour utilization. `FIVE_STOP=0.85` is allowed only for sessions the manager knows will be small |
+| `FIVE_WRAPUP_STOP` | 0.90 | kill the wrap-up at this five-hour utilization |
 | `WATCH_INTERVAL` | 60 | seconds between fallback probes, and max age of a stream reading before one is attempted |
 | `STOP_GRACE` | 30 | seconds to wait after SIGINT before SIGTERM |
 | `TERM_GRACE` | 10 | seconds to wait after SIGTERM before SIGKILL |
