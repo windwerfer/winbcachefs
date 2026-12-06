@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (codec fixtures; the corpus today: generator, rows, floors) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (lz4/gzip rows through the corpus writer; manifests committed) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -50,13 +50,14 @@ A test passes only when the Windows output equals **both**.
 
 The corpus repository is still the owner's decision, so for now **the generator and the recipe are
 the corpus**: `scripts/corpus/corpus.py` (stdlib Python 3) makes each row's tree from a fixed seed,
-writes its manifest (`manifest.tsv`: path, type, permissions, size, mtime, sha256, symlink target),
+writes its manifest (`manifest.tsv`: path, type, permissions, size, mtime, sha256, symlink target;
+committed as `scripts/corpus/manifests/<row>.tsv`, and `check` fails if the seed no longer makes it),
 and builds the image with the oracle's `format --source` under a work directory outside the
 repository (default `/var/tmp/bcw/images/corpus`). Images are rebuilt on every run and never
 committed; the seed makes them reproducible. Run it through `scripts/verify.sh 1`, or:
 
 ```sh
-scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml
+scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml [WRITER]
 scripts/corpus/corpus.py hostile WORK BCW_EXE scorecard/hostile-results.toml
 ```
 
@@ -71,7 +72,7 @@ fails the run.
 | Row | Format | What it holds | Expected |
 |---|---|---|---|
 | `v1.40-plain` | default (1.40) | 11 files of 0 B to 1.5 MiB around block edges, nested dirs, modes 0444-0755, an empty dir, relative, absolute and dangling symlinks, a FIFO | list, data, show-super equal; export writes every file, skips the symlinks and the FIFO, each said |
-| `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip` | text, zeros, an incompressible file | **blocked**: the oracle's `format --source` (and `image create`) panics at 11c35f7 with these codecs (`fs/data/compress.rs:506`, "Mempool<Compress> used before it was made"); reported as BLOCKED, never as a pass. The decoders are covered by the codec fixtures meanwhile |
+| `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip`, written by the corpus writer | text, zeros, an incompressible file | equal; lz4 (gzip) and incompressible extents present. The pure oracle's `format` panics with these codecs at 11c35f7 (`fs/data/compress.rs:506`, [G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)), so `scripts/corpus/build-writer.sh` builds the pin plus `writer-fix.patch` and `check` takes it as `WRITER`; without one the rows are BLOCKED, never passes. The pure oracle still reads and checks them |
 | `compress-zstd` | `--compression=zstd` | the same | equal; zstd and incompressible extents present |
 | `names` | default | non-UTF-8 and truncated UTF-8, `<>:"\|?*`, trailing dot and space, `CON`, `nul.txt`, `com1`, `Readme`/`README`, tab, newline, a control byte, 255 bytes, a 40-level path | list shows every name escaped and equal; `cat` by escaped name equal; `export` refuses with exit 7 and writes nothing |
 
@@ -123,3 +124,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-05 | major | First version: two oracles, image matrix, pinning and floors |
 | 2026-12-06 | minor | Codec fixtures: what they are and how they were made |
 | 2026-12-06 | minor | The corpus today: generator and manifests in scripts/corpus/, images rebuilt locally, rows, blocked rows, floors |
+| 2026-12-06 | minor | lz4/gzip rows through the corpus writer; manifests committed |

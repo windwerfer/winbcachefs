@@ -1,11 +1,11 @@
 # Written by scripts/corpus/corpus.py; do not edit. Floors: scorecard/floors.toml.
 # check: bcw.exe under Wine vs the generator, bcw native and the oracle
-images = 3
-list_match = 3
-hash_match = 3
-show_super_match = 3
+images = 5
+list_match = 5
+hash_match = 5
+show_super_match = 5
 refused_correctly = 1
-compressed_rows_verified = 1
-blocked_rows = 2
-checks = 195
-passes = 195
+compressed_rows_verified = 3
+blocked_rows = 0
+checks = 260
+passes = 260

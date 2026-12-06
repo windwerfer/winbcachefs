@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2-G6 phase 1 first slice; G17 two exceptions gone) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G6 lz4/gzip rows via a patched writer, manifests committed) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -161,11 +161,19 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `show-super` ([test-images](contracts/test-images.md#the-corpus-today-2026-12-06)). First run:
   **3 images, 195 checks, 195 passes** (`v1.40-plain`, `compress-zstd`, `names`); floors set to
   those numbers (`scorecard/floors.toml`, checked by `cargo xtask verify`).
-- **Blocked by upstream:** `compress-lz4` and `compress-gzip`. At 11c35f7 the oracle's `format
-  --source` and `image create` panic with those codecs ("Mempool<Compress> used before it was
-  made", `fs/data/compress.rs:506`; `zstd` works). An upstream-issue candidate, to raise with
-  results when the owner opens contact (AGENTS.md §7). Our lz4 and deflate decoders are tested
-  against Linux-made fixtures meanwhile (G3).
+- **lz4 and gzip rows (2026-12-06, slice 2):** at 11c35f7 the oracle's `format --source` and `image
+  create` panic with those codecs ("Mempool<Compress> used before it was made",
+  `fs/data/compress.rs:506`; `zstd` works). Cause, read at 11c35f7: in userspace
+  `os/linux_user/compress.rs` gives lz4 and deflate a workspace of 0 bytes, `init_features` makes a
+  `Mempool::with_size(1, 0)`, and `Mempool::is_made()` is `size != 0`, so the pool never counts as
+  made and the first compressed write derefs it. Way around it: the rows are *written* by a second
+  Linux build, the pin plus `scripts/corpus/writer-fix.patch` (`size.max(1)`, two lines), built by
+  `scripts/corpus/build-writer.sh`; the pure oracle still reads them (`list -b extents` shows 19 lz4
+  and 16 gzip extents plus incompressible ones) and its `show-super` is compared as for every row.
+  Result: **5 images, 260 checks, 260 passes** (W5 for all three codecs). The upstream bug stays an
+  issue candidate, to raise with results when the owner opens contact (AGENTS.md §7).
+- **Manifests committed** (`scripts/corpus/manifests/<row>.tsv`): `check` fails when the seed no
+  longer makes the committed tree (umask and FIFO mtime pinned for that).
 - **Oracle note:** the pure upstream binary cannot read file data offline (`data read` is an ioctl
   on a mount, and FUSE is not available here), so the data oracle is `bcw` built natively on
   upstream's unchanged `os/linux_user`; `show-super` is compared with the pure binary.
@@ -297,3 +305,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G3: lz4, zlib, zstd decompression done; compression stays a stub |
 | 2026-12-06 | minor | G5: bcw front end (show-super, list, cat, export); G17: no-bcachefs.exe exception gone |
 | 2026-12-06 | minor | G6: corpus generator, differential test (3 images, 195/195), floors; lz4/gzip rows blocked by upstream |
+| 2026-12-06 | minor | G6: lz4/gzip rows written by a patched writer build (cause found), 5 images 260/260, manifests committed |

@@ -48,8 +48,10 @@ case "$PHASE" in
         && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu) \
       || fail "front end (crates/bcw) failed"
     mkdir -p "$CORPUS"
+    # the lz4 and gzip rows' writer: the pin plus scripts/corpus/writer-fix.patch (G6)
+    WRITER=$(scripts/corpus/build-writer.sh 2>/dev/null) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"
     python3 -I scripts/corpus/corpus.py check "$CORPUS" "$ORACLE" "$CARGO_TARGET_DIR/debug/bcw" \
-        "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/corpus-results.toml \
+        "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/corpus-results.toml "$WRITER" \
       || fail "differential test failed (scripts/corpus/corpus.py check)"
     python3 -I scripts/corpus/corpus.py hostile "$CORPUS" \
         "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/hostile-results.toml \
