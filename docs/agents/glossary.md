@@ -18,8 +18,10 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
 - **Control plane / this repo**: `winbcachefs` — rules, tests
   around the port, devcontainer, loop, HANDOFF. Not a fork of
   bcachefs-tools.
-- **Port branch**: `windows-user` on a fork of bcachefs-tools, rebased
-  onto upstream, source of any later PR.
+- **Port branch**: `windows-user` in the gitignored `bcachefs-tools/`
+  clone: the pinned `UPSTREAM` commit plus `patches/`, exported with
+  `scripts/export-patches.sh`. No fork, no submodule. Source of any
+  later PR.
 - **Image / `.img`**: A regular file formatted as a bcachefs volume,
   used for tests. Not a real disk.
 - **Scratch device**: A USB drive or SSD the owner has explicitly
