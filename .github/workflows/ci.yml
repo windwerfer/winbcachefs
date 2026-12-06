@@ -260,6 +260,56 @@ jobs:
         working-directory: crates/bcw
         run: cargo test --locked --target x86_64-pc-windows-gnu
 
+  # The corpus differential on a deterministic subset of rows (scripts/corpus/corpus.py SUBSET,
+  # docs/development.md): bcw.exe under Wine against the seeded generator, bcw on Linux and the
+  # Linux build of the series. The full corpus and the hostile run stay on the box (verify.sh 1).
+  port-corpus:
+    name: Port, corpus differential subset under Wine
+    needs: detect
+    if: needs.detect.outputs.port == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
+      - name: Install build dependencies, MinGW and Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
+            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
+            gcc-mingw-w64-x86-64 wine wine64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+      - name: Create the Wine prefix
+        run: |
+          echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
+          WINEPREFIX="$RUNNER_TEMP/wineprefix" wine wineboot --init
+          WINEPREFIX="$RUNNER_TEMP/wineprefix" wineserver -w
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            bcachefs-tools
+            crates/bcw
+          key: port-corpus
+      # The series leaves Linux behaviour unchanged (patch 0001 is cfg gates and
+      # re-exports), so its Linux bcachefs serves as the format and show-super oracle.
+      - name: Build the oracle, bcw for Linux and bcw.exe
+        run: |
+          (cd bcachefs-tools && cargo build --release --locked --bin bcachefs)
+          (cd crates/bcw && cargo build --locked && cargo build --release --locked --target x86_64-pc-windows-gnu)
+      - name: Differential on the corpus subset
+        run: |
+          python3 -I scripts/corpus/corpus.py check --subset "$RUNNER_TEMP/corpus" \
+            bcachefs-tools/target/release/bcachefs crates/bcw/target/debug/bcw \
+            crates/bcw/target/x86_64-pc-windows-gnu/release/bcw.exe "$RUNNER_TEMP/corpus-results.toml"
+
   port-windows-msvc:
     name: Port, windows-latest MSVC check
     needs: detect
