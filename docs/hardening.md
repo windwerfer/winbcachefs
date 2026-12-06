@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, adapted from PhotoCraft's parser-hardening and fuzzing documents) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (phase 1 slice 2: allocation and ratio review, refusal rows, fuzz targets and workflow, findings) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. PhotoCraft's rule applies: parser
@@ -11,7 +11,9 @@ Upstream's `fs/` is written for a kernel where a damaged filesystem is something
 the userspace build is built with `panic = "abort"` (`bcachefs-tools/Cargo.toml`), so a panic ends
 the process. Both facts make this a safety property to establish with tests, not to assume.
 
-**Status: nothing here is implemented.** Rows SAFE-1…SAFE-6 in [scorecard.md](scorecard.md) track it.
+**Status (2026-12-06):** the hostile corpus, the refusal rows, the review below and the fuzz targets
+exist; what each proves is in the scorecard rows SAFE-1…SAFE-7 ([scorecard.md](scorecard.md)), and
+what is still open in [G7](gaps.md#g7-hostile-images).
 
 ## Review checklist
 
@@ -30,6 +32,45 @@ format fields; btree node sizes and key counts; journal entry lengths; extent po
 compressed and uncompressed sizes (a decompression ratio cap, and the output bound known before the
 call); directory depth and snapshot ancestor chains (skiplists and parent loops); device counts and
 member indexes; xattr and symlink lengths.
+
+## Review of 2026-12-06 (SAFE-3)
+
+What was read, against the checklist above, and what it found. Upstream's own parsers (`fs/`) are not
+reviewed here: they are exercised by the hostile corpus and the fuzz targets, and fixes go upstream.
+
+| Where | Input-sized value | Bound | Result |
+|---|---|---|---|
+| `crates/bcw/src/engine.rs` `read_aligned` | read length | at most 1 MiB per call (`MAX_IO`), rounded up to the block size; the block size comes from the superblock, which upstream validates before anything is read | ok |
+| `engine.rs` `readlink` | a symlink inode's `bi_size` | was read whole into memory: a hostile inode claiming 2^63 bytes looped reading zeroes into a growing buffer. Now refused above 4096 bytes (Linux's `PATH_MAX`), `Class::Read`, unit test `a_symlink_longer_than_any_target_is_refused` | **fixed** |
+| `engine.rs` `readdir` | names per directory | one `Vec` per directory, bounded by the dirents the image holds | ok (bounded by the image) |
+| `crates/bcw/src/lib.rs` `walk` | directory depth and cycles | iterative (no recursion); a directory reached twice is a damaged image, an error | ok |
+| `lib.rs` `cat`, `export_file` | a file's `bi_size` | streamed 1 MiB at a time, never held whole; but holes are read as zeroes, so a sparse file claiming exabytes is streamed (or written by `export`) until the disk is full or the user stops it | **open** ([G7](gaps.md#g7-hostile-images)): needs sparse export or a size budget the user can raise |
+| `os/windows_user/compress.rs` lz4 | match length, offset, literal run | output never past the caller's buffer (`min(out.len())`), every length `checked_add`, offset 0 or before the start refused, each loop step consumes input; tests `hostile_streams_fail_cleanly` (1500 bit flips per codec, truncations) | ok |
+| `compress.rs` zlib (miniz_oxide) | output size | non-wrapping output buffer of the caller's size; a stream that would write more ends as an error, not a reallocation | ok |
+| `compress.rs` zstd (ruzstd) | window size | `set_max_window_size(8 MiB)`; test `zstd_refuses_a_huge_window` (a 2 GiB window) | ok |
+| upstream `bio_uncompress` (`fs/data/compress.rs:371` at 11c35f7) | decompression ratio | an extent's compressed and uncompressed sizes are refused above `encoded_extent_max` before any codec runs, and the codec's output buffer is that size: the ratio is bounded by construction | ok (upstream) |
+| `compress.rs` codecs | input copies | each copies its input out of the volatile buffer once: at most the extent's compressed size, itself bounded as above | ok |
+
+## Fuzz targets (SAFE-4)
+
+`fuzz/` (outside the workspaces, as MirrorWire's): five targets, each overlaying its input on one
+on-disk structure of a seed image and reading the whole image through bcw (`list -R`, `export`):
+`superblock` (the primary superblock; the harness makes its crc32c again so mutations reach
+`validate()` instead of all failing the checksum and falling back to a backup copy), `btree_node`
+(the inodes btree's root node), `extent` (the extents btree's root node), `dirent` (the dirents
+btree's root node) and `journal` (the newest journal bucket of an image killed mid-format, so the
+journal is read). Btree node and journal checksums are not made again, so most of those mutations
+end at the checksum check; that is a known limit of these targets. Seeds: `fuzz/seed.py ORACLE`.
+
+```sh
+python3 -I fuzz/seed.py /var/tmp/bcw/oracle-target/release/bcachefs     # seeds in /var/tmp/bcw/fuzz-seeds
+cd fuzz && cargo fuzz run --sanitizer none --features libfuzzer superblock -- -max_total_time=60
+cd fuzz && cargo run --release --bin superblock -- 100                    # without libFuzzer: 100 seeded mutations
+```
+
+cargo-fuzz 0.13.2 builds them on stable Rust 1.100 with `--sanitizer none` (no AddressSanitizer: that
+needs nightly). `.github/workflows/fuzz.yml` (SAFE-7) runs each for 60 s, scheduled and on demand, and
+uploads findings as artifacts.
 
 ## What we do and do not change
 
@@ -56,3 +97,4 @@ backend, name mapping) is held to the checklist and to the lint set in the works
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: the review checklist applied to bcachefs, corpus and fuzz plan |
+| 2026-12-06 | minor | Status; SAFE-3 review (symlink cap fixed, sparse-file bomb open); fuzz targets and workflow |
