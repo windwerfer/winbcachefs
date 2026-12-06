@@ -46,7 +46,7 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
 | [docs/gaps.md](docs/gaps.md) | every known shortfall, ranked: the work list to pick from |
 | [docs/scorecard.md](docs/scorecard.md) | generated checklist: what is `done`, `partial`, `missing`, with evidence |
 | [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace, and our approach |
-| [docs/contracts/](docs/contracts/README.md) | OS-backend interface, supported on-disk versions, test images, Windows semantics |
+| [docs/contracts/](docs/contracts/README.md) | OS-backend interface, supported on-disk versions, test images, Windows semantics, **code quality** |
 | [docs/architecture.md](docs/architecture.md) | current state, parts, design rules, open decisions |
 | [docs/agents/decisions.md](docs/agents/decisions.md) | frozen decisions; do not reopen them without a new entry |
 | [docs/agents/glossary.md](docs/agents/glossary.md) | words we use precisely |
@@ -207,6 +207,12 @@ current phase, then breadth.
 5. Corpus floors and parity numbers only go up. Lowering one is a `NEED_MANAGER` decision.
 
 ## 9. Code style
+
+The bar is [docs/contracts/code-quality.md](docs/contracts/code-quality.md): good code, no
+shortcuts (no copied upstream files, no unrecorded workarounds, no TODO-papering, no broad
+`unsafe`, no ignored errors), the minimal upstream diff with its better-design exception, and
+no comments unless truly necessary (an invariant, a safety argument, an upstream link); rationale
+goes in `docs/agents/`.
 
 **Upstream-bound code** (anything under `bcachefs-tools/`, including all of `os/windows_user`):
 

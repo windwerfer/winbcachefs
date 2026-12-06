@@ -8,6 +8,24 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-06 (adopted): the code-quality contract
+
+The owner's direction of 2026-12-06 (brief prompts/phase1-slice3b.md), recorded by the session:
+"We prefer good code, no shortcuts. Upstream (Kent Overstreet) is an experienced low-level
+programmer and will reject sloppy work. Keep the upstream diff minimal and easy to maintain as a
+fork. But when a slightly larger upstream change gives a clearly better design that is easy to
+watch, take the better design. Rewriting something beats keeping messy code."
+
+1. [docs/contracts/code-quality.md](../contracts/code-quality.md) (frozen) turns it into rules:
+   what a shortcut is, the comment rule, and how the minimal-diff rule is weighed against a better
+   design.
+2. Each better-design exception to the minimal upstream diff gets its own dated entry here, saying
+   what it adds upstream and why it is better than the smaller edit.
+3. The comment rule covers our own code and the files the series adds, never upstream files.
+   Rationale removed from code comments moves to this file or the topic document in docs/agents.
+4. It supersedes the narrower 1. of the 2026-12-06 entry below only where a better-design
+   exception is recorded; "small and cfg-only" stays the default.
+
 ## 2026-12-06 (adopted): upstream diff, compression and RCU route, CLI shape
 
 Thomas's answers to the three phase 0 questions (HANDOFF 2026-12-06), recorded by the manager.
