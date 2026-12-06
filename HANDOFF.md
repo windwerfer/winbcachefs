@@ -53,7 +53,7 @@ passed / 1 ignored / 2 filtered out, lib 138 passed. The CI Wine command (box pr
 /var/tmp/bcw/wineprefix, runner `wine`): exit 0, 131 passed / 3 filtered out, doctests 28 passed.
 
 ## Commits
-See `git log` after 16e8187 (workflow fixes; docs and cleanup; handoff).
+ab40b01 (workflows), 3acc73a (G17), a9d7321 (wording, TOOL-11), 90e59ce (handoff, devlog), plus this SHA list.
 
 ## Next step
 Push (manager), watch CI and Build on the new head; then the NEED_MANAGER answers above, then G3.
