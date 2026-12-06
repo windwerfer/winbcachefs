@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (phase 0 spike results) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G17 known CI exceptions; G1 actual corrected) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -21,7 +21,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 
 | # | Gap | Kind | Blocks | Estimate | Parity |
 |---|---|---|---|---:|---|
-| G1 | `fs/` does not yet compile for Windows | port | phase 0 | ≈1 h (actual, spike) | [parity](parity.md#port-surface) |
+| G1 | `fs/` does not yet compile for Windows | port | phase 0 | ≈20 min (actual, spike) | [parity](parity.md#port-surface) |
 | G2 | OS port: threads, time, memory, stubs | port | phase 1 | 30–80 h | [os-backend](contracts/os-backend.md) |
 | G3 | Sync primitives and C libraries (liburcu, lz4, zlib, zstd) | port | phase 1 | 30–90 h | [os-backend](contracts/os-backend.md) |
 | G4 | Read-only block-device backend | port | phase 1 | 15–40 h | [os-backend](contracts/os-backend.md) |
@@ -37,6 +37,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | G14 | Write support | feature | phase 5 | 300–800 h | [parity](parity.md#write-path) |
 | G15 | Distribution: build, installer, WinFsp dependency | release | phase 2 | 15–40 h + human | [parity](parity.md#mount) |
 | G16 | Performance: throughput, mount latency, big directories | performance | phase 2 | 20–60 h | [performance](performance.md) |
+| G17 | Known CI exceptions: upstream advisories, upstream test bugs, stub failures | process | none (CI green) | 1–3 h per rebase | [layout](agents/layout.md) |
 
 ## Port gaps
 
@@ -192,6 +193,43 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   isolated `os/windows_user` are the strategy; nothing proves it holds until the first rebase.
 - **Human:** contacting upstream is the owner's call (AGENTS.md §7).
 
+### G17. Known CI exceptions
+Every place CI skips or ignores something in the port, why, and when it goes away. Each one is
+named in the workflow next to the skip; any *other* failure still fails the job. Re-check all of
+them after every upstream rebase and drop the ones that no longer apply.
+- **Upstream lockfile advisories** (`.github/workflows/audit.yml`, step "cargo audit
+  (bcachefs-tools lockfile)", `--ignore` flags, each printed as a warning and in the job summary).
+  Our own workspace lockfile is audited with no ignores.
+  - `RUSTSEC-2026-0385` ctutils 0.4.2 (non-constant-time mask generation), fixed in ≥ 0.4.4:
+    <https://rustsec.org/advisories/RUSTSEC-2026-0385>. Pulled in by upstream's RustCrypto pins.
+  - `RUSTSEC-2026-0486` rustix 1.1.4 (xattr functions with a zero-length buffer), fixed in
+    ≥ 1.1.6: <https://rustsec.org/advisories/RUSTSEC-2026-0486>. Reported as a vulnerability on the
+    CI runner; cargo-audit 0.22.2 on the box lists it as "unsound" (a warning). Ignored either way.
+  - Not ignored, only warnings: chrono and paste (unmaintained), clipboard-win (yanked).
+  - Goes away: when a rebase moves upstream's `Cargo.lock` past the fixed versions. Not bumped in
+    `patches/`: a lockfile bump is upstream's call and would widen the series.
+- **Upstream test bug** (`.github/workflows/ci.yml`, job `port-native`, `--exact --skip`):
+  `backtrace_test::backtrace_current` and `backtrace_test::backtrace_other_thread` panic with
+  "attempt to subtract with overflow" at `os/linux_user/stacktrace.rs:182:43` in a debug build.
+  Reproduced on a pure 11c35f7 checkout with no patches (2026-12-06, Rust 1.100.0,
+  `cargo test --locked --bin bcachefs backtrace_test`), so it is upstream's. Not fixed here (no
+  upstream logic edits). Upstream-issue candidate, to raise with results when the owner opens
+  contact (AGENTS.md §7).
+- **Stub failures under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `--exact --skip`):
+  `os::bio::iter::tests::ranges_and_chunks` and
+  `os::bio::iter::tests::remapping_ends_with_its_borrow` reach `call_rcu`, a stub that panics until
+  the Rust RCU lands (G3; drop both skips then). `locking::seqlock::tests::no_torn_reads` is a
+  400k-iteration stress test that runs for minutes under Wine in a debug build (skipped since the
+  spike; could return in a release-mode run).
+- **No `bcachefs.exe` yet** (`.github/workflows/build.yml`, job `port-windows`): the CLI build step
+  is `continue-on-error` because `src/` does not build for Windows (G1, 286 errors; G5). The engine
+  cross build in the same job must pass. The Wine smoke test and the artifact run only when the exe
+  builds, and the job prints a warning when it does not. Goes away with G5.
+- **Not an exception:** the windows-latest MSVC check (`port-windows-msvc`) is strict. It never ran
+  before (the patch step ran under pwsh and did nothing); a local `cargo check --target
+  x86_64-pc-windows-msvc -p bcachefs-kernel` from Linux passes, which does not prove the Windows
+  runner. If it fails there on real code, mark it `continue-on-error` and list it here.
+
 ### G14. Write support
 - **Missing:** all of it, by decision: read-only first, write last and experimental.
 - **Impact:** none until phases 1–3 pass. Opening it needs the owner (AGENTS.md §5).
@@ -215,3 +253,4 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | 2026-12-05 | minor | G7: fuzz CI workflow follow-up, deferred until parsing code exists |
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
 | 2026-12-06 | major | Phase 0 spike results: G1 closed for `fs/`, G2–G4 evidence from the skeleton, CLI blockers counted |
+| 2026-12-06 | minor | G17: known CI exceptions (upstream advisories, upstream backtrace test bug, Wine stub skips, no bcachefs.exe); G1 actual corrected to ≈20 min |
