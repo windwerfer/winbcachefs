@@ -1,3 +1,33 @@
+# HANDOFF: phase 1 slice 2, stopped by the usage watchdog (2026-12-06, 13:24 UTC)
+
+## State
+- Committed this session: 76d96bc, 47c69c1, 65e6b52, fe3835e, cb80beb, 224b951, 3e30eb3, (handoff), 68e2773,
+  7b0fd48, a0d2920, plus this handoff/devlog commit. Details: the section below.
+- Last full `scripts/verify.sh 1` (BCW_CORPUS=/var/tmp/bcw/images/corpus-verify): xtask gates ok, native
+  engine tests 138 passed, Wine engine tests 150 passed, bcw tests 8 native + 8 Wine, differential
+  **15 images, 10466/10466 checks** (deterministic count; the earlier 12646 counted the unclean row per
+  path), refusal rows 6/6. Its hostile stage was **cut off** by the stop.
+- Hostile rerun (step 4) was cut off too: **190 of 480 variants run, 190 clean, 0 crash, 0 hang**
+  (rows v1.40-plain through v1.0-empty, /var/tmp/bcw/hostile2.log). `scorecard/hostile-results.toml`
+  still holds slice 1's 96/96. SAFE-2 and W7 not flipped.
+- Floors raised (a0d2920) to the 10466 run.
+
+## Uncommitted (half-done, not stashed)
+- `ROADMAP.md`: W1-W5, W8 set to "yes (Wine)", W6 blocked, W12 Wine note, status line, phase row, current
+  focus, progress-log and revision rows. Still to do: W7 (after the hostile run), and change "12646
+  checks" to "10466" in the progress-log row.
+
+## Next step
+1. Run `python3 -I -u scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus
+   /var/tmp/bcachefs-windows-target/x86_64-pc-windows-gnu/release/bcw.exe scorecard/hostile-results.toml`
+   (about 50 min under Wine); if 0 crash / 0 hang: flip SAFE-2 done, W7 yes, raise the hostile floors
+   (`hostile_variants`, `hostile_clean`) and commit.
+2. Finish ROADMAP.md (above), replace "12646" with "10466" in docs/gaps.md G6 and in the section below,
+   `cargo xtask verify && cargo xtask scorecard --check`, commit.
+3. Then the open items below (snapshots W6 first).
+
+---
+
 # HANDOFF: phase 1, second slice: corpus rows, safety items, floors (2026-12-06)
 
 ## Goal
