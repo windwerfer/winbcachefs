@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (codec fixtures) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (codec fixtures; the corpus today: generator, rows, floors) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -29,7 +29,7 @@ A test passes only when the Windows output equals **both**.
 - Old versions use `bcachefs format --version=<major.minor>` (verified in the help text), for the
   milestones in [on-disk-format](on-disk-format.md).
 - The generator, the format commands and the expected-tree manifests live in this repository
-  (`scripts/corpus/`, not yet written: TEST-1). Images do **not** (the hygiene gate refuses `*.img`,
+  (`scripts/corpus/corpus.py`, since 2026-12-06). Images do **not** (the hygiene gate refuses `*.img`,
   `qcow2` and similar, and any tracked file over 5 MB).
 
 | Row | Variation |
@@ -45,6 +45,43 @@ A test passes only when the Windows output equals **both**.
 | `big-dir` | one directory with 100,000 entries |
 | `unclean` | image captured mid-write (a copy taken while a writer runs under fault injection) |
 | `hostile-*` | truncated, bit-flipped, oversized-count and future-version variants of the rows above |
+
+## The corpus today (2026-12-06)
+
+The corpus repository is still the owner's decision, so for now **the generator and the recipe are
+the corpus**: `scripts/corpus/corpus.py` (stdlib Python 3) makes each row's tree from a fixed seed,
+writes its manifest (`manifest.tsv`: path, type, permissions, size, mtime, sha256, symlink target),
+and builds the image with the oracle's `format --source` under a work directory outside the
+repository (default `/var/tmp/bcw/images/corpus`). Images are rebuilt on every run and never
+committed; the seed makes them reproducible. Run it through `scripts/verify.sh 1`, or:
+
+```sh
+scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml
+scripts/corpus/corpus.py hostile WORK BCW_EXE scorecard/hostile-results.toml
+```
+
+`check` compares `bcw.exe` under Wine with (a) the generator's manifest (every path, type,
+permission, symlink target, file size and mtime, every file's sha256 through `export` and a sample
+through `cat`) and (b) the Linux oracles: `bcw` built natively on upstream's unchanged
+`os/linux_user` (its `list -R` output must be byte-identical, its `cat` hashes equal) and the pure
+upstream `bcachefs show-super` (every line above the member list identical). A `compress-*` row
+also proves the image holds extents of its algorithm (`bcachefs list -b extents`). Any difference
+fails the run.
+
+| Row | Format | What it holds | Expected |
+|---|---|---|---|
+| `v1.40-plain` | default (1.40) | 11 files of 0 B to 1.5 MiB around block edges, nested dirs, modes 0444-0755, an empty dir, relative, absolute and dangling symlinks, a FIFO | list, data, show-super equal; export writes every file, skips the symlinks and the FIFO, each said |
+| `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip` | text, zeros, an incompressible file | **blocked**: the oracle's `format --source` (and `image create`) panics at 11c35f7 with these codecs (`fs/data/compress.rs:506`, "Mempool<Compress> used before it was made"); reported as BLOCKED, never as a pass. The decoders are covered by the codec fixtures meanwhile |
+| `compress-zstd` | `--compression=zstd` | the same | equal; zstd and incompressible extents present |
+| `names` | default | non-UTF-8 and truncated UTF-8, `<>:"\|?*`, trailing dot and space, `CON`, `nul.txt`, `com1`, `Readme`/`README`, tab, newline, a control byte, 255 bytes, a 40-level path | list shows every name escaped and equal; `cat` by escaped name equal; `export` refuses with exit 7 and writes nothing |
+
+`hostile` copies every built image and truncates it (8 lengths) or flips bits in blocks that hold
+data (24 seeded variants of 1, 4 or 32 bits), then runs `list -R` and `export`: each must exit 0
+or with one of bcw's error codes, within 120 s.
+
+Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
+their floors are `scorecard/floors.toml`, checked by `cargo xtask verify` (below the floor, or a
+floor lowered from the previous commit, fails).
 
 ## Codec fixtures
 
@@ -70,7 +107,7 @@ the same three functions.
 
 ## Floors
 
-`scorecard/floors.toml` (to be created with TEST-3) records, per area, how many corpus images must
+`scorecard/floors.toml` (since 2026-12-06) records, per area, how many corpus images must
 pass: *list matches*, *every file hash matches*, *refused correctly*. **A floor only goes up.**
 CI fails when a floor is not met, and when a floor is lower than on the base branch.
 
@@ -85,3 +122,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 |---|---|---|
 | 2026-12-05 | major | First version: two oracles, image matrix, pinning and floors |
 | 2026-12-06 | minor | Codec fixtures: what they are and how they were made |
+| 2026-12-06 | minor | The corpus today: generator and manifests in scripts/corpus/, images rebuilt locally, rows, blocked rows, floors |
