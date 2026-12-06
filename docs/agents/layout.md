@@ -1,34 +1,25 @@
 # Proposed repository layout
 
-## Recommendation: a project repo plus a rebased port branch
+## Recommendation: a project repo holding a patch series
 
-Keep **this repo** (`winbcachefs`) as the control plane: agent
-rules, HANDOFF, decisions, glossary, the devcontainer, image-test
-harness, Wine/WinFsp runner, and loop scripts.
+Keep **this repo** (`winbcachefs`) as the control plane: agent rules, HANDOFF, decisions, glossary,
+the devcontainer, image-test harness, Wine/WinFsp runner, loop scripts, **and the port itself as a
+patch series** (decision 2026-12-05: no fork, no submodule).
 
-Keep **upstream `bcachefs-tools` in a separate git checkout** (already
-cloned, gitignored, at `bcachefs-tools/`). When Thomas creates the
-GitHub remotes:
+- `UPSTREAM` pins the upstream commit (`sha=`, `url=`).
+- `patches/` holds `git format-patch` output, numbered, applied on that commit. It is the tracked
+  source of truth for port code.
+- `bcachefs-tools/` is a **gitignored** clone of upstream. `scripts/apply-patches.sh` creates it at
+  the pinned SHA if missing (shallow fetch) and `git am`s the series onto a local branch
+  `windows-user`; it refuses a dirty clone. Work happens as commits on that branch;
+  `scripts/export-patches.sh` regenerates `patches/` from `$SHA..HEAD`.
+- Rebase = a dedicated session: fetch the new upstream, rebase `windows-user`, bump `UPSTREAM`,
+  re-export, record the SHA in HANDOFF.
+- Offering upstream (phase 4) = the series in `patches/` becomes a PR series; it converts to a fork
+  without loss. Revisit this layout when the series gets hard to rebase.
 
-1. Fork `koverstreet/bcachefs-tools` (or a clearly named
-   `bcachefs-tools` fork under `windwerfer`).
-2. Work on a long-lived branch, e.g. `windows-user`.
-3. Point a **git submodule** (or a documented sibling clone) at that
-   branch, still at `bcachefs-tools/`.
-4. Offer upstream a PR from `windows-user` that contains only the port
-   and the tiny hook, not our docs or loop.
-
-Do **not** make `winbcachefs` itself a full fork of
-bcachefs-tools. Upstream already has `AGENTS.md`, a kernel module,
-DKMS, Nix, and a very high commit rate. Mixing our rules and their
-tree would make rebases and PRs worse, and would drown our HANDOFF in
-unrelated churn.
-
-A quilt of patches is a reasonable *spike* technique, but
-`os/windows_user` will be thousands of lines (Linux userspace OS port
-is about 6.6k lines of Rust, and Windows will add I/O, RCU, and
-keyring stand-ins). A branch that rebases onto upstream is the
-sustainable shape.
+Do **not** make `winbcachefs` a full fork of bcachefs-tools: upstream has its own `AGENTS.md`, a
+kernel module, DKMS, Nix, and a very high commit rate.
 
 ## Trees
 
@@ -42,6 +33,8 @@ winbcachefs/                  # our repo (this project)
   .claude/settings.json            # attribution off, no Co-Authored-By
   .devcontainer-bcachefs/          # already present; copy to .devcontainer on Fedora later
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
+  UPSTREAM                         # pinned upstream SHA and URL
+  patches/                         # git format-patch series: the port (tracked)
   ROADMAP.md                       # phases, stage gates, current focus
   docs/
     gaps.md parity.md architecture.md performance.md hardening.md development.md
@@ -57,13 +50,15 @@ winbcachefs/                  # our repo (this project)
     run-gated.sh                   # usage cap, then one claude -p
     verify.sh                      # supervisor gate after a session
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
-    rebase-upstream.sh             # fetch, rebase windows-user, record SHA
+    apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
+    export-patches.sh              # format-patch $SHA..HEAD into patches/
+    rebase-upstream.sh             # (later) fetch, rebase windows-user, bump UPSTREAM
   images/                          # gitignored generated fixtures; keep generators + sha256 in repo
-  bcachefs-tools/                  # gitignored clone now; submodule later
+  bcachefs-tools/                  # gitignored clone: upstream at the pin + patches (branch windows-user)
     fs/                            # engine (do not rewrite)
     os/linux_user/                 # reference port
     os/linux_kernel/               # kernel port; out of scope
-    os/windows_user/               # OUR PORT lives here, on branch windows-user
+    os/windows_user/               # OUR PORT lives here, from patches/
     src/                           # CLI; Windows may cfg-out Linux-only commands
 ```
 
@@ -131,17 +126,16 @@ If `/var/tmp` builds still threaten the box, or a Windows VM image is
 needed, stop and tell the manager to switch to Thomas's computer. A
 Windows VM disk (40–80 GB) does not fit comfortably on `/workspace`.
 
-## Adding the submodule (checklist)
+## Bringing up the tree (checklist)
 
-1. Fork `koverstreet/bcachefs-tools` and create the `windows-user` branch.
-2. Remove `/bcachefs-tools/` from `.gitignore`, then
-   `git submodule add -b windows-user <fork-url> bcachefs-tools`.
-3. Decide the SonarCloud scope in `sonar-project.properties` (open only the port
-   path, `bcachefs-tools/os/windows_user`, and our other changes; keep upstream
-   code excluded). `cargo xtask verify` fails until the file mentions `bcachefs-tools`.
-4. CodeQL already checks out submodules recursively: expect it to report on
-   upstream code too, and triage.
-5. The port jobs in `ci.yml` and `build.yml` switch on automatically
-   (`cargo xtask port-status`). Until the phase 0 spike lands, the windows-gnu, Wine
-   and MSVC jobs are expected to be red. That is the honest state: do not weaken them.
+1. `scripts/apply-patches.sh` (clones the pin if `bcachefs-tools/` is missing; refuses a dirty clone).
+2. Work in `bcachefs-tools/` on `windows-user`; commit there; `scripts/export-patches.sh`; commit
+   `patches/` here.
+3. SonarCloud scope: `sonar-project.properties` must mention `bcachefs-tools`; only the port path
+   (`bcachefs-tools/os/windows_user`) is ours. Patches themselves are not analysed.
+4. CodeQL and the port CI jobs run `scripts/apply-patches.sh` first (shallow clone at the pin);
+   expect CodeQL to report on upstream code too, and triage.
+5. The port jobs switch on when `cargo xtask port-status` finds a valid `UPSTREAM` and at least one
+   patch. Until the windows-gnu build is clean, the windows-gnu, Wine and MSVC jobs are expected to be
+   red. That is the honest state: do not weaken them.
 6. Record the upstream SHA in HANDOFF.

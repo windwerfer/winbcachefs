@@ -54,9 +54,9 @@ jobs:
             build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Covers the port once the bcachefs-tools fork is a submodule (no-op until then).
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: |
+          if ls patches/*.patch >/dev/null 2>&1; then scripts/apply-patches.sh; else echo "::notice title=No patch series::patches/ is empty; the port is not checked, nothing is faked."; fi
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

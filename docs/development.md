@@ -8,7 +8,7 @@ the commands. It is not a progress document: it carries no status line.
 | What | Where | Notes |
 |---|---|---|
 | Our tooling (`xtask`), docs checks, scorecard | any Linux box or the devcontainer | needs only the pinned Rust toolchain |
-| Spike and Linux oracle builds of upstream | cloud box | `bcachefs-tools/` is a gitignored clone until the submodule exists |
+| Spike and Linux oracle builds of upstream | cloud box | `bcachefs-tools/` is a gitignored clone; `scripts/apply-patches.sh` rebuilds it from `UPSTREAM` + `patches/` |
 | Windows `.exe` tests | Wine, in the devcontainer or after installing it | proves nothing about WinFsp or raw disks |
 | WinFsp mount, real devices | a real Windows machine or VM | not available yet (G10) |
 

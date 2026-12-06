@@ -72,7 +72,7 @@ target = "Upstream-diff gate: changes outside os/windows_user stay within the al
 status = "missing"
 phase = 0
 gap = "G13"
-note = "needs the submodule (PORT-0-1) and a recorded hook shape; see docs/agents/layout.md"
+note = "needs the patch series (PORT-0-1) and a recorded hook shape; see docs/agents/layout.md"
 
 [[item]]
 id = "TOOL-11"

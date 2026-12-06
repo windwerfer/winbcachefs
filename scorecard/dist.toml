@@ -17,7 +17,7 @@ target = "Release binary built in CI for x86_64-pc-windows-gnu"
 status = "missing"
 phase = 2
 gap = "G15"
-note = "port jobs skip until the submodule exists"
+note = "port jobs skip until UPSTREAM and patches/ exist"
 
 [[item]]
 id = "DIST-3"

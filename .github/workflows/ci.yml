@@ -75,7 +75,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          submodules: recursive
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.100.0
@@ -104,7 +103,7 @@ jobs:
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-  # Is the bcachefs-tools port tree (a submodule of the fork branch) present?
+  # Is the bcachefs-tools port tree (patches/ on the pinned UPSTREAM) present?
   # Every port job below depends on this and is skipped, with a visible reason,
   # until it is. Nothing is faked: no port job ever passes without running.
   detect:
@@ -132,7 +131,7 @@ jobs:
     steps:
       - name: Say why the port jobs did not run
         run: |
-          msg="Port jobs skipped: bcachefs-tools/ is not present. Add the fork branch as a submodule (docs/agents/layout.md). Skipped jobs: native build, windows-gnu cross build, Wine tests, windows-msvc build. No checks are faked."
+          msg="Port jobs skipped: UPSTREAM or patches/ is missing. Add UPSTREAM and patches/ (docs/agents/layout.md). Skipped jobs: native build, windows-gnu cross build, Wine tests, windows-msvc build. No checks are faked."
           echo "::notice title=Port jobs skipped::$msg"
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
@@ -144,8 +143,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - name: Install build dependencies (bcachefs-tools/INSTALL.md)
         run: |
           sudo apt-get update
@@ -173,8 +172,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - name: Install MinGW and build dependencies
         run: |
           sudo apt-get update
@@ -204,8 +203,8 @@ jobs:
       WINEDEBUG: -all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - name: Install MinGW and Wine
         run: |
           sudo apt-get update
@@ -230,8 +229,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.100.0

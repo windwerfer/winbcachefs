@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · phase 0 (the cross-compile spike) has not started · alpha is ~150–415 agent-hours away, a read-only beta ~320–855 h (estimated, uncalibrated)
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, adapted from PhotoCraft's one-page roadmap) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (port is a patch series, not a submodule) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -22,7 +22,7 @@ hand-maintained status in this repository; everything finer is in the scorecard.
 
 | Phase | Name | Status | Where it runs | DoD |
 |---|---|---|---|---|
-| 0 | Spike | ⬜ not started | cloud box | submodule at a pinned SHA; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
+| 0 | Spike | ⬜ not started | cloud box | `UPSTREAM` pins a SHA and `patches/` applies cleanly on it; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
 | 1 | Image reader | ⬜ not started | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | WinFsp licence decision recorded; names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
 | 3 | Real devices and hard features | ⬜ not started | Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
@@ -60,8 +60,7 @@ results never count toward W9, W13 or any WinFsp or device claim.
 Ranked; each item links to its gap. Pick from the top unless the brief says otherwise.
 
 1. **Cross-compile spike** ([G1](docs/gaps.md#g1-fs-does-not-yet-compile-for-windows)): install the
-   toolchain pieces the box lacks (see [claude-loop](docs/agents/claude-loop.md)), add the submodule at
-   a pinned SHA, produce the spike report. 8–25 h.
+   toolchain pieces the box lacks (see [claude-loop](docs/agents/claude-loop.md)), record the pinned SHA in `UPSTREAM` and the port as `patches/`, produce the spike report. 8–25 h.
 2. **Image corpus and oracle** ([G6](docs/gaps.md#g6-image-corpus-and-the-linux-oracle)): generator,
    manifests, Linux oracle, so every later claim is measurable. 20–50 h.
 3. **OS port core** ([G2](docs/gaps.md#g2-os-port-threads-time-memory-stubs),
@@ -99,3 +98,4 @@ repository, any real-device test, and contact with upstream.
 |---|---|---|
 | 2026-12-05 | major | First version: phases 0–5, stage gates W1–W13, current focus, estimates summed from gaps.md |
 | 2026-12-05 | minor | Current focus: fuzz CI workflow item, deferred until parsing code exists |
+| 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |

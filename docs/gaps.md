@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, adapted from PhotoCraft's gaps list) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (port is a patch series, not a submodule) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -42,7 +42,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 
 ### G1. `fs/` does not yet compile for Windows
 - **Missing:** nothing has been built for `x86_64-pc-windows-gnu`. `bcachefs-tools/` is a gitignored
-  clone, not a submodule, so CI's port jobs skip.
+  clone; the port will be a patch series (`patches/`) on `UPSTREAM`, and CI's port jobs skip until it exists.
 - **Evidence:** upstream selects its OS port with one line pair in `fs/mod.rs`
   (`#[cfg_attr(kernel, path = "../os/linux_kernel/mod.rs")]` and
   `#[cfg_attr(not(kernel), path = "../os/linux_user/mod.rs")]`, lines 222–224), so a third port is
@@ -187,3 +187,4 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 |---|---|---|
 | 2026-12-05 | major | First version: 16 gaps, ranked by the phase they block, with upstream facts read at 11c35f7 |
 | 2026-12-05 | minor | G7: fuzz CI workflow follow-up, deferred until parsing code exists |
+| 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |

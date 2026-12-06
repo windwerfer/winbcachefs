@@ -190,6 +190,12 @@ fn a_submodule_forces_the_sonar_decision() {
         "sonar-project.properties",
         "sonar.exclusions=bcachefs-tools/**\n",
     );
+    common::write(
+        t.path(),
+        "UPSTREAM",
+        "sha=11c35f7035c6becab6132aaeb0d829ade1ce0101\nurl=https://x/y.git\n",
+    );
+    common::write(t.path(), "patches/0001-a.patch", "x\n");
     common::commit_all(t.path(), "Decide Sonar scope");
     let report = run(t.path(), &Opts::default()).unwrap();
     assert!(report.failures.is_empty(), "{:?}", report.failures);

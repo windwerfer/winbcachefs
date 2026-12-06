@@ -106,8 +106,8 @@ a Windows build is safe for your data. See [SECURITY.md](SECURITY.md).
 ## Repository layout
 
 The repository is the control plane (rules, tooling, CI, devcontainer). Port code
-lives on a branch of a bcachefs-tools fork, added here as the `bcachefs-tools/`
-submodule so it stays rebasable on upstream; see
+is a patch series (`patches/`) on a pinned upstream commit (`UPSTREAM`), applied into the
+gitignored `bcachefs-tools/` clone by `scripts/apply-patches.sh`, so it stays rebasable; see
 [docs/agents/layout.md](docs/agents/layout.md).
 
 ```sh

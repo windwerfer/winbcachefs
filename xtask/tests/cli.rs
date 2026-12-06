@@ -100,8 +100,19 @@ fn port_status_follows_the_presence_of_the_port_tree() {
     let (present, reason) = port::status(t.path());
     assert!(!present);
     assert!(reason.contains("No port checks are faked"));
-    common::write(t.path(), "bcachefs-tools/Cargo.toml", "[package]\n");
-    assert!(port::status(t.path()).0);
+    let sha = "11c35f7035c6becab6132aaeb0d829ade1ce0101";
+    common::write(
+        t.path(),
+        "UPSTREAM",
+        &format!("sha={sha}\nurl=https://example.org/x.git\n"),
+    );
+    let (present, reason) = port::status(t.path());
+    assert!(!present && reason.contains("no *.patch"), "{reason}");
+    common::write(t.path(), "patches/0001-a.patch", "x\n");
+    common::write(t.path(), "patches/README", "not a patch\n");
+    assert_eq!(port::patch_count(t.path()), 1);
+    let (present, reason) = port::status(t.path());
+    assert!(present && reason.contains("11c35f7"), "{reason}");
     assert_eq!(port::output_line(true), "port=true");
 
     let out = t.path().join("gh-output");
@@ -183,4 +194,31 @@ fn git_helpers_parse_logs_and_fail_cleanly() {
             .contains(&"AGENTS.md".to_owned())
     );
     assert!(git::commits(t.path(), Some("bad-range")).is_err());
+}
+
+#[test]
+fn upstream_pin_is_validated() {
+    let ok = "# c\nsha=11c35f7035c6becab6132aaeb0d829ade1ce0101\nurl=https://x/y.git\n";
+    assert_eq!(port::parse_upstream(ok).unwrap().url, "https://x/y.git");
+    assert!(
+        port::parse_upstream("url=https://x\n")
+            .unwrap_err()
+            .contains("no sha")
+    );
+    assert!(
+        port::parse_upstream("sha=11c35f7\nurl=u\n")
+            .unwrap_err()
+            .contains("40 hex")
+    );
+    let sha = "11c35f7035c6becab6132aaeb0d829ade1ce0101";
+    assert!(
+        port::parse_upstream(&format!("sha={sha}\n"))
+            .unwrap_err()
+            .contains("no url")
+    );
+    assert!(
+        port::parse_upstream(&format!("sha={sha}\nurl=\n"))
+            .unwrap_err()
+            .contains("empty")
+    );
 }
