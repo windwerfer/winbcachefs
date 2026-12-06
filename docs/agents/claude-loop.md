@@ -24,6 +24,10 @@ permissions, adapted for filesystem work.
   the same tree.
 - Commit identity and no AI attribution are in AGENTS.md and
   `.claude/settings.json`.
+- **Doc bookkeeping is capped** at one HANDOFF section and one
+  devlog entry per session; statuses go in `scorecard/*.toml` (the
+  scorecard and the ROADMAP stage gates are generated from them), and
+  only contracts keep a revision table. The budget goes to code.
 
 ## Recommended invocation (this cloud box, phases 0–1)
 

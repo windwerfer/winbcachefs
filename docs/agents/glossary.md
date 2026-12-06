@@ -66,8 +66,8 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   The only place a row's status (`done`, `partial`, `missing`) lives.
 - **Row id**: A scorecard row such as `PORT-1-1` or `MNT-4`. Briefs and
   hand-written docs cite ids instead of repeating statuses.
-- **Progress document**: A document with a dated status line and a
-  revision history, checked by `cargo xtask verify` (AGENTS.md §10).
+- **Progress document**: A document with a dated status line (a contract
+  also a revision history), checked by `cargo xtask verify` (AGENTS.md §10).
 - **Oracle**: What a Windows result is compared with: the Linux build of
   the same engine, plus a generator whose output is known independently.
 - **Floor**: The minimum number of corpus images or files that must pass.

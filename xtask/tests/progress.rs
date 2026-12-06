@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
-use xtask_lib::progress::{gap_ids, gaps_problems, is_date, progress_doc_problems};
+use xtask_lib::progress::{gap_ids, gaps_problems, is_date, keeps_history, progress_doc_problems};
 
 #[test]
 fn dates_are_strict() {
@@ -23,16 +23,31 @@ fn dates_are_strict() {
 #[test]
 fn a_good_doc_has_no_problems() {
     assert_eq!(
-        progress_doc_problems(common::PROGRESS),
+        progress_doc_problems(common::PROGRESS, true),
         Vec::<String>::new()
     );
 }
 
 #[test]
 fn a_missing_status_line_and_history_are_reported() {
-    let p = progress_doc_problems("# Doc\n\nBody.\n");
+    let p = progress_doc_problems("# Doc\n\nBody.\n", true);
     assert!(p.iter().any(|m| m.contains("no status line")), "{p:?}");
     assert!(p.iter().any(|m| m.contains("Revision history")), "{p:?}");
+}
+
+#[test]
+fn only_contracts_keep_a_revision_history() {
+    assert!(keeps_history("docs/contracts/os-backend.md"));
+    assert!(!keeps_history("ROADMAP.md"));
+    let status_only = common::PROGRESS
+        .split("\n## Revision history")
+        .next()
+        .unwrap();
+    assert_eq!(
+        progress_doc_problems(status_only, false),
+        Vec::<String>::new()
+    );
+    assert!(!progress_doc_problems(status_only, true).is_empty());
 }
 
 #[test]
@@ -42,19 +57,19 @@ fn bad_dates_order_and_change_are_reported() {
         "**Last reviewed:** 2026-12-06",
     );
     assert!(
-        progress_doc_problems(&text)
+        progress_doc_problems(&text, true)
             .iter()
             .any(|m| m.contains("after Last updated"))
     );
     let text = common::PROGRESS.replace("**Last updated:** 2026-12-05", "**Last updated:** soon");
     assert!(
-        progress_doc_problems(&text)
+        progress_doc_problems(&text, true)
             .iter()
             .any(|m| m.contains("YYYY-MM-DD"))
     );
     let text = common::PROGRESS.replace("**Change:** minor", "**Change:** tiny");
     assert!(
-        progress_doc_problems(&text)
+        progress_doc_problems(&text, true)
             .iter()
             .any(|m| m.contains("major|minor"))
     );
@@ -64,13 +79,13 @@ fn bad_dates_order_and_change_are_reported() {
 fn a_stale_status_line_is_caught_by_the_history() {
     let text = common::PROGRESS.replace("| 2026-12-05 | minor |", "| 2026-12-01 | minor |");
     assert!(
-        progress_doc_problems(&text)
+        progress_doc_problems(&text, true)
             .iter()
             .any(|m| m.contains("no revision-history row dated 2026-12-05"))
     );
     let text = common::PROGRESS.replace("| 2026-12-05 | minor | test |\n", "");
     assert!(
-        progress_doc_problems(&text)
+        progress_doc_problems(&text, true)
             .iter()
             .any(|m| m.contains("no dated rows"))
     );

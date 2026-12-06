@@ -92,7 +92,7 @@ fn load_sorts_by_order_skips_other_files_and_reports_errors() {
     let lists = load(t.path()).unwrap();
     assert_eq!(
         lists.iter().map(|l| l.area.as_str()).collect::<Vec<_>>(),
-        ["a", "core"]
+        ["a", "stage-gates", "core"]
     );
     common::write(t.path(), "scorecard/bad.toml", "area = ");
     assert!(load(t.path()).unwrap_err().starts_with("bad.toml"));

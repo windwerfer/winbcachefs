@@ -1,10 +1,10 @@
 //! Checks for the progress documents (ROADMAP, gaps, parity, contracts, ...):
-//! every one carries a dated status line and a revision history, and the
-//! gap list stays consistent with itself.
+//! every one carries a dated status line, a contract also a revision history,
+//! and the gap list stays consistent with itself.
 
 use std::collections::BTreeSet;
 
-/// Documents that must carry the status line and a `## Revision history`.
+/// Documents that must carry the status line.
 pub const PROGRESS_DOCS: &[&str] = &[
     "ROADMAP.md",
     "docs/architecture.md",
@@ -42,14 +42,22 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     Some(rest.split(" · ").next().unwrap_or(rest).trim())
 }
 
-/// Problems with a progress document's status line and revision history.
+/// Whether the document at `path` keeps a `## Revision history`: contracts
+/// do, as a contract changes only with a recorded reason; the others don't.
+#[must_use]
+pub fn keeps_history(path: &str) -> bool {
+    path.starts_with("docs/contracts/")
+}
+
+/// Problems with a progress document's status line and, with `history`, its
+/// revision history.
 ///
 /// The status line is `> **Last reviewed:** D · **Last updated:** D ·
 /// **Change:** major|minor (summary)` within the first twelve lines; the
 /// revision history is a table whose rows start with a date, and one row must
 /// carry the `Last updated` date so a stale status line is caught.
 #[must_use]
-pub fn progress_doc_problems(text: &str) -> Vec<String> {
+pub fn progress_doc_problems(text: &str, history: bool) -> Vec<String> {
     let mut problems = Vec::new();
     let status = text
         .lines()
@@ -78,6 +86,9 @@ pub fn progress_doc_problems(text: &str) -> Vec<String> {
                 problems.push("status line needs '**Change:** major|minor (summary)'".to_owned());
             }
         }
+    }
+    if !history {
+        return problems;
     }
     match text.split("\n## Revision history").nth(1) {
         None => problems.push("no '## Revision history' section".to_owned()),

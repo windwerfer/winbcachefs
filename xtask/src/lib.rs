@@ -9,6 +9,7 @@ pub mod git;
 pub mod hygiene;
 pub mod port;
 pub mod progress;
+pub mod roadmap;
 pub mod scorecard;
 pub mod unsafe_scan;
 pub mod verify;

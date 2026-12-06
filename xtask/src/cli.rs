@@ -1,6 +1,6 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{canary, ci, port, repo_root, scorecard, unsafe_scan, verify};
+use crate::{canary, ci, port, repo_root, roadmap, scorecard, unsafe_scan, verify};
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ ci                                  fmt, clippy -D warnings, tests\n  \
 canary-record FILE                  write a canary run's result (artifact) into row CANARY-1\n  \
 verify [--phase N] [--range A..B]   repository hygiene gates\n  \
 scorecard [--check]                 regenerate docs/scorecard.md (or check it is current)\n  \
+roadmap [--check]                   regenerate ROADMAP.md's stage-gate table (or check it)\n  \
 unsafe-report [--base REF] [--dir DIR]...  report unsafe sites (never fails)\n  \
 port-status                         is bcachefs-tools/ present? (writes $GITHUB_OUTPUT)";
 
@@ -31,6 +32,7 @@ pub fn run_in(root: &Path, args: &[String]) -> Result<(), String> {
         Some("ci") => ci::run_steps(&ci::steps(), &mut ci::exec).map(|_| ()),
         Some("verify") => cmd_verify(root, rest),
         Some("scorecard") => cmd_scorecard(root, rest),
+        Some("roadmap") => cmd_roadmap(root, rest),
         Some("canary-record") => match rest {
             [file] => canary::record(root, Path::new(file)).map(|o| {
                 println!(
@@ -80,6 +82,17 @@ pub fn parse_verify(args: &[String]) -> Result<verify::Opts, String> {
         }
     }
     Ok(opts)
+}
+
+fn cmd_roadmap(root: &Path, args: &[String]) -> Result<(), String> {
+    let check = match args {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => return Err(format!("usage: cargo xtask roadmap [--check]\n{USAGE}")),
+    };
+    roadmap::run(root, check)?;
+    println!("roadmap: {}", if check { "current" } else { "written" });
+    Ok(())
 }
 
 fn cmd_scorecard(root: &Path, args: &[String]) -> Result<(), String> {
