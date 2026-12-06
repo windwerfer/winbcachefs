@@ -12,6 +12,7 @@ use bcw_core::cli::{self, Command};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Entry, Kind, join};
 use bcw_core::names::escape;
+use bcw_core::sparse::SparseFile;
 use bcw_core::winname;
 use engine::{Image, ROOT};
 use std::collections::HashSet;
@@ -70,8 +71,17 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             path,
             recursive,
         } => list(&Image::open(&image)?, &path, recursive, out),
-        Command::Cat { image, path } => cat(&Image::open(&image)?, &path, out),
-        Command::Export { image, dir, path } => export(&Image::open(&image)?, &path, &dir, err),
+        Command::Cat {
+            image,
+            path,
+            max_output,
+        } => cat(&Image::open(&image)?, &path, max_output, out),
+        Command::Export {
+            image,
+            dir,
+            path,
+            max_output,
+        } => export(&Image::open(&image)?, &path, &dir, max_output, err),
     }
 }
 
@@ -203,11 +213,28 @@ fn list(img: &Image, path: &[Vec<u8>], recursive: bool, out: &mut dyn Write) -> 
     })
 }
 
-fn cat(img: &Image, path: &[Vec<u8>], out: &mut dyn Write) -> Result<()> {
+/// Refuses @bytes of output past @max, before anything is written.
+fn within_limit(what: &str, bytes: u64, max: u64) -> Result<()> {
+    if bytes <= max {
+        return Ok(());
+    }
+    Err(Error::new(
+        Class::TooBig,
+        format!(
+            "{what}: {bytes} bytes (holes included), more than the output limit of {max}; \
+             nothing was written (raise it with --max-output BYTES, or --no-limit)"
+        ),
+    ))
+}
+
+fn cat(img: &Image, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -> Result<()> {
     let (inum, bi) = resolve(img, path)?;
     let name = path.last().cloned().unwrap_or_default();
     match kind(&bi, &name)? {
-        Kind::File => img.read_file(inum, &bi, &mut |d| write_out(out, d)),
+        Kind::File => {
+            within_limit(&shown(path), bi.bi_size, max_output)?;
+            img.read_file(inum, &bi, &mut |d| write_out(out, d))
+        }
         k => Err(Error::new(
             Class::Usage,
             format!("{}: not a regular file (type {})", shown(path), k.letter()),
@@ -233,7 +260,13 @@ fn host_path(root: &Path, rel: &[u8]) -> Result<PathBuf> {
 /// written: a name Windows cannot hold stops the export whole, unmangled.
 /// Symlinks and special files are not written yet (phase 2), and each one
 /// skipped is said.
-fn export(img: &Image, path: &[Vec<u8>], dir: &Path, err: &mut dyn Write) -> Result<()> {
+fn export(
+    img: &Image,
+    path: &[Vec<u8>],
+    dir: &Path,
+    max_output: u64,
+    err: &mut dyn Write,
+) -> Result<()> {
     let (top, top_u) = resolve(img, path)?;
     if kind(&top_u, &path.last().cloned().unwrap_or_default())? != Kind::Dir {
         return Err(Error::new(
@@ -267,6 +300,12 @@ fn export(img: &Image, path: &[Vec<u8>], dir: &Path, err: &mut dyn Write) -> Res
             ));
         }
     }
+
+    let total = plan
+        .iter()
+        .filter(|(p, _, bi)| matches!(kind(bi, p), Ok(Kind::File)))
+        .fold(0u64, |sum, (_, _, bi)| sum.saturating_add(bi.bi_size));
+    within_limit(&shown(path), total, max_output)?;
 
     std::fs::create_dir_all(dir).map_err(|e| host(dir.display(), e))?;
     let (mut files, mut dirs, mut skipped) = (0u64, 0u64, 0u64);
@@ -303,14 +342,16 @@ fn export(img: &Image, path: &[Vec<u8>], dir: &Path, err: &mut dyn Write) -> Res
 }
 
 fn export_file(img: &Image, inum: SubvolInum, bi: &InodeUnpacked, to: &Path) -> Result<()> {
-    let mut f = std::fs::OpenOptions::new()
+    let f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(to)
         .map_err(|e| host(to.display(), e))?;
+    let mut f = SparseFile::new(f);
     img.read_file(inum, bi, &mut |d| {
-        f.write_all(d).map_err(|e| host(to.display(), e))
+        f.write(d).map_err(|e| host(to.display(), e))
     })?;
+    let f = f.finish().map_err(|e| host(to.display(), e))?;
     let (sec, nsec) = img.time(bi.bi_mtime);
     let mtime = match u64::try_from(sec) {
         Ok(s) => std::time::UNIX_EPOCH + std::time::Duration::new(s, nsec),
@@ -361,6 +402,14 @@ mod tests {
             assert_eq!(code, Class::HostIo.exit_code(), "{cmd:?}: {err}");
             assert!(err.contains("bcw-test-no-such-image.img"));
         }
+    }
+
+    #[test]
+    fn output_over_the_limit_is_refused() {
+        assert!(within_limit("/f", 10, 10).is_ok());
+        let e = within_limit("/f", 11, 10).unwrap_err();
+        assert_eq!(e.class, Class::TooBig);
+        assert!(e.msg.contains("--no-limit"), "{}", e.msg);
     }
 
     #[test]

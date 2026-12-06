@@ -1,6 +1,6 @@
 # Windows semantics contract
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft, owner review needed before freezing
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (export: holes, sparse output and the output limit) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft, owner review needed before freezing
 
 How a bcachefs file tree is presented to Windows. It applies to the image reader's export and to the
 WinFsp mount (phase 2); the engine underneath never changes. This is the part of the project most
@@ -48,6 +48,7 @@ against `fs/` and the `casefold` image).
 |---|---|---|
 | ns timestamps (atime, mtime, ctime, btime where present) | `FILETIME` (100 ns since 1601) | clamp, never wrap; times before 1601 clamp and are logged |
 | size, allocated size | `EndOfFile`, `AllocationSize` | sparse files stay sparse in the report |
+| holes, on export | zero blocks skipped, length set at the end | sparse where the host makes it so (Linux today; NTFS needs `FSCTL_SET_SPARSE`, not wired yet); content is exact either way. `cat` and `export` refuse more than an output limit (default 64 GiB, holes counted; `--max-output`, `--no-limit`) with exit 8 before writing |
 | mode, uid, gid | read-only attribute, plus a synthesized security descriptor | SDDL choice is open; start with "Everyone: read and execute", no uid mapping |
 | symlink | `IO_REPARSE_TAG_SYMLINK` reparse point, or the target's content, as the owner decides | needs a decision: Windows symlinks need privilege to create but not to read |
 | hardlink | same file, same file id | the file id derives from the inode number and subvolume |
@@ -66,3 +67,4 @@ written reason. Until those images exist, MNT-2 and MNT-5 stay `missing` in the 
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First draft: name, case and metadata mapping, with the open questions listed |
+| 2026-12-06 | minor | Export: holes written sparse where the host can, an output limit with exit 8 (decision 2026-12-06) |

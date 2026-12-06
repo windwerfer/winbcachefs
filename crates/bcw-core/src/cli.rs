@@ -15,14 +15,23 @@ Reads a bcachefs image file, read-only.
 
   bcw show-super <image>              the superblock
   bcw list [-R] <image> [path]        a directory's entries (-R: the whole tree below it)
-  bcw cat <image> <path>              a file's contents, to stdout
-  bcw export <image> <dir> [path]     the tree below path (default: all), into dir
+  bcw cat [limit] <image> <path>      a file's contents, to stdout
+  bcw export [limit] <image> <dir> [path]
+                                      the tree below path (default: all), into dir
   bcw version
+
+limit: --max-output BYTES (default 64 GiB) or --no-limit: the most cat or export
+writes, counting holes; past it nothing is written. Export writes holes and
+zero blocks sparse where the host can (not on Windows yet).
 
 An image on several files is given as a list, separated as in PATH (`;` on
 Windows, `:` elsewhere). Paths inside the image are /-separated; write a byte as \\xHH and a backslash as \\\\.
 Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error,
-7 a name Windows cannot hold (export).";
+7 a name Windows cannot hold (export), 8 over the output limit.";
+
+/// What cat or export may write without --max-output: a damaged inode can
+/// claim an exabyte, and its holes would be written out as zeroes.
+pub const DEFAULT_MAX_OUTPUT: u64 = 64 << 30;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -37,11 +46,13 @@ pub enum Command {
     Cat {
         image: PathBuf,
         path: Vec<Vec<u8>>,
+        max_output: u64,
     },
     Export {
         image: PathBuf,
         dir: PathBuf,
         path: Vec<Vec<u8>>,
+        max_output: u64,
     },
     Version,
     Help,
@@ -74,20 +85,23 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
         return Ok(Command::Help);
     };
     let cmd = cmd.to_str().unwrap_or("");
-    let mut recursive = false;
-    let rest: Vec<&OsString> = rest
-        .iter()
-        .filter(|a| {
-            let r = cmd == "list" && (a.as_os_str() == "-R" || a.as_os_str() == "--recursive");
-            recursive |= r;
-            !r
-        })
-        .collect();
-    if let Some(flag) = rest
-        .iter()
-        .find(|a| a.to_str().is_some_and(|s| s.starts_with('-')))
-    {
-        return Err(usage(format!("unknown option {flag:?}")));
+    let limited = matches!(cmd, "cat" | "export");
+    let (mut recursive, mut max_output) = (false, DEFAULT_MAX_OUTPUT);
+    let mut args = rest.iter();
+    let mut rest: Vec<&OsString> = Vec::new();
+    while let Some(a) = args.next() {
+        match a.to_str() {
+            Some("-R" | "--recursive") if cmd == "list" => recursive = true,
+            Some("--no-limit") if limited => max_output = u64::MAX,
+            Some("--max-output") if limited => {
+                let v = args.next().and_then(|v| v.to_str());
+                max_output = v
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| usage(format!("--max-output needs a byte count, not {v:?}")))?;
+            }
+            Some(s) if s.starts_with('-') => return Err(usage(format!("unknown option {a:?}"))),
+            _ => rest.push(a),
+        }
     }
     let n = rest.len();
     let image = || PathBuf::from(rest[0]);
@@ -102,11 +116,13 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
         ("cat", 2) => Ok(Command::Cat {
             image: image(),
             path: path(1)?,
+            max_output,
         }),
         ("export", 2 | 3) => Ok(Command::Export {
             image: image(),
             dir: PathBuf::from(rest[1]),
             path: path(2)?,
+            max_output,
         }),
         ("version" | "--version", 0) => Ok(Command::Version),
         ("help" | "--help" | "-h", _) => Ok(Command::Help),
@@ -160,7 +176,8 @@ mod tests {
             parsed(&["cat", "a.img", "x/\\xff\\\\y"]),
             Ok(Command::Cat {
                 image: "a.img".into(),
-                path: vec![b"x".to_vec(), b"\xff\\y".to_vec()]
+                path: vec![b"x".to_vec(), b"\xff\\y".to_vec()],
+                max_output: DEFAULT_MAX_OUTPUT
             })
         );
         assert_eq!(
@@ -168,9 +185,33 @@ mod tests {
             Ok(Command::Export {
                 image: "a.img".into(),
                 dir: "out".into(),
-                path: vec![]
+                path: vec![],
+                max_output: DEFAULT_MAX_OUTPUT
             })
         );
+    }
+
+    #[test]
+    fn output_limits() {
+        let max = |a: &[&str]| match parsed(a) {
+            Ok(Command::Cat { max_output, .. } | Command::Export { max_output, .. }) => {
+                Some(max_output)
+            }
+            _ => None,
+        };
+        assert_eq!(max(&["cat", "--max-output", "10", "a.img", "p"]), Some(10));
+        assert_eq!(
+            max(&["export", "a.img", "out", "--no-limit"]),
+            Some(u64::MAX)
+        );
+        for a in [
+            &["cat", "--max-output", "a.img", "p"][..],
+            &["cat", "a.img", "p", "--max-output"],
+            &["cat", "--max-output", "-1", "a.img", "p"],
+            &["list", "--no-limit", "a.img"],
+        ] {
+            assert_eq!(parsed(a).unwrap_err().class, Class::Usage, "{a:?}");
+        }
     }
 
     #[test]

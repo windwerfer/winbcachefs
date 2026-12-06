@@ -22,6 +22,9 @@ pub enum Class {
     /// A name inside the image cannot be represented on Windows; nothing was
     /// mangled.
     Name,
+    /// The output would pass the --max-output cap (a damaged image's claimed
+    /// size, or a tree bigger than the default); nothing was written.
+    TooBig,
 }
 
 impl Class {
@@ -33,11 +36,12 @@ impl Class {
             Class::NotFound => 5,
             Class::Read => 6,
             Class::Name => 7,
+            Class::TooBig => 8,
         }
     }
 
     /// Every code a clean failure may exit with: anything else is a crash.
-    pub const CODES: [i32; 6] = [2, 3, 4, 5, 6, 7];
+    pub const CODES: [i32; 7] = [2, 3, 4, 5, 6, 7, 8];
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -78,6 +82,7 @@ mod tests {
             Class::NotFound,
             Class::Read,
             Class::Name,
+            Class::TooBig,
         ];
         let codes: Vec<i32> = all.iter().map(|c| c.exit_code()).collect();
         assert_eq!(codes, Class::CODES);

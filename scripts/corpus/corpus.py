@@ -3,14 +3,15 @@
 """winbcachefs image corpus: generate, build, check (docs/contracts/test-images.md).
 
   corpus.py gen    ROW DIR             seeded tree in DIR/tree, its manifest in DIR/manifest.tsv
-  corpus.py check  WORK ORACLE NATIVE EXE RESULTS [WRITER]
+  corpus.py check  [--subset] WORK ORACLE NATIVE EXE RESULTS [WRITER]
         build every row in WORK, read each image with EXE (bcw.exe, under Wine) and compare
         with (a) the generator's manifest, (b) NATIVE (bcw on Linux, upstream's linux_user port)
         and ORACLE's show-super; then the refusal rows (future version, unknown feature): each
         must be refused with a clean exit code and a message. Every image must be unchanged by
         the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
-        without it they are BLOCKED, never passes.
+        without it they are BLOCKED, never passes. --subset builds and checks only the SUBSET
+        rows (CI: deterministic, quick, no writer), and every refusal row.
   corpus.py hostile WORK EXE RESULTS [STATE] [--rerun ROW]...   truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
@@ -43,7 +44,7 @@ from trees import esc  # noqa: E402
 
 LOST_FOUND = b"lost+found"
 # bcw's exit codes for a clean failure (bcw-core error.rs Class::CODES)
-CLEAN_CODES = {0, 2, 3, 4, 5, 6, 7}
+CLEAN_CODES = {0, 2, 3, 4, 5, 6, 7, 8}
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFESTS = os.path.join(HERE, "manifests")
 # A manifest of more entries is committed as its sha256 only (scripts/corpus/manifests/ROW.sha256).
@@ -80,6 +81,10 @@ ROWS = {
     "big-dir": R("bigdir", dirents_min=2),
     "multi-2dev": R("plain", devices=2),
 }
+
+# CI's rows (docs/development.md): each deterministic, needing no writer, and one per code path;
+# the refusal rows are made from v1.40-plain.
+SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev")
 
 # Refusal rows (SAFE-5): a copy of a built row's image with its superblock changed. Every command
 # must exit with @code and say @msg, Wine and Linux alike; nothing may hang or crash. A newer minor
@@ -379,14 +384,36 @@ def check_refusals(t, work, native, exe, counts):
         print("%-14s %s %s" % (name, "refused" if code else "read", ok(good)))
 
 
-def cmd_check(work, oracle, native, exe, results, writer=None):
+def check_limits(t, work, native, exe, counts):
+    """The output cap (bcw --max-output): over it, cat and export exit 8 and write nothing."""
+    imgs = images_of("v1.40-plain", os.path.join(work, "v1.40-plain"))
+    if not t.check(os.path.exists(imgs[0]), "output limit: %s was not built" % imgs[0]):
+        return
+    good = True
+    for cmd in (["cat", "--max-output", "1", imgs[0], "files/size-4096.bin"],
+                ["export", "--max-output", "1", imgs[0], "{out}"]):
+        outs = [imgs[0] + ".limit.wine", imgs[0] + ".limit.native"]
+        for o in outs:
+            shutil.rmtree(o, ignore_errors=True)
+        w = run(["wine", exe] + [c.format(out=outs[0]) for c in cmd], timeout=120)
+        n = run([native] + [c.format(out=outs[1]) for c in cmd], timeout=120)
+        good &= t.check(w.returncode == 8 == n.returncode and not w.stdout and not os.path.exists(outs[0])
+                        and b"output limit" in w.stderr,
+                        "output limit: %s: exit %d (native %d), want 8 and nothing written: %s"
+                        % (cmd[0], w.returncode, n.returncode, w.stderr[-300:]))
+    counts["output_limited"] += good
+    print("%-14s %s" % ("output-limit", ok(good)))
+
+
+def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS)):
     t = Tally()
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0, "images_unchanged": 0, "old_version_rows": 0,
               "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0,
               "refused_future": 0, "future_compatible_read": 0,
-              "refused_damaged": 0}
-    for row, spec in ROWS.items():
+              "refused_damaged": 0, "output_limited": 0}
+    for row in rows:
+        spec = ROWS[row]
         d = os.path.join(work, row)
         os.makedirs(d, exist_ok=True)
         maker = oracle
@@ -425,6 +452,7 @@ def cmd_check(work, oracle, native, exe, results, writer=None):
             row, ok(r["list"]), ok(r["hash"]), ok(r["super"] and r["extra"]), ok(unchanged),
             "" if r["refused"] is None else "  export refused %s" % ok(r["refused"])))
     check_refusals(t, work, native, exe, counts)
+    check_limits(t, work, native, exe, counts)
     counts["checks"], counts["passes"] = t.checks, t.passes
     write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
     print("images %d, checks %d, passes %d" % (counts["images"], t.checks, t.passes))
@@ -563,6 +591,8 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "gen":
         trees.gen(argv[1], ROWS[argv[1]]["kind"], argv[2])
         return 0
+    if argv[:2] == ["check", "--subset"] and len(argv) == 7:
+        return cmd_check(*argv[2:], rows=SUBSET)
     if len(argv) in (6, 7) and argv[0] == "check":
         return cmd_check(*argv[1:])
     if argv[:1] == ["hostile"]:
