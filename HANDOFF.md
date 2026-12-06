@@ -40,7 +40,7 @@ port tests, Wine tests, windows-latest MSVC) without hiding unknown failures; sm
 
 ## Open
 - The previous section's owner questions (upstream diff width, compression/RCU dependencies,
-  CLI shape) are still unanswered; nothing here depends on them.
+  CLI shape) were answered by the owner on 2026-12-06 (docs/agents/decisions.md).
 - If `port-windows-msvc` fails on the runner on real code, mark it `continue-on-error` and add it to
   G17 (not observed; no Windows here).
 - Untested here: anything on GitHub runners. Only actionlint 1.7.12 and the local commands below ran.

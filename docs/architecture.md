@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (spike findings for compression and RCU) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (open decisions 1-3 answered by the owner) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -74,21 +74,15 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
 
 ## Open decisions
 
-1. **Image-reader shape.** Carve a subset of upstream `src/` (list, data_read, image, copy_fs) or
-   write a small front end of our own over `fs/`. `src/` depends on `libc`, `rustix`,
-   `linux-keyutils`, `fuser`, `rsblkid` and udev; a subset needs those cut. Decide after the
-   phase 0 spike.
-2. **Compression libraries.** *Spike finding (2026-12-06):* the box has no MinGW build of zlib, lz4 or
-   zstd and no cross `pkg-config`; the shim now compiles on Windows without them (`shim_bindings.rs`).
-   Read-only phases need only decompression, which pure-Rust crates cover; **recommendation: Rust
-   decompressors first** (owner/manager to confirm; a new dependency needs a licence check), compression
-   stays a loud stub until phase 5. Original options: MinGW-built C libraries through the bindgen shim,
-   or Rust crates (G3). Prefer whichever keeps the diff in upstream's files smallest.
-3. **RCU.** *Spike finding:* liburcu has no Windows port, so "a MinGW build" is not an option; the RCU
-   entry points (`rcu_read_lock`, `call_rcu`, `synchronize_rcu`, polling) are stubs in
-   `os/windows_user/shim_bindings.rs` and two tests under Wine already reach `call_rcu`. **Recommendation:
-   a small Rust RCU with upstream's API** (reader counters plus a callback queue run after a grace period)
-   behind the same entry points, so `os/linux_user/{rcu,srcu}.rs` stay reused unchanged. Open.
+1. **Image-reader shape.** *Answered 2026-12-06* ([decisions](agents/decisions.md)): a small front
+   end of our own over `fs/` in this repository (`crates/`), with `show-super`, `list`, `cat` and
+   `export`; upstream `src/` stays untouched.
+2. **Compression libraries.** *Answered 2026-12-06:* pure-Rust decompressors for lz4, zlib and zstd
+   from permissive, maintained crates (each listed in the decision record); compression stays a loud
+   stub until phase 5.
+3. **RCU.** *Answered 2026-12-06:* a small Rust RCU of our own behind the shim's entry points
+   (`rcu_read_lock`, `call_rcu`, `synchronize_rcu`, polling), so `os/linux_user/{rcu,srcu}.rs` stay
+   reused unchanged.
 4. **WinFsp.** Licence compatibility with GPL-2.0-only, then WinFsp versus ProjFS versus Dokan (G9).
    The owner decides.
 5. **Snapshots on Windows.** How subvolumes and snapshots appear in a drive letter (G8).
@@ -101,3 +95,4 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
 | 2026-12-05 | major | First version: current state, parts, design rules, oracle, open decisions |
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
 | 2026-12-06 | major | Phase 0 spike: compression and RCU open decisions informed; current state updated |
+| 2026-12-06 | minor | Open decisions 1-3 (reader shape, compression, RCU) answered by the owner; see decisions.md |
