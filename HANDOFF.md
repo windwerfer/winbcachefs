@@ -1,3 +1,56 @@
+# HANDOFF: phase 1, first slice: the image reader under Wine (2026-12-06)
+
+## Goal
+Brief: prompts/phase1.md (commit c028647). RCU, Win32 layer, read-only backend, codecs, the `bcw` front
+end, a corpus generator with a differential test, floors, a hostile minimum.
+
+## Done
+- Commits 441ff2c..46d5089 (see Commits): Rust RCU (`urcu.rs`); futex, clocks, sysinfo, mmap, gettid over
+  `windows-sys`; module constructor from `.CRT$XCU`; read-only image backend; lz4 (own decoder), zlib
+  (`miniz_oxide`), zstd (`ruzstd`) decompression; a Windows-safe exit; `crates/bcw` (+ `crates/bcw-core`):
+  `show-super`, `list`, `cat`, `export`; `scripts/corpus/corpus.py` (generate, check, hostile);
+  `scorecard/floors.toml` and a floors gate in `cargo xtask verify`.
+- Decisions of 2026-12-06 recorded in docs/agents/decisions.md with the crate table (licences:
+  windows-sys MIT/Apache-2.0, miniz_oxide MIT/Zlib/Apache-2.0, ruzstd MIT; releases 2026-03 and 2026-10
+  checked by the manager on crates.io).
+- Result (`scripts/verify.sh 1`, manager rerun after the session): engine tests natively 138 passed and
+  under Wine 150 passed (the two `call_rcu` tests no longer skipped); `bcw.exe` under Wine versus the
+  oracle (1.39.7) and the generator: 3 images, 195 of 195 checks; hostile: 96 truncated and bit-flipped
+  variants, 0 crash, 0 hang.
+- Upstream diff outside `os/windows_user`: still the 13 files of the accepted list; this session only
+  added three Cargo tables (`fs/Cargo.toml`, `futex/Cargo.toml`, `Cargo.lock`), cfg(windows) only.
+
+## Session note (manager)
+The Claude session hit the 5-hour usage limit at about 09:36 UTC (48 minutes, USD 16.39) before it wrote
+HANDOFF, devlog, ROADMAP and the scorecard. The manager wrote this section, the devlog entry, the
+ROADMAP progress row and the scorecard flips from the verified results; the scorecard notes say what
+each row covers.
+
+## Open
+- Corpus rows missing: `compress-lz4` and `compress-gzip` (the oracle itself panics when formatting with
+  lz4 or gzip at 11c35f7, `fs/data/compress.rs:506`; see G6), `snapshots`, an old format version,
+  `unclean`, `multi-*`, `casefold`, `big-dir`. So W5 (lz4, gzip), W6, W8 are not shown yet.
+- Hostile: truncation and bit flips only; no future-version or unknown-feature images (SAFE-5), no
+  allocation caps review (SAFE-3), no fuzz targets (SAFE-4/7).
+- Release dates of the new crates were checked by the manager; the lz4 decoder is our own (40 lines) and
+  has tests but no lz4-compressed image behind it yet.
+- Percpu chunks are committed in full on Windows (no overcommit): measure in phase 2.
+- Not run here: anything on a GitHub runner or real Windows.
+
+## Verify
+`cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && scripts/verify.sh 1`; `actionlint`.
+
+## Commits
+7b564ff..46d5089 (Claude), plus the manager's fix-up commit that follows.
+
+## Next step
+Phase 1 slice 2: find a way to get lz4 and gzip images (format with the oracle's `--compression` per file
+via `bcachefs set-file-option`, or `image create`, or hand-written extents; the plain `format
+--compression=lz4` panics), snapshots and an old `--version` row, a future-version row and SAFE-3/5,
+`unclean`; then raise the floors and flip W1-W8 in ROADMAP.
+
+---
+
 # HANDOFF: CI green after the phase 0 push (2026-12-06)
 
 ## Goal

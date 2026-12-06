@@ -6,18 +6,18 @@ order = 6
 [[item]]
 id = "SAFE-1"
 target = "Read-only enforced by construction: the Windows backend refuses any write"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G4"
-note = "not started; feature flag for write support stays off until phase 5"
+note = "os/windows_user/blkdev.rs refuses write opens, bios and discards (test reads_an_image_and_refuses_writes)"
 
 [[item]]
 id = "SAFE-2"
 target = "No panic on any corpus image, including truncated and future-version ones"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G7"
-note = "hostile corpus not built"
+note = "scripts/corpus/corpus.py hostile: 96 truncated and bit-flipped variants of 3 images, 0 crash, 0 hang under Wine; future-version images not yet in the corpus"
 
 [[item]]
 id = "SAFE-3"

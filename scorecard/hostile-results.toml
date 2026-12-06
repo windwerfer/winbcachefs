@@ -1,0 +1,6 @@
+# Written by scripts/corpus/corpus.py; do not edit. Floors: scorecard/floors.toml.
+# hostile: truncated and bit-flipped corpus images, bcw.exe under Wine
+hostile_variants = 96
+hostile_clean = 96
+hostile_crash = 0
+hostile_hang = 0
