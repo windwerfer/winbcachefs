@@ -28,15 +28,14 @@ final bcw: 15 images, 10469/10469 (/var/tmp/bcw/logs/d-corpus.log); actionlint c
 and verify ok. Native engine tests not rerun: no Linux-compiled file changed (series edits are in
 os/windows_user and the windows target table only).
 
-## Hostile rerun (running in the background; collect it)
-- bcw.exe: /var/tmp/bcw/hostile4/bcw.exe = the final build (sha256 8c67cf61..., HEAD's crates/bcw
-  and series; nothing after 6a5c5e0 changed bcw). Started 22:11 UTC, about 50 min.
-- Command, from the repo root (a rerun resumes from state.jsonl; do not start a second one while
-  it runs): `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u
-  scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
-  /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl > /var/tmp/bcw/hostile4.log 2>&1 &`
-- Results: /var/tmp/bcw/hostile4.log, /var/tmp/bcw/hostile4/hostile-results.toml. If 480/480
-  clean, copy it to scorecard/hostile-results.toml, `cargo xtask verify`, commit.
+## Hostile rerun (done)
+- On the final bcw.exe (/var/tmp/bcw/hostile4/bcw.exe, sha256 8c67cf61..., HEAD's crates/bcw and
+  series; nothing after 6a5c5e0 changed bcw), 22:11-22:37 UTC, under Wine 10 on this box:
+  15 rows, 480 variants, 480 clean, 0 crash, 0 hang (/var/tmp/bcw/hostile4.log,
+  /var/tmp/bcw/hostile4/hostile-results.toml). Identical to scorecard/hostile-results.toml, so no
+  scorecard change. Command: `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I
+  -u scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
+  /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl`.
 
 ## Decisions (mine)
 - export: an mtime the host cannot hold is not set and is reported on stderr (was: clamp/panic).
@@ -55,7 +54,7 @@ os/windows_user and the windows target table only).
 differential, hostile); fresh apply at the pin must give tree 0b40ed3d.
 
 ## Next step
-Collect the hostile result (above). Then a session on quality-review H1-H3 plus shortcut-audit
+A session on quality-review H1-H3 plus shortcut-audit
 U1-U3.
 
 ---
