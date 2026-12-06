@@ -211,10 +211,14 @@ def compare_generator(t, row, m, listing):
     else:
         ok &= t.check(want == got, "%s: paths differ from the generator: missing %s, extra %s"
                       % (row, sorted(want - got)[:5], sorted(got - want)[:5]))
+    if ROWS[row]["unclean"]:
+        # one check, not one per path: how many paths the kill left varies, the count must not
+        bad = [p for p in sorted(want & got) if (m[p]["kind"], m[p]["perm"]) != (listing[p]["kind"], listing[p]["perm"])]
+        return ok & t.check(not bad, "%s: %d paths differ in type or mode, first %r" % (row, len(bad), bad[:1]))
     for p in sorted(want & got):
         e, g = m[p], listing[p]
         same = e["kind"] == g["kind"] and e["perm"] == g["perm"] and e["target"] == g["target"]
-        if e["kind"] in "fl" and not ROWS[row]["unclean"]:
+        if e["kind"] in "fl":
             same &= e["size"] == g["size"] and e["mtime"] == g["mtime"]
         ok &= t.check(same, "%s: %r: generator %s, bcw %s" % (row, p, e, g))
     return ok
@@ -466,6 +470,8 @@ def hostile_one(exe, imgs, scratch, timeout):
             return "hang", "%s: no exit within %ds" % (cmd[0], timeout)
         if r.returncode not in CLEAN_CODES:
             return "crash", "%s: exit %d: %s" % (cmd[0], r.returncode, r.stderr.decode(errors="replace")[-300:])
+        if r.returncode == 4:
+            break  # refused at open: export opens the same way, so it would be refused the same
     return "clean", None
 
 
