@@ -282,7 +282,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
             liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
-            gcc-mingw-w64-x86-64 wine
+            gcc-mingw-w64-x86-64 wine wine64
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
       - name: Create the Wine prefix
         run: |
