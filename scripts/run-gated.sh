@@ -43,7 +43,9 @@ claude -p "$(cat "$PR")" \
 echo "$(date -Is) end $N exit=$RC"
 P=$(probe)
 echo "after: five_hour=$(util "$P" five_hour) seven_day=$(util "$P" seven_day)"
-if grep -q 'NEED_MANAGER' "$OUT/$N.json" "$ROOT/HANDOFF.md" 2>/dev/null; then
+# Only the newest HANDOFF section counts (up to the first "---" line); older sections are history.
+if grep -q 'NEED_MANAGER' "$OUT/$N.json" 2>/dev/null \
+  || awk '/^---$/{exit} {print}' "$ROOT/HANDOFF.md" 2>/dev/null | grep -q 'NEED_MANAGER'; then
   echo "NEED_MANAGER detected; loop must pause"
   exit 5
 fi

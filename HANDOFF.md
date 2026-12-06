@@ -39,7 +39,7 @@ port tests, Wine tests, windows-latest MSVC) without hiding unknown failures; sm
   by itself with G5.
 
 ## Open
-- The previous section's NEED_MANAGER questions (upstream diff width, compression/RCU dependencies,
+- The previous section's owner questions (upstream diff width, compression/RCU dependencies,
   CLI shape) are still unanswered; nothing here depends on them.
 - If `port-windows-msvc` fails on the runner on real code, mark it `continue-on-error` and add it to
   G17 (not observed; no Windows here).
@@ -56,13 +56,13 @@ passed / 1 ignored / 2 filtered out, lib 138 passed. The CI Wine command (box pr
 ab40b01 (workflows), 3acc73a (G17), a9d7321 (wording, TOOL-11), 90e59ce (handoff, devlog), plus this SHA list.
 
 ## Next step
-Push (manager), watch CI and Build on the new head; then the NEED_MANAGER answers above, then G3.
+Push (manager), watch CI and Build on the new head; then phase 1 (the owner's answers are in the next section).
 
 ---
 
 # HANDOFF: phase 0 cross-compile spike (2026-12-06)
 
-## NEED_MANAGER
+## Questions (answered by the owner 2026-12-06; see docs/agents/decisions.md)
 1. **Widening the upstream diff (AGENTS.md section 5).** The brief allowed "tiny" edits outside
    `os/windows_user`; the engine needed 12 upstream files, +57/-20 lines (+11 `Cargo.lock`): the
    two-line hook, Cargo tables, a `#[path]` in `futex/lib.rs`, a branch in the shim `build.rs`, and
