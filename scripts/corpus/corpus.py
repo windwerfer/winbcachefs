@@ -102,8 +102,7 @@ REFUSALS = {
     "unknown-incompat-hi": ("v1.40-plain", lambda p: superblock.set_feature(p, 64), 4,
                             rb"incompatible feature bit 64", "refused_future"),
     # The clean bit cleared on a cleanly written image: its journal holds nothing, so the btree
-    # roots are gone. Before bcw opened with norecovery, recovery went read-write in memory and
-    # the allocator waited forever (2026-12-06); now a read error.
+    # roots are gone (docs/contracts/test-images.md).
     "clean-bit-cleared": ("v1.40-plain", superblock.clear_clean, 6, rb"inode 1:4096", "refused_damaged"),
 }
 

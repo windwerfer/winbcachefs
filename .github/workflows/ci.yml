@@ -1,7 +1,6 @@
 name: CI
 
 on:
-  # Docs-only changes skip this workflow.
   push:
     branches: [main]
     paths-ignore:
@@ -26,8 +25,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Our own tooling workspace (xtask): fmt, clippy -D warnings, tests, then the
-  # repository hygiene gates (required files, links, secrets, commit identity).
   tooling:
     name: Tooling (fmt, clippy, test, verify)
     runs-on: ubuntu-24.04
@@ -272,7 +269,7 @@ jobs:
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
       WINEDEBUG: -all
-    # ubuntu-26.04, not 24.04: upstream's format refuses libblkid older than 2.40.1 (24.04 has 2.39.3).
+    # ubuntu-26.04, the Wine PATH entry, posix MinGW, crt-static: docs/gaps.md G17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
@@ -284,7 +281,6 @@ jobs:
             liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
             gcc-mingw-w64-x86-64 wine wine64
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-          # Wine 10 on Ubuntu 26.04: wineserver lives here, not in /usr/bin.
           echo /usr/lib/x86_64-linux-gnu/wine >> "$GITHUB_PATH"
       - name: Create the Wine prefix
         run: |
@@ -301,8 +297,7 @@ jobs:
             bcachefs-tools
             crates/bcw
           key: port-corpus
-      # The series leaves Linux behaviour unchanged (patch 0001 is cfg gates and
-      # re-exports), so its Linux bcachefs serves as the format and show-super oracle.
+      # Why the series' Linux bcachefs is the oracle: docs/development.md, Test images
       - name: Build the oracle, bcw for Linux and bcw.exe
         run: |
           (cd bcachefs-tools && cargo build --release --locked --bin bcachefs)
