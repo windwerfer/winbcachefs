@@ -203,6 +203,17 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   our code and decoders ([hardening](hardening.md#review-of-2026-12-06-safe-3)), five fuzz targets
   (`fuzz/`, SAFE-4) and a scheduled fuzz workflow (`.github/workflows/fuzz.yml`, SAFE-7, stable Rust,
   `--sanitizer none`).
+- **One unreproduced hang under load (2026-12-06, slice 3/3b):** the first full hostile run (480
+  variants, bcw.exe of slice 3, /var/tmp/bcw/hostile3) had one hang: `v1.33-empty/flip-18-block257`,
+  `export`, no exit within 120 s, while a verify run loaded the box. The variant is an empty v1.33
+  image with bits flipped in block 257, which makes the open initialize a new filesystem in memory
+  (nochanges). Not reproduced: 144 reruns by the manager (serial, 24 parallel, under 16 busy
+  loops), then 2,400 `list -R` + `export` pairs (8 or 16 in parallel, 8 or 16 busy loops) and 300
+  serial pairs under 24 busy loops, all exit 0 in about 1 s; the row's rerun (`corpus.py hostile
+  --rerun v1.33-empty`, same exe, during builds and Wine tests) was clean: final tally 480 clean.
+  The journal sequence differs between runs ("seq 4" or "seq 5"), so the open has a timing-
+  dependent path; no lost wakeup was found in the port's futex/WaitOnAddress layer. A hang now
+  records bcw's last log lines (`corpus.py`), so a recurrence shows where it sits.
 - **Fixed this slice:** an unclean open of an image whose journal is empty (the clean bit cleared)
   hung for ever ("Allocator stuck? ... bucket_alloc_blocked"): recovery went read-write in memory.
   bcw now opens with `norecovery` as upstream's `list` and `dump` do (journal keys still overlaid);

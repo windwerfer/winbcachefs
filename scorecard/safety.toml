@@ -14,10 +14,10 @@ note = "os/windows_user/blkdev.rs refuses write opens, bios and discards (test r
 [[item]]
 id = "SAFE-2"
 target = "No panic on any corpus image, including truncated and future-version ones"
-status = "partial"
+status = "done"
 phase = 1
 gap = "G7"
-note = "scripts/corpus/corpus.py hostile: 96 truncated and bit-flipped variants of 3 images, 0 crash, 0 hang under Wine; future-version images not yet in the corpus"
+note = "scripts/corpus/corpus.py hostile, sharded by row: 480 truncated and bit-flipped variants of the 15 corpus rows, 480 clean, 0 crash, 0 hang, bcw.exe under Wine (2026-12-06, /var/tmp/bcw/hostile3, the slice 3 binary). The first pass had one hang (v1.33-empty/flip-18-block257, export, 120 s, box loaded); it did not reproduce in about 2,850 reruns and that row's rerun was clean (G7). Future-version and unknown-feature images: the refusal rows (SAFE-5)"
 
 [[item]]
 id = "SAFE-3"
