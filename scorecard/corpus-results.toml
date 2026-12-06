@@ -16,5 +16,5 @@ multi_device_rows = 1
 refused_future = 4
 future_compatible_read = 1
 refused_damaged = 1
-checks = 12646
-passes = 12646
+checks = 10466
+passes = 10466
