@@ -1,3 +1,28 @@
+# HANDOFF: phase 1 slice 3, design-review fixes (2026-12-06, in progress)
+
+## Goal
+Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), items 1-8 in order.
+
+## Done
+- 4ab419d ROADMAP: W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
+- `corpus.py hostile` sharded per row (32 seeded variants, own seed per row), resumable via a JSONL
+  state file (default WORK/hostile-state.jsonl); a shard is keyed by image and bcw.exe hashes.
+
+## State
+- Full hostile run in the background (own bcw.exe copy and Wine prefix):
+  log /var/tmp/bcw/hostile3.log, state /var/tmp/bcw/hostile3/state.jsonl.
+
+## Next step
+- If the hostile run was stopped, resume it (finished rows are skipped):
+  `cd /workspace/bcachefs-windows && WINEPREFIX=/var/tmp/bcw/hostile3/wineprefix WINEDEBUG=-all
+  python3 -I -u scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify
+  /var/tmp/bcw/hostile3/bcw.exe /var/tmp/bcw/hostile3/hostile-results.toml /var/tmp/bcw/hostile3/state.jsonl
+  >> /var/tmp/bcw/hostile3.log 2>&1`; at 0 crash / 0 hang copy the results to
+  scorecard/hostile-results.toml, flip SAFE-2 and W7, raise the hostile floors.
+- Then item 2 (drift check, canary).
+
+---
+
 # HANDOFF: phase 1 slice 2, stopped by the usage watchdog (2026-12-06, 13:24 UTC)
 
 ## State

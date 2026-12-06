@@ -11,8 +11,11 @@
         the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
         without it they are BLOCKED, never passes.
-  corpus.py hostile WORK EXE RESULTS   truncated and bit-flipped copies of every built image:
+  corpus.py hostile WORK EXE RESULTS [STATE]   truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
+        One shard per row (32 seeded variants); finished shards are appended to STATE (default
+        WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row. RESULTS merges
+        every shard of the current images and EXE.
 
 Stdlib only. Images live under WORK (never in the repository); every run rebuilds them from the
 seed, so they are reproducible without a corpus repository (the unclean row excepted: where the
@@ -20,6 +23,7 @@ kill lands varies, so that row is judged against the Linux build, not the genera
 """
 
 import hashlib
+import json
 import os
 import re
 import random
@@ -475,10 +479,48 @@ def hostile_one(exe, imgs, scratch, timeout):
     return "clean", None
 
 
-def cmd_hostile(work, exe, results, timeout=120):
-    rng = random.Random(trees.SEED)
-    counts = {"hostile_variants": 0, "hostile_clean": 0, "hostile_crash": 0, "hostile_hang": 0}
-    bad = []
+def shard_key(row, imgs, exe):
+    """A shard's result stands only for the same images and the same bcw.exe."""
+    return "%s %s %s" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+
+
+def load_shards(state):
+    done = {}
+    try:
+        with open(state) as f:
+            for line in f:
+                try:
+                    s = json.loads(line)
+                except ValueError:
+                    continue  # a line cut off by a stop: that shard runs again
+                done[s["key"]] = s
+    except OSError:
+        pass
+    return done
+
+
+def hostile_shard(row, imgs, exe, scratch, timeout):
+    """One row's variants, from a seed of its own so a shard is the same whatever ran before it."""
+    rng = random.Random("%d:%s" % (trees.SEED, row))
+    s = {"row": row, "variants": 0, "clean": 0, "crash": 0, "hang": 0, "bad": []}
+    for name, how in variants(imgs[0], rng):  # the first member damaged; the others as built
+        v = os.path.join(scratch, "v.img")
+        mutate(imgs[0], v, how)
+        s["variants"] += 1
+        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout)
+        if what:
+            s["bad"].append("%s/%s %s" % (row, name, what))
+        s[worst] += 1
+        print("%-14s %-22s %s" % (row, name, worst), flush=True)
+    return s
+
+
+def cmd_hostile(work, exe, results, state=None, timeout=120):
+    """Sharded by row and resumable: each finished row is appended to STATE (default
+    WORK/hostile-state.jsonl), a rerun skips the rows already there, so a stop loses one row."""
+    state = state or os.path.join(work, "hostile-state.jsonl")
+    done = load_shards(state)
+    shards = []
     with tempfile.TemporaryDirectory(dir=work) as scratch:
         for row, spec in ROWS.items():
             imgs = images_of(row, os.path.join(work, row))
@@ -487,19 +529,24 @@ def cmd_hostile(work, exe, results, timeout=120):
                     continue
                 print("hostile: %s missing: run check first" % imgs[0])
                 return 1
-            # the first member damaged; the others as built
-            for name, how in variants(imgs[0], rng):
-                v = os.path.join(scratch, "v.img")
-                mutate(imgs[0], v, how)
-                counts["hostile_variants"] += 1
-                worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout)
-                if what:
-                    bad.append("%s/%s %s" % (row, name, what))
-                counts["hostile_" + worst] += 1
-                print("%-14s %-22s %s" % (row, name, worst))
+            key = shard_key(row, imgs, exe)
+            if key in done:
+                print("%-14s done earlier (%s)" % (row, state))
+            else:
+                done[key] = dict(hostile_shard(row, imgs, exe, scratch, timeout), key=key)
+                with open(state, "a") as f:
+                    f.write(json.dumps(done[key]) + "\n")
+            shards.append(done[key])
+    counts = {"hostile_variants": 0, "hostile_clean": 0, "hostile_crash": 0, "hostile_hang": 0}
+    for s in shards:
+        for k in ("variants", "clean", "crash", "hang"):
+            counts["hostile_" + k] += s[k]
+    counts["hostile_rows"] = len(shards)
     write_results(results, counts, "hostile: truncated and bit-flipped corpus images, bcw.exe under Wine")
-    print("hostile: %d variants, %d clean, %d crash, %d hang" % (
-        counts["hostile_variants"], counts["hostile_clean"], counts["hostile_crash"], counts["hostile_hang"]))
+    print("hostile: %d rows, %d variants, %d clean, %d crash, %d hang" % (
+        len(shards), counts["hostile_variants"], counts["hostile_clean"], counts["hostile_crash"],
+        counts["hostile_hang"]))
+    bad = [b for s in shards for b in s["bad"]]
     for b in bad:
         print("CRASH:", b)
     return 0 if not bad else 1
@@ -511,7 +558,7 @@ def main(argv):
         return 0
     if len(argv) in (6, 7) and argv[0] == "check":
         return cmd_check(*argv[1:])
-    if len(argv) == 4 and argv[0] == "hostile":
+    if len(argv) in (4, 5) and argv[0] == "hostile":
         return cmd_hostile(*argv[1:])
     print(__doc__)
     return 2
