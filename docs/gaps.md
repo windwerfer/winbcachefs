@@ -90,9 +90,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `sys::errno()`. Tests: `sys::tests` (4, under Wine). The module constructor (`bcachefs_init()`)
   runs from `.CRT$XCU` (`module.rs`), PE's equivalent of `.init_array`, which never ran on Windows.
   What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status).
-- **Known limit:** Windows has no overcommit, so a per-thread percpu chunk (256 MiB of address
-  space on Linux, `NORESERVE`) is committed in full. Harmless under Wine; on a real Windows machine
-  with a small page file it may fail with many threads. Measure in phase 2 (G16).
+- **Percpu commit charge:** Windows has no overcommit. A thread's percpu chunk (256 MiB of address
+  space) is reserved and only the used part of the arena committed, growing under the allocator's
+  lock (`sys::mm::reserve`/`commit`, patch 0001; review finding 3). The commit charge is not
+  measured on Windows yet: [performance](performance.md#memory-percpu-commit-charge-to-measure-on-native-windows).
 - **Ask for upstream:** the `sys` module in `linux_user/mod.rs` is part of patch 0001, to be offered
   with the series (phase 4).
 - **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.

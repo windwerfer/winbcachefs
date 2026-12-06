@@ -1,4 +1,4 @@
-From fafd02b0b5dfb99456946997c64f5c1756b6aa10 Mon Sep 17 00:00:00 2001
+From 9f2c343001c725244fc11fd1cf5c5f279c9532d1 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: lz4, zlib and zstd decompression in Rust

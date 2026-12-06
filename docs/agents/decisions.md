@@ -35,6 +35,12 @@ re-exports and a `gettid()` to `os/linux_user/mod.rs` (13 lines), and gives `wor
 - The inline module rather than a new `os/linux_user/sys.rs` keeps patch 0001 "edits to existing
   files only" (the three-kind series of slice 3) and keeps the whole shim in one hunk.
 - The drift check (`cargo xtask drift`, row TOOL-12) is removed: nothing is left to drift.
+- Same day, same reasoning: percpu's chunk mmap goes through `sys::mm::reserve()` and the arena's
+  growth through `sys::mm::commit()` (13 more lines in the inline module, about 10 in percpu.rs).
+  On Linux they are the NORESERVE mmap it was and a no-op; on Windows a reservation and a commit of
+  what is used. The alternative, a vectored exception handler committing pages on first touch,
+  needs no upstream edit but hides a page-fault handler behind every percpu access; the explicit
+  commit under the allocator's lock is the design upstream can read.
 
 ## 2026-12-06 (adopted): the code-quality contract
 

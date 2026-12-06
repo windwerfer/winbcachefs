@@ -1,4 +1,4 @@
-From 5a962fa22730b5e14b82062587291600698bf38f Mon Sep 17 00:00:00 2001
+From c8eb854fb944134a35025732d80f1d717b16ddd3 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
@@ -6,13 +6,18 @@ Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
 
 WaitOnAddress()/WakeByAddress*() for the futex crate and sys::futex,
 QueryPerformanceCounter() for the monotonic clock and jiffies,
-GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() for anonymous
-mappings, GetCurrentThreadId() for gettid. Win32 errors map to errnos in
-one function, sys::errno(). windows-sys 0.61 is already in Cargo.lock.
+GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() to reserve percpu
+chunks and commit them as the arena grows, GetCurrentThreadId() for
+gettid. Win32 errors map to errnos in
+one function, sys::errno(). windows-sys 0.61 is already in Cargo.lock. percpu_tests.rs measures the
+commit charge of 32 threads' chunks: an ignored test, for native Windows.
 ---
- os/windows_user/futex.rs |  50 ++++++---
- os/windows_user/sys.rs   | 218 +++++++++++++++++++++++++++++++++++----
- 2 files changed, 234 insertions(+), 34 deletions(-)
+ os/windows_user/futex.rs        |  50 ++++---
+ os/windows_user/mod.rs          |   2 +
+ os/windows_user/percpu_tests.rs |  45 +++++++
+ os/windows_user/sys.rs          | 230 +++++++++++++++++++++++++++++---
+ 4 files changed, 291 insertions(+), 36 deletions(-)
+ create mode 100644 os/windows_user/percpu_tests.rs
 
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
 index 9de84ac..7abd061 100644
@@ -90,18 +95,84 @@ index 9de84ac..7abd061 100644
 +pub(crate) fn wake_byte(w: *const AtomicU8) {
 +    unsafe { WakeByAddressAll(w.cast()) }
  }
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index 3ecc15c..fad0a9e 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -79,6 +79,8 @@ pub mod timer;
+ #[path = "../linux_user/workqueue.rs"]
+ pub mod workqueue;
+ 
++#[cfg(test)]
++mod percpu_tests;
+ #[cfg(test)]
+ mod rcu_tests;
+ #[path = "../linux_kernel/ops.rs"]
+diff --git a/os/windows_user/percpu_tests.rs b/os/windows_user/percpu_tests.rs
+new file mode 100644
+index 0000000..3d7b1c5
+--- /dev/null
++++ b/os/windows_user/percpu_tests.rs
+@@ -0,0 +1,45 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! The commit charge of percpu chunks: each thread's chunk is reserved
++//! address space, committed only as far as the arena is used.
++
++use std::sync::{Arc, Barrier};
++use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
++use windows_sys::Win32::System::Threading::GetCurrentProcess;
++
++fn private_usage() -> usize {
++    let mut c: PROCESS_MEMORY_COUNTERS_EX = unsafe { core::mem::zeroed() };
++    c.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
++    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), c.cb) };
++    assert_ne!(ok, 0, "GetProcessMemoryInfo: {}", super::sys::last_error());
++    c.PrivateUsage
++}
++
++/// Prints the commit charge THREADS live threads add; their chunks stay
++/// committed after they exit, so it is read after the join. A measurement for
++/// native Windows (docs/performance.md): Wine's numbers are Linux's.
++#[test]
++#[ignore = "a measurement for native Windows: docs/performance.md"]
++fn percpu_commit_charge() {
++    const THREADS: usize = 32;
++
++    super::percpu::thread_init();
++    let before = private_usage();
++    let all = Arc::new(Barrier::new(THREADS));
++    let threads: Vec<_> = (0..THREADS)
++        .map(|_| {
++            let all = all.clone();
++            std::thread::spawn(move || {
++                super::percpu::thread_init();
++                all.wait();
++            })
++        })
++        .collect();
++    for t in threads {
++        t.join().unwrap();
++    }
++    let grown = private_usage().saturating_sub(before);
++    eprintln!("percpu: {THREADS} threads added {} KiB of commit charge ({} KiB each)",
++              grown >> 10, grown / THREADS >> 10);
++    assert!(grown / THREADS < 16 << 20, "a chunk is committed in full");
++}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 6cd7e1f..1aef51f 100644
+index 8e5dd6d..2e53f90 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
-@@ -2,11 +2,16 @@
+@@ -1,12 +1,16 @@
+ // SPDX-License-Identifier: GPL-2.0
  
- //! The one layer over the Windows APIs: what linux_user takes from rustix's
- //! thread, time, system and mm modules, under the same names so the files
+-//! The one layer over the Windows APIs: what linux_user takes from rustix's
+-//! thread, time, system and mm modules, under the same names so the files
 -//! copied from it differ by their imports alone. Nothing here is bound yet:
 -//! every call fails loudly, and the Win32 call that replaces it is named.
-+//! copied from it differ by their imports alone. A Win32 failure becomes an
-+//! errno in one place, errno().
++//! The one layer over the Windows APIs: the names linux_user/mod.rs's sys
++//! module gives the files windows_user reuses from linux_user. A Win32
++//! failure becomes an errno in one place, errno().
 +
 +use crate::util::errno::Errno;
 +use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
@@ -113,7 +184,7 @@ index 6cd7e1f..1aef51f 100644
  
      pub enum Flags {
          PRIVATE,
-@@ -17,22 +22,74 @@ pub mod futex {
+@@ -17,22 +21,74 @@ pub mod futex {
          pub tv_nsec: i64,
      }
  
@@ -132,10 +203,8 @@ index 6cd7e1f..1aef51f 100644
 +            true  => Ok(()),
 +            false => Err(super::last_error()),
 +        }
-     }
- 
--    pub fn wake(_w: &AtomicU32, _f: Flags, _n: u32) -> Result<usize, std::io::Error> {
--        unimplemented!("windows_user: futex::wake needs WakeByAddressSingle/All")
++    }
++
 +    /// Windows doesn't say how many it woke: 0, which every caller ignores.
 +    pub fn wake(w: &AtomicU32, _f: Flags, n: u32) -> Result<usize, std::io::Error> {
 +        match n {
@@ -144,10 +213,8 @@ index 6cd7e1f..1aef51f 100644
 +        }
 +        Ok(0)
      }
- }
- 
--/// A number for this thread, unique while it lives: a counter's, as no Win32
--/// call is bound. Never 0, which task_struct's pid reads as "no task".
++}
++
 +/// GetLastError(), as std's error: timeouts as TimedOut, which rustix's
 +/// futex wait gives as ETIMEDOUT.
 +pub fn last_error() -> std::io::Error {
@@ -157,7 +224,9 @@ index 6cd7e1f..1aef51f 100644
 +        _             => std::io::Error::from_raw_os_error(e as i32),
 +    }
 +}
-+
+ 
+-    pub fn wake(_w: &AtomicU32, _f: Flags, _n: u32) -> Result<usize, std::io::Error> {
+-        unimplemented!("windows_user: futex::wake needs WakeByAddressSingle/All")
 +/// A Windows error as the errno fs/ expects: the one mapping.
 +pub fn errno(e: &std::io::Error) -> Errno {
 +    use std::io::ErrorKind as K;
@@ -185,9 +254,11 @@ index 6cd7e1f..1aef51f 100644
 +        K::OutOfMemory      => Errno::ENOMEM,
 +        K::TimedOut         => Errno::ETIMEDOUT,
 +        _                   => Errno::EIO,
-+    }
-+}
-+
+     }
+ }
+ 
+-/// A number for this thread, unique while it lives: a counter's, as no Win32
+-/// call is bound. Never 0, which task_struct's pid reads as "no task".
 +/// GetCurrentThreadId(): never 0, which task_struct's pid reads as "no task".
  pub fn gettid() -> i32 {
 -    use core::sync::atomic::{AtomicI32, Ordering};
@@ -198,7 +269,7 @@ index 6cd7e1f..1aef51f 100644
  }
  
  pub struct SysInfo {
-@@ -43,8 +100,23 @@ pub struct SysInfo {
+@@ -43,8 +99,23 @@ pub struct SysInfo {
      pub mem_unit:  u32,
  }
  
@@ -223,7 +294,7 @@ index 6cd7e1f..1aef51f 100644
  }
  
  #[derive(Clone, Copy)]
-@@ -59,13 +131,35 @@ pub struct Timespec {
+@@ -59,16 +130,133 @@ pub struct Timespec {
      pub tv_nsec: i64,
  }
  
@@ -255,39 +326,30 @@ index 6cd7e1f..1aef51f 100644
  }
  
  pub mod mm {
-     use bitflags::bitflags;
-     use core::ffi::c_void;
+-    pub fn reserve(_len: usize) -> Result<*mut u8, std::io::Error> {
+-        unimplemented!("windows_user: reserve needs VirtualAlloc(MEM_RESERVE)")
 +    use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE};
- 
-     bitflags! {
-         pub struct ProtFlags: u32 {
-@@ -79,14 +173,100 @@ pub mod mm {
-         }
-     }
- 
-+    /// VirtualAlloc(), reserved and committed, zeroed as an anonymous mmap
-+    /// is. Windows has no overcommit: NORESERVE's address space is charged
-+    /// in full (docs/contracts/os-backend.md).
-+    ///
-     /// # Safety
-     /// As rustix's: the mapping is the caller's to unmap.
-     pub unsafe fn mmap_anonymous(
--        _addr: *mut c_void,
--        _len: usize,
--        _prot: ProtFlags,
-+        addr: *mut c_void,
-+        len: usize,
-+        prot: ProtFlags,
-         _flags: MapFlags,
-     ) -> Result<*mut c_void, std::io::Error> {
--        unimplemented!("windows_user: mmap_anonymous needs VirtualAlloc(MEM_RESERVE)")
-+        if prot.bits() != (ProtFlags::READ | ProtFlags::WRITE).bits() {
-+            return Err(std::io::Error::from(std::io::ErrorKind::Unsupported));
-+        }
-+        let p = unsafe { VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
++
++    /// Address space only: Windows charges committed pages to the commit
++    /// limit whether or not they are touched, so commit() takes what is used.
++    pub fn reserve(len: usize) -> Result<*mut u8, std::io::Error> {
++        let p = unsafe { VirtualAlloc(core::ptr::null(), len, MEM_RESERVE, PAGE_READWRITE) };
 +        match p.is_null() {
 +            true  => Err(super::last_error()),
-+            false => Ok(p),
++            false => Ok(p.cast()),
++        }
++    }
++
++    /// Every page [p, p + len) touches, zeroed the first time; committing a
++    /// committed page changes nothing.
++    pub fn commit(p: *mut u8, len: usize) -> Result<(), std::io::Error> {
++        if len == 0 {
++            return Ok(());
++        }
++        let q = unsafe { VirtualAlloc(p.cast(), len, MEM_COMMIT, PAGE_READWRITE) };
++        match q.is_null() {
++            true  => Err(super::last_error()),
++            false => Ok(()),
 +        }
 +    }
 +}
@@ -344,16 +406,22 @@ index 6cd7e1f..1aef51f 100644
 +        let other = std::thread::spawn(gettid).join().unwrap();
 +        assert_ne!(other, me);
 +
-+        let len = 1 << 20;
-+        let p = unsafe {
-+            mm::mmap_anonymous(core::ptr::null_mut(), len, mm::ProtFlags::READ | mm::ProtFlags::WRITE,
-+                               mm::MapFlags::PRIVATE | mm::MapFlags::NORESERVE)
-+        }.unwrap().cast::<u8>();
-+        let s = unsafe { core::slice::from_raw_parts_mut(p, len) };
++        let (len, used) = (1 << 20, 3 * 4096 + 1);
++        let p = mm::reserve(len).unwrap();
++        mm::commit(p, used).unwrap();
++        mm::commit(p, used).unwrap();
++        mm::commit(p, 0).unwrap();
++        let s = unsafe { core::slice::from_raw_parts_mut(p, used) };
 +        assert!(s.iter().all(|&b| b == 0));
-+        s[len - 1] = 1;
-+    }
-+
++        s[used - 1] = 1;
++        mm::commit(p.wrapping_add(used), len - used).unwrap();
++        let s = unsafe { core::slice::from_raw_parts_mut(p, len) };
++        assert_eq!(s[used - 1], 1);
++        assert!(s[used..].iter().all(|&b| b == 0));
+     }
+ 
+-    pub fn commit(_p: *mut u8, _len: usize) -> Result<(), std::io::Error> {
+-        unimplemented!("windows_user: commit needs VirtualAlloc(MEM_COMMIT)")
 +    #[test]
 +    fn errors_map_to_errnos() {
 +        use std::io::Error;
