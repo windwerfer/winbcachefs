@@ -14,7 +14,7 @@ use bcw_core::listing::{Entry, Kind, join};
 use bcw_core::names::escape;
 use bcw_core::sparse::SparseFile;
 use bcw_core::winname;
-use engine::{Image, ROOT};
+use engine::Image;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Write;
@@ -92,7 +92,7 @@ fn shown(path: &[Vec<u8>]) -> String {
 
 /// The inode @path names, from the root.
 fn resolve(img: &Image, path: &[Vec<u8>]) -> Result<(SubvolInum, InodeUnpacked)> {
-    let mut inum = ROOT;
+    let mut inum = SubvolInum::ROOT;
     let mut bi = img.inode(inum)?;
     for (i, name) in path.iter().enumerate() {
         if Kind::from_mode(bi.bi_mode.0 as u32) != Some(Kind::Dir) {
@@ -276,7 +276,7 @@ fn export(
         ));
     }
 
-    let mut plan: Vec<(Vec<u8>, SubvolInum, InodeUnpacked)> = Vec::new();
+    let mut plan: Vec<(Vec<u8>, SubvolInum, InodeUnpacked, Kind)> = Vec::new();
     let mut dir_names: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
     walk(img, top, top_u, true, &mut |p, inum, bi| {
         let (parent, name) = match p.iter().rposition(|&b| b == b'/') {
@@ -287,7 +287,7 @@ fn export(
             Some((_, names)) => names.push(name.to_vec()),
             None => dir_names.push((parent.to_vec(), vec![name.to_vec()])),
         }
-        plan.push((p.to_vec(), inum, *bi));
+        plan.push((p.to_vec(), inum, *bi, kind(bi, p)?));
         Ok(())
     })?;
     for (parent, names) in &dir_names {
@@ -304,15 +304,15 @@ fn export(
 
     let total = plan
         .iter()
-        .filter(|(p, _, bi)| matches!(kind(bi, p), Ok(Kind::File)))
-        .fold(0u64, |sum, (_, _, bi)| sum.saturating_add(bi.bi_size));
+        .filter(|(.., k)| *k == Kind::File)
+        .fold(0u64, |sum, (_, _, bi, _)| sum.saturating_add(bi.bi_size));
     within_limit(&shown(path), total, max_output)?;
 
     std::fs::create_dir_all(dir).map_err(|e| host(dir.display(), e))?;
     let (mut files, mut dirs, mut skipped) = (0u64, 0u64, 0u64);
-    for (p, inum, bi) in &plan {
+    for (p, inum, bi, k) in &plan {
         let to = host_path(dir, p)?;
-        match kind(bi, p)? {
+        match k {
             Kind::Dir => {
                 std::fs::create_dir(&to).map_err(|e| host(to.display(), e))?;
                 dirs += 1;
