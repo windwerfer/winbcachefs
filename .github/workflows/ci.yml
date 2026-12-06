@@ -267,11 +267,12 @@ jobs:
     name: Port, corpus differential subset under Wine
     needs: detect
     if: needs.detect.outputs.port == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
       WINEDEBUG: -all
+    # ubuntu-26.04, not 24.04: upstream's format refuses libblkid older than 2.40.1 (24.04 has 2.39.3).
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
@@ -281,7 +282,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
             liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
-            gcc-mingw-w64-x86-64 wine wine64
+            gcc-mingw-w64-x86-64 wine
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
       - name: Create the Wine prefix
         run: |
