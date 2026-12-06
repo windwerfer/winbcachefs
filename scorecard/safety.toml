@@ -48,7 +48,7 @@ id = "SAFE-6"
 target = "Unsafe in the Windows port limited to FFI, each site listed in HANDOFF"
 status = "partial"
 phase = 1
-note = "unsafe report in CI exists (TOOL-3); the port has no unsafe yet"
+note = "os/windows_user has FFI unsafe (sys.rs, futex.rs, blkdev.rs, process.rs, module.rs, urcu.rs); the CI report does not see it yet (TOOL-3)"
 
 [[item]]
 id = "SAFE-7"
