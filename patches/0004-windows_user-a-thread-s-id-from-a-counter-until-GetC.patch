@@ -1,0 +1,29 @@
+From 5a41f39c9241efea3150ec3a09bc39fdd74e75e3 Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 07:42:52 +0100
+Subject: [PATCH] windows_user: a thread's id from a counter until
+ GetCurrentThreadId is bound
+
+---
+ os/windows_user/sys.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
+index 399df6a..6cd7e1f 100644
+--- a/os/windows_user/sys.rs
++++ b/os/windows_user/sys.rs
+@@ -26,8 +26,13 @@ pub mod futex {
+     }
+ }
+ 
++/// A number for this thread, unique while it lives: a counter's, as no Win32
++/// call is bound. Never 0, which task_struct's pid reads as "no task".
+ pub fn gettid() -> i32 {
+-    unimplemented!("windows_user: gettid needs GetCurrentThreadId")
++    use core::sync::atomic::{AtomicI32, Ordering};
++    static NEXT: AtomicI32 = AtomicI32::new(1);
++    std::thread_local!(static ME: i32 = NEXT.fetch_add(1, Ordering::Relaxed));
++    ME.with(|me| *me)
+ }
+ 
+ pub struct SysInfo {
