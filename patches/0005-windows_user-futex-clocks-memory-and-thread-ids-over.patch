@@ -1,6 +1,6 @@
-From 3ecbbb9ec79e12e113611694d7fee02a6ea4bd38 Mon Sep 17 00:00:00 2001
+From 595962300573aea4fd09eb7b9efac5808bde03c2 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
-Date: Sun, 6 Dec 2026 08:56:52 +0000
+Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
  windows-sys
 
@@ -10,58 +10,10 @@ GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() for anonymous
 mappings, GetCurrentThreadId() for gettid. Win32 errors map to errnos in
 one function, sys::errno(). windows-sys 0.61 is already in Cargo.lock.
 ---
- Cargo.lock               |   2 +
- fs/Cargo.toml            |   3 +
- futex/Cargo.toml         |   3 +
  os/windows_user/futex.rs |  50 ++++++---
  os/windows_user/sys.rs   | 218 +++++++++++++++++++++++++++++++++++----
- 5 files changed, 242 insertions(+), 34 deletions(-)
+ 2 files changed, 234 insertions(+), 34 deletions(-)
 
-diff --git a/Cargo.lock b/Cargo.lock
-index c94d8ac..eadd548 100644
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -156,6 +156,7 @@ dependencies = [
-  "bcachefs-errno",
-  "libc",
-  "rustix 1.1.4",
-+ "windows-sys 0.61.2",
- ]
- 
- [[package]]
-@@ -194,6 +195,7 @@ dependencies = [
-  "sum-refinements",
-  "twox-hash",
-  "uuid",
-+ "windows-sys 0.61.2",
-  "zerocopy",
-  "zerocopy-derive",
-  "zeroize",
-diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index 495d6da..a6db000 100644
---- a/fs/Cargo.toml
-+++ b/fs/Cargo.toml
-@@ -95,3 +95,6 @@ zeroize  = { version = "1", optional = true, features = ["std", "zeroize_derive"
- rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
- io-uring = "0.7"
- linux-keyutils = { version = "0.2", features = ["std"] }
-+
-+[target.'cfg(windows)'.dependencies]
-+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
-diff --git a/futex/Cargo.toml b/futex/Cargo.toml
-index 3bd6a30..d8726ee 100644
---- a/futex/Cargo.toml
-+++ b/futex/Cargo.toml
-@@ -19,6 +19,9 @@ libc   = "0.2.69"
- [target.'cfg(all(not(kernel), not(windows)))'.dependencies]
- rustix = { version = "1.1.4", features = ["thread", "time"] }
- 
-+[target.'cfg(all(not(kernel), windows))'.dependencies]
-+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
-+
- # A sleep's signal, as an errno: the kernel's ERESTARTSYS.
- [target.'cfg(kernel)'.dependencies]
- bcachefs-errno = { path = "../errno", default-features = false }
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
 index 9de84ac..7abd061 100644
 --- a/os/windows_user/futex.rs

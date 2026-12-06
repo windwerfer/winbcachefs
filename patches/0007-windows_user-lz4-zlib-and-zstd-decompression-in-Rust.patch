@@ -1,6 +1,6 @@
-From 9bd1f0f0fa7fe279a4e26bfb154a4dec72ef72ee Mon Sep 17 00:00:00 2001
+From 39c8395821a40e2fb1fad27311124b4a492cf240 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
-Date: Sun, 6 Dec 2026 09:03:58 +0000
+Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: lz4, zlib and zstd decompression in Rust
 
 lz4 by a small block decoder of our own, which stops at its target as
@@ -10,92 +10,17 @@ at 8 MiB. Tested against data Linux's liblz4, zlib and libzstd made, and
 against those truncated and bit-flipped. Compressing stays a loud stub:
 it is write support.
 ---
- Cargo.lock                              |  22 +++-
- fs/Cargo.toml                           |   3 +
  os/windows_user/compress.rs             | 163 ++++++++++++++++++++----
  os/windows_user/compress_tests.rs       | 113 ++++++++++++++++
  os/windows_user/testdata/seeded.deflate | Bin 0 -> 1132 bytes
  os/windows_user/testdata/seeded.lz4     | Bin 0 -> 1086 bytes
  os/windows_user/testdata/seeded.zst     | Bin 0 -> 1081 bytes
- 7 files changed, 276 insertions(+), 25 deletions(-)
+ 5 files changed, 252 insertions(+), 24 deletions(-)
  create mode 100644 os/windows_user/compress_tests.rs
  create mode 100644 os/windows_user/testdata/seeded.deflate
  create mode 100644 os/windows_user/testdata/seeded.lz4
  create mode 100644 os/windows_user/testdata/seeded.zst
 
-diff --git a/Cargo.lock b/Cargo.lock
-index eadd548..4f71759 100644
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -112,7 +112,7 @@ dependencies = [
-  "addr2line",
-  "cfg-if",
-  "libc",
-- "miniz_oxide",
-+ "miniz_oxide 0.8.9",
-  "object",
-  "rustc-demangle",
-  "windows-link",
-@@ -181,6 +181,7 @@ dependencies = [
-  "linux-keyutils",
-  "linux-raw-sys 0.12.1",
-  "log",
-+ "miniz_oxide 0.9.1",
-  "nestify",
-  "num-traits",
-  "owo-colors",
-@@ -190,6 +191,7 @@ dependencies = [
-  "poly1305",
-  "rustc-demangle",
-  "rustix 1.1.4",
-+ "ruzstd",
-  "scrypt",
-  "sha2",
-  "sum-refinements",
-@@ -966,6 +968,15 @@ dependencies = [
-  "adler2",
- ]
- 
-+[[package]]
-+name = "miniz_oxide"
-+version = "0.9.1"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
-+dependencies = [
-+ "adler2",
-+]
-+
- [[package]]
- name = "mio"
- version = "1.2.1"
-@@ -1396,6 +1407,15 @@ dependencies = [
-  "windows-sys 0.61.2",
- ]
- 
-+[[package]]
-+name = "ruzstd"
-+version = "0.9.1"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
-+dependencies = [
-+ "twox-hash",
-+]
-+
- [[package]]
- name = "salsa20"
- version = "0.11.0"
-diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index a6db000..2517790 100644
---- a/fs/Cargo.toml
-+++ b/fs/Cargo.toml
-@@ -97,4 +97,7 @@ io-uring = "0.7"
- linux-keyutils = { version = "0.2", features = ["std"] }
- 
- [target.'cfg(windows)'.dependencies]
-+# os/windows_user/compress.rs's decompressors: zlib's and zstd's, in Rust.
-+miniz_oxide = { version = "0.9", default-features = false }
-+ruzstd      = "0.9"
- windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 diff --git a/os/windows_user/compress.rs b/os/windows_user/compress.rs
 index 16e1496..27ecdbf 100644
 --- a/os/windows_user/compress.rs

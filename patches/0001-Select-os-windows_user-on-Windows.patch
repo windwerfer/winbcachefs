@@ -1,0 +1,184 @@
+From 4e039608f29eb8674a418a29b5ac194d5274b54e Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 20:53:44 +0700
+Subject: [PATCH] Select os/windows_user on Windows
+
+The only edits to existing upstream files: the cfg path hook in fs/mod.rs
+picks os/windows_user for Windows targets, and a few cfg(unix) gates where
+fs/, futex and the shim's build script name Unix-only items. The dev_t
+encoding test runs on unix only: it checks against rustix::fs::makedev,
+which Windows has no counterpart of. Linux builds are unchanged; the
+Windows modules and the Cargo tables come in the following patches.
+---
+ fs/errcode.rs               |  2 +-
+ fs/mod.rs                   | 10 +++++++---
+ fs/posix/dev.rs             |  2 +-
+ fs/util/mod.rs              |  1 +
+ fs/util/os_str.rs           |  6 +++---
+ fs/util/prompt.rs           |  5 ++++-
+ futex/lib.rs                |  5 ++++-
+ os/linux_kernel/file.rs     |  7 +++++--
+ os/linux_user/shim/build.rs | 11 +++++++++++
+ 9 files changed, 37 insertions(+), 12 deletions(-)
+
+diff --git a/fs/errcode.rs b/fs/errcode.rs
+index f2c5c09..01390b2 100644
+--- a/fs/errcode.rs
++++ b/fs/errcode.rs
+@@ -1192,7 +1192,7 @@ impl From<std::io::Error> for BchError {
+ }
+ 
+ /// A failed syscall, rustix's: an errno, never 0.
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(windows)))]
+ impl From<rustix::io::Errno> for BchError {
+     #[track_caller]
+     fn from(e: rustix::io::Errno) -> BchError {
+diff --git a/fs/mod.rs b/fs/mod.rs
+index c99e894..9bae678 100644
+--- a/fs/mod.rs
++++ b/fs/mod.rs
+@@ -220,7 +220,8 @@ pub mod types;
+ pub mod data_structures;
+ pub mod locking;
+ #[cfg_attr(kernel, path = "../os/linux_kernel/mod.rs")]
+-#[cfg_attr(not(kernel), path = "../os/linux_user/mod.rs")]
++#[cfg_attr(all(not(kernel), not(windows)), path = "../os/linux_user/mod.rs")]
++#[cfg_attr(all(not(kernel), windows), path = "../os/windows_user/mod.rs")]
+ pub mod os;
+ pub use bcachefs_vstructs::{typeinfo, vstruct_family};
+ pub mod util;
+@@ -423,8 +424,11 @@ use std::ffi::CString;
+ /// no_std (in-kernel) build, which has no std path/OsStr types.
+ #[cfg(feature = "std")]
+ pub fn path_to_cstr<P: AsRef<std::path::Path>>(p: P) -> CString {
+-    use std::os::unix::ffi::OsStrExt;
+-    CString::new(p.as_ref().as_os_str().as_bytes()).unwrap()
++    #[cfg(not(windows))]
++    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(p.as_ref().as_os_str()).to_vec();
++    #[cfg(windows)]
++    let bytes = p.as_ref().to_string_lossy().into_owned().into_bytes();
++    CString::new(bytes).unwrap()
+ }
+ 
+ impl crate::format::SbFieldType {
+diff --git a/fs/posix/dev.rs b/fs/posix/dev.rs
+index a5c3cd6..b8e3dc3 100644
+--- a/fs/posix/dev.rs
++++ b/fs/posix/dev.rs
+@@ -64,7 +64,7 @@ impl fmt::Display for dev_t {
+     }
+ }
+ 
+-#[cfg(test)]
++#[cfg(all(test, not(windows)))]
+ mod tests {
+     use super::*;
+ 
+diff --git a/fs/util/mod.rs b/fs/util/mod.rs
+index 2d374d6..7284a86 100644
+--- a/fs/util/mod.rs
++++ b/fs/util/mod.rs
+@@ -21,6 +21,7 @@ pub mod os_str;
+ pub mod par;
+ pub mod place;
+ #[cfg(not(kernel))]
++#[cfg(not(windows))]
+ pub mod plymouth;
+ mod printbuf;
+ pub mod projections;
+diff --git a/fs/util/os_str.rs b/fs/util/os_str.rs
+index 8813045..b21e30a 100644
+--- a/fs/util/os_str.rs
++++ b/fs/util/os_str.rs
+@@ -7,13 +7,13 @@
+ //! Written against std's: `OsStr::from_bytes()` and `.as_bytes()` with
+ //! OsStrExt in scope, the same in both builds.
+ 
+-#[cfg(feature = "std")]
++#[cfg(all(feature = "std", not(windows)))]
+ pub use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+ 
+-#[cfg(not(feature = "std"))]
++#[cfg(any(not(feature = "std"), windows))]
+ pub use no_std::{OsStr, OsStrExt};
+ 
+-#[cfg(not(feature = "std"))]
++#[cfg(any(not(feature = "std"), windows))]
+ mod no_std {
+     use core::fmt;
+ 
+diff --git a/fs/util/prompt.rs b/fs/util/prompt.rs
+index 07b9d34..ece3efd 100644
+--- a/fs/util/prompt.rs
++++ b/fs/util/prompt.rs
+@@ -16,7 +16,10 @@ use crate::util::Printbuf;
+ mod in_kernel;
+ #[cfg(kernel)]
+ pub use in_kernel::*;
+-#[cfg(not(kernel))]
++#[cfg(all(not(kernel), not(windows)))]
++mod userspace;
++#[cfg(all(not(kernel), windows))]
++#[path = "../../os/windows_user/prompt.rs"]
+ mod userspace;
+ #[cfg(not(kernel))]
+ pub use userspace::*;
+diff --git a/futex/lib.rs b/futex/lib.rs
+index da4b2d7..03dd7c8 100644
+--- a/futex/lib.rs
++++ b/futex/lib.rs
+@@ -23,9 +23,12 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+ #[cfg(kernel)]
+ #[path = "kernel.rs"]
+ mod port;
+-#[cfg(not(kernel))]
++#[cfg(all(not(kernel), not(windows)))]
+ #[path = "user.rs"]
+ mod port;
++#[cfg(all(not(kernel), windows))]
++#[path = "../os/windows_user/futex.rs"]
++mod port;
+ 
+ pub use port::{jiffies, HZ, TASK_FREEZABLE, TASK_IDLE, TASK_INTERRUPTIBLE, TASK_KILLABLE, TASK_NOLOAD,
+                TASK_RUNNING, TASK_UNINTERRUPTIBLE, TASK_WAKEKILL};
+diff --git a/os/linux_kernel/file.rs b/os/linux_kernel/file.rs
+index 229c8c4..c1c66bc 100644
+--- a/os/linux_kernel/file.rs
++++ b/os/linux_kernel/file.rs
+@@ -389,8 +389,11 @@ pub fn read_file(path: &CStr, buf: &mut [u8]) -> Result<usize, Errno> {
+     }
+     #[cfg(not(kernel))]
+     {
+-        use std::{io::Read, os::unix::ffi::OsStrExt};
+-        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes()));
++        use std::io::Read;
++        #[cfg(not(windows))]
++        let path = std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path.to_bytes())).to_owned();
++        #[cfg(windows)]
++        let path = std::path::PathBuf::from(path.to_string_lossy().into_owned());
+         Ok(std::fs::File::open(path)?.read(buf)?)
+     }
+ }
+diff --git a/os/linux_user/shim/build.rs b/os/linux_user/shim/build.rs
+index 73c6e0a..be3b02c 100644
+--- a/os/linux_user/shim/build.rs
++++ b/os/linux_user/shim/build.rs
+@@ -24,6 +24,17 @@ fn main() {
+     let out_dir: PathBuf = std::env::var_os("OUT_DIR")
+         .expect("ENV Var 'OUT_DIR' Expected")
+         .into();
++
++    // No liburcu or C compression libraries on Windows: its bindings are
++    // os/windows_user's, by hand.
++    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
++        let by_hand = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
++            .join("../../windows_user/shim_bindings.rs");
++        println!("cargo:rerun-if-changed={}", by_hand.display());
++        std::fs::copy(by_hand, out_dir.join("bindings.rs"))
++            .expect("Copying os/windows_user/shim_bindings.rs failed");
++        return;
++    }
+     let top_dir: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
+         .expect("ENV Var 'CARGO_MANIFEST_DIR' Expected")
+         .into();
