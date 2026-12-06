@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (codec fixtures) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -46,6 +46,17 @@ A test passes only when the Windows output equals **both**.
 | `unclean` | image captured mid-write (a copy taken while a writer runs under fault injection) |
 | `hostile-*` | truncated, bit-flipped, oversized-count and future-version variants of the rows above |
 
+## Codec fixtures
+
+`os/windows_user/testdata/seeded.{lz4,deflate,zst}` (3.3 KiB together, in the patch series) are the
+4 KiB seeded input of `os/windows_user/compress_tests.rs` (text, every fourth 256 bytes from a
+64-bit LCG, seed `0x5EED`), compressed on Linux by the system's own libraries: an lz4 *block* from
+`LZ4_compress_default()` (liblz4 1.10), raw deflate from Python's `zlib.compressobj(6, DEFLATED,
+-15)` (zlib 1.3.1), a zstd frame from `ZSTD_compress(level 3)` (libzstd), called through `ctypes`
+from a throwaway script (2026-12-06). The test regenerates the input from the seed, so only the
+compressed bytes are committed. To remake them, reimplement the generator from the test and call
+the same three functions.
+
 ## Storing and pinning
 
 - Images and manifests live in a **separate corpus repository** (name to be chosen by the owner;
@@ -73,3 +84,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: two oracles, image matrix, pinning and floors |
+| 2026-12-06 | minor | Codec fixtures: what they are and how they were made |

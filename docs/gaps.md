@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU; G4 image backend; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU and codecs; G4 image backend; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -109,7 +109,16 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Why not C:** there is no cross `pkg-config` for the windows-gnu target on the box, and no
   MinGW build of liburcu (liburcu has no Windows port), zlib, lz4 or zstd. The owner chose Rust
   decompressors and a Rust RCU (decision 2026-12-06).
-- **Impact:** blocks phase 1 until the codecs land.
+- **Codecs (2026-12-06):** decompression done in `os/windows_user/compress.rs`: lz4 by a small safe
+  decoder of our own with `LZ4_decompress_safe_partial()`'s stop-at-target semantics (an extent's
+  sector padding is never parsed), zlib/raw deflate by `miniz_oxide`, zstd by `ruzstd` with an
+  8 MiB window cap (encoded extents are at most 2 MiB). Each codec copies its input out of the
+  volatile buffer first. Tests: `compress::tests` (5, under Wine) against data Linux's liblz4, zlib
+  and libzstd compressed (3 fixtures, 3.3 KiB, recipe in
+  [test-images](contracts/test-images.md#codec-fixtures)), plus 4,500 truncated and bit-flipped
+  streams that must fail cleanly, and a 2 GiB-window zstd frame that must be refused. Compression
+  stays a loud stub (write support, phase 5).
+- **Impact:** none left for phase 1.
 
 ### G4. Read-only block-device backend
 - **Status (2026-12-06):** images done. `os/windows_user/blkdev.rs` opens an image file with
@@ -268,3 +277,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G3: Rust RCU landed (urcu.rs), G17: the two call_rcu Wine skips dropped |
 | 2026-12-06 | minor | G2: futex, clocks, sysinfo, mmap, gettid over windows-sys; module constructor |
 | 2026-12-06 | minor | G4: read-only image backend done; raw devices refused until phase 3 |
+| 2026-12-06 | minor | G3: lz4, zlib, zstd decompression done; compression stays a stub |

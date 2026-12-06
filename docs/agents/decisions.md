@@ -32,6 +32,15 @@ Crates added under this decision (updated in the commit that adds each):
 | Crate | Version | Licence | Last release | Where | Why |
 |---|---|---|---|---|---|
 | `windows-sys` | 0.61.2 | MIT OR Apache-2.0 | already in upstream's `Cargo.lock` (pulled in by `anstyle-wincon`, `errno` and others); newest 0.61.x | `fs/`, `futex/` (`cfg(windows)` only) | Microsoft's raw Win32 bindings: `WaitOnAddress`/`WakeByAddress*` (futex), `QueryPerformanceCounter` (clock, jiffies), `GlobalMemoryStatusEx` (sysinfo), `VirtualAlloc` (percpu chunks), `GetCurrentThreadId` (gettid), `GetLastError`. No build script; `raw-dylib` imports through `windows-link`, so nothing to link against |
+| `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | newest on crates.io per `cargo info` on 2026-12-06; its date could not be read without a web tool (0.8.9 is already in upstream's lock) | `fs/` (`cfg(windows)`), `default-features = false` | raw-deflate and zlib inflate for `compress.rs`; `#![forbid(unsafe_code)]`, no build script, one dependency (`adler2`, 0BSD OR MIT OR Apache-2.0, already in upstream's lock) |
+| `ruzstd` | 0.9.1 | MIT | newest on crates.io per `cargo info` on 2026-12-06; date not readable offline | `fs/` (`cfg(windows)`) | zstd frame decoder for `compress.rs`, window capped at 8 MiB; no build script; `unsafe` confined to its ring buffer (about 15 sites); widely used (by `zip` and `object`); one dependency (`twox-hash`, MIT, already in upstream's lock) |
+
+The lz4 decompressor is not a crate: `lz4_flex` (MIT) decodes only a whole block, while upstream
+relies on `LZ4_decompress_safe_partial()` stopping at the target size, because an extent's sector
+padding follows the block. A 40-line safe decoder in `os/windows_user/compress.rs` does that. All
+four checked: `cargo deny check` on the front end's graph (all targets) passes with its
+`crates/bcw/deny.toml`; `cargo audit` on both lockfiles passes with the two upstream ignores of G17.
+Release dates: the manager is asked to confirm both are within 18 months (HANDOFF, Open).
 
 ## 2026-12-05 (adopted): Claude Code does the programming; the manager pushes to main
 
