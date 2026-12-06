@@ -1,79 +1,42 @@
-# HANDOFF: phase 1 slice 3b, stopped by the usage watchdog (2026-12-06, 17:36 UTC)
-
-> Update after the stop (manager, 2026-12-06): C4/C5 were verified and committed (9b033a3, 3ede293;
-> 15 images, 10469/10469, subset 347/347 locally). The new CI job port-corpus then needed three
-> follow-up fixes: format's libblkid >= 2.40.1 (ubuntu-26.04), Wine 10's wineserver on PATH
-> (e45b7ff), and directory mtimes assigned in path order so manifests are host-stable (5bbf767).
-> On 5bbf767, CI, Build and CodeQL are green (CI https://github.com/windwerfer/winbcachefs/actions/runs/47688207919
-> Build https://github.com/windwerfer/winbcachefs/actions/runs/47688207942
-> CodeQL https://github.com/windwerfer/winbcachefs/actions/runs/47688207961).
-> Still open: D (shortcut audit), E (quality review), the hostile rerun on the final bcw.exe,
-> the WinFsp licence online check (Thomas).
+# HANDOFF: phase 1 slice 3b finish: shortcut audit, hostile rerun, quality review (2026-12-06)
 
 ## Goal
-Brief: prompts/phase1-slice3b.md (steps 0, A, B, C1-C7, D, E).
+Brief: prompts/phase1-slice3b.md steps D and E plus the hostile rerun on the final bcw.exe (the
+slice 3b finish brief). Earlier slice 3b state (C4/C5 committed as 9b033a3, 3ede293; CI green on
+5bbf767) is in git; this section replaces the old top note.
 
 ## Done (committed)
-- 5094c54 step 0: the slice 3 hang (v1.33-empty/flip-18-block257, export) did not reproduce in
-  ~2,850 reruns under load; `corpus.py hostile --rerun ROW` (hang logs bcw's last lines); rerun of
-  that row, same bcw.exe, during builds and Wine tests: 480/480 clean. SAFE-2 done, W7 yes (Wine),
-  floors hostile_variants/hostile_clean = 480, G7 records the unreproduced hang.
-- d4e2912, 573bb9d step A: docs/contracts/code-quality.md (frozen), AGENTS.md §9, decisions entry.
-- 1aaef27 step B (+ C2 series docs): `mod sys` (rustix re-exports) in os/linux_user/mod.rs, six
-  linux_user modules name `super::sys`, windows_user reuses them by #[path]; copies deleted
-  (-2061 lines); drift check, its ci step and TOOL-12 removed; canary kept without drift.
-- 06bd55a C6: revision tables only on contracts; `cargo xtask roadmap [--check]` generates the
-  ROADMAP stage-gate table from scorecard/stage-gates.toml (checked by verify); bookkeeping cap rule.
-- 00a167f C3: percpu chunk via `sys::mm::reserve`, arena growth via `sys::mm::commit` in every chunk
-  under the allocator lock (Linux: NORESERVE mmap + no-op; Windows: MEM_RESERVE/MEM_COMMIT);
-  ignored test os/windows_user/percpu_tests.rs prints the commit charge (Wine: 0 KiB, meaningless);
-  performance.md says how to measure on Windows, plus the FlushProcessWriteBuffers note.
-  Fresh apply at the pin = clone tree 7e8abab0a9bf8a13828b883fffe969947352e239; 0001 alone builds on Linux.
-- 2979ad5 C7: docs/winfsp-licence.md (draft, offline: what must be checked online), docs/design/
-  bio-queue.md, docs/design/write-gate.md, docs/upstream-style-check.md.
+- D, the fixes (each gated; see docs/agents/shortcut-audit.md "Fixed"):
+  08ae8b7 series: prompt.rs EOF blank line, FILE_SHARE_* from windows-sys, one EIO arm
+  (fresh apply tree f838f6f4); 484760f series: compress.rs copied() (fresh apply tree
+  0b40ed3d612a035dfaf165a76df346e638aa1f28, the current one); 8309abd bcw: export no longer panics
+  on an mtime the host cannot hold (Wine panic shown, regression test); 6a5c5e0 bcw:
+  SubvolInum::ROOT, kind() once; de21fbb fuzz: Class::CODES (exit 8 was a false crash);
+  49df22b CI/corpus comments, G17 records the runner workarounds; c0039a4 shortcut-audit.md,
+  TOOL-3 back to partial (CI's unsafe report never sees the port).
+- D, the register: docs/agents/shortcut-audit.md (open items U1-U5, D1-D13, W1-W6, E1-E7).
 
-## Tested (this box, Wine 10)
-After B: native engine tests 138 passed, Wine 150, bcw 8+8, differential 15 images 10466/10466.
-After C3: native 138, Wine 150 (+1 ignored measurement). With C3+C5: bcw clippy ok, tests 9 native
-+ 9 Wine, builds ok. NOT run on C3/C5: the differential (the run was cut off by the stop).
-
-## Uncommitted (half-done, not stashed)
-- C4: scripts/corpus/corpus.py (`check --subset`, SUBSET), .github/workflows/ci.yml (job
-  port-corpus; actionlint passed), docs/development.md (subset section), scorecard/read.toml (TEST-4:
-  its note still has the placeholder "locally SUBSET_RESULT": replace with the local subset run's
-  count/time, then `cargo xtask scorecard`).
-- C5: crates/bcw-core/src/{cli.rs,error.rs,lib.rs,sparse.rs (new)}, crates/bcw/src/lib.rs
-  (`--max-output`/`--no-limit`, default 64 GiB, exit 8 `Class::TooBig`, sparse export),
-  scripts/corpus/corpus.py (CLEAN_CODES 8, `check_limits`), docs/hardening.md, docs/gaps.md (G7),
-  docs/contracts/windows-semantics.md (row + revision row), docs/agents/decisions.md (output-limit entry).
-- corpus.py mixes C4 and C5 hunks; commit them together or split by hunk.
-
-## Decisions (mine)
-- sys shim inline in linux_user/mod.rs (keeps 0001 edits-only), extended to percpu reserve/commit
-  rather than a page-fault handler (decisions.md).
-- Output limit 64 GiB default, exit 8; sparse via zero-block skipping. NTFS sparse needs
-  FSCTL_SET_SPARSE (FFI), not done since our crates are unsafe-free: open in G7.
-- CI subset uses the series' Linux bcachefs as oracle (Linux behaviour unchanged by the series).
+## In progress
+- Differential on the final bcw (gate for 8309abd/6a5c5e0): log /var/tmp/bcw/logs/d-corpus.log,
+  results /var/tmp/bcw/s3check/corpus-results-d.toml (must be 15 images, >= 10469 checks).
+- Hostile rerun: not started yet (starts after the differential). Final bcw.exe already copied to
+  /var/tmp/bcw/hostile4/bcw.exe (sha256 8c67cf61...). Command (from the repo root):
+  `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u scripts/corpus/corpus.py
+  hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
+  /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl > /var/tmp/bcw/hostile4.log 2>&1 &`
+- E (docs/agents/quality-review.md): not written yet.
 
 ## Open
-- D (shortcut audit) and E (quality review) not written; two read-only agents were started and
-  cut off with the session, no results. Known D items: os/windows_user/prompt.rs trailing blank
-  line (git diff --check); futex.rs and sys.rs both wrap WaitOnAddress.
-- Hostile rerun on the final bcw.exe not started.
-- WinFsp licence: online check of docs/winfsp-licence.md items 1-4 (Thomas).
+- The shortcut-audit open items; D1 and D2 need a better-design-exception decision (manager).
+- WinFsp licence online check (Thomas).
 
 ## Verify
-`cargo xtask ci && cargo xtask verify`, then `scripts/verify.sh 1` (or /var/tmp/bcw/logs/stages2.sh:
-bcw tests, full differential, subset run); actionlint .github/workflows/ci.yml.
+`cargo xtask ci && cargo xtask verify`; Wine engine tests (150 passed after 484760f); bcw tests
+10 native + 10 Wine; fresh apply at the pin gives tree 0b40ed3d.
 
 ## Next step
-1. Run /var/tmp/bcw/logs/stages2.sh (log to /var/tmp/bcw/logs/stages2.log); differential must be
-   >= 15 images / 10466 checks plus the new output-limit check; fill TEST-4's note; commit C4, then C5.
-2. D: docs/agents/shortcut-audit.md and the comment cleanup; E: docs/agents/quality-review.md.
-3. Hostile run on the final bcw.exe: build a copy to /var/tmp/bcw/hostile4/bcw.exe, then
-   `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u scripts/corpus/corpus.py
-   hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
-   /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl > /var/tmp/bcw/hostile4.log 2>&1`.
+Finish the differential, start the hostile run, write E, commit; then the shortcut-audit items
+U1-U5 first.
 
 ---
 
