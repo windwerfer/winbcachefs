@@ -19,7 +19,8 @@ Reads a bcachefs image file, read-only.
   bcw export <image> <dir> [path]     the tree below path (default: all), into dir
   bcw version
 
-Paths inside the image are /-separated; write a byte as \\xHH and a backslash as \\\\.
+An image on several files is given as a list, separated as in PATH (`;` on
+Windows, `:` elsewhere). Paths inside the image are /-separated; write a byte as \\xHH and a backslash as \\\\.
 Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error,
 7 a name Windows cannot hold (export).";
 

@@ -36,6 +36,10 @@ pub const ROOT: SubvolInum = SubvolInum {
 /// The most one read asks for: as upstream's tools.
 const MAX_IO: u64 = 1 << 20;
 
+/// The longest symlink target Linux writes (PATH_MAX): a symlink inode
+/// claiming more is damaged, and is not read into memory whole.
+pub const SYMLINK_MAX: u64 = 4096;
+
 fn engine_error(class: Class, what: &str, e: &BchError) -> Error {
     Error::new(class, format!("{what}: {e}"))
 }
@@ -45,6 +49,22 @@ fn engine_error(class: Class, what: &str, e: &BchError) -> Error {
 fn process_init() {
     static INIT: Once = Once::new();
     INIT.call_once(bcachefs_kernel::os::shrinker::linux_shrinkers_init);
+}
+
+/// The member files of @image: one path, or several joined as in PATH (`;`
+/// on Windows, `:` elsewhere), for a filesystem on more than one image file.
+fn devices(image: &Path) -> Result<Vec<CString>> {
+    let devs = std::env::split_paths(image)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| {
+            check_readable(&p)?;
+            device(&p)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if devs.is_empty() {
+        return Err(Error::new(Class::Usage, "no image file given"));
+    }
+    Ok(devs)
 }
 
 fn device(image: &Path) -> Result<CString> {
@@ -70,6 +90,7 @@ fn read_only_opts() -> Opts {
     o.set_noexcl(true);
     o.set_nochanges(true);
     o.set_read_only(true);
+    o.set_norecovery(true);
     o.set_degraded(DegradedAction::very);
     o.set_errors(ErrorAction::continue_);
     o
@@ -95,10 +116,9 @@ impl Image {
     }
 
     fn open_with(image: &Path, mut opts: Opts) -> Result<Image> {
-        check_readable(image)?;
-        let dev = device(image)?;
+        let devs = devices(image)?;
         process_init();
-        let fs = OpenFs::open([dev.as_c_str()].into_iter(), &mut opts, None).map_err(|e| {
+        let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, None).map_err(|e| {
             engine_error(Class::Open, &format!("{}: not opened", image.display()), &e)
         })?;
         Ok(Image { fs })
@@ -258,6 +278,7 @@ impl Image {
     /// A symlink's target: its data up to the first NUL, as fusemount's
     /// readlink().
     pub fn readlink(&self, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Vec<u8>> {
+        check_symlink_size(bi.bi_size)?;
         let mut out = Vec::new();
         self.read_file(inum, bi, &mut |d| {
             out.extend_from_slice(d);
@@ -273,6 +294,18 @@ impl Image {
         let ts = self.fs().time_to_timespec(t as i64);
         (ts.tv_sec, ts.tv_nsec as u32)
     }
+}
+
+fn check_symlink_size(size: u64) -> Result<()> {
+    if size > SYMLINK_MAX {
+        return Err(Error::new(
+            Class::Read,
+            format!(
+                "a symlink of {size} bytes, more than any target ({SYMLINK_MAX}): the image is damaged"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 struct Names<'a> {
@@ -292,5 +325,56 @@ impl dirent::DirEmit for Names<'_> {
     fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, _d_type: u32) -> bool {
         self.names.push(name.to_vec());
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("bcw-engine-{}-{name}", std::process::id()));
+        std::fs::write(&p, b"").unwrap();
+        p
+    }
+
+    #[test]
+    fn one_image_is_one_member() {
+        let a = scratch("one");
+        let devs = devices(&a).unwrap();
+        assert_eq!(devs, [CString::new(a.to_str().unwrap()).unwrap()]);
+        std::fs::remove_file(a).unwrap();
+    }
+
+    #[test]
+    fn a_path_list_is_every_member_in_order() {
+        let (a, b) = (scratch("a"), scratch("b"));
+        let list = std::env::join_paths([&a, &b]).unwrap();
+        let devs = devices(Path::new(&list)).unwrap();
+        assert_eq!(devs.len(), 2);
+        assert_eq!(devs[1].to_str().unwrap(), b.to_str().unwrap());
+        std::fs::remove_file(a).unwrap();
+        std::fs::remove_file(b).unwrap();
+    }
+
+    #[test]
+    fn a_symlink_longer_than_any_target_is_refused() {
+        assert!(check_symlink_size(0).is_ok());
+        assert!(check_symlink_size(SYMLINK_MAX).is_ok());
+        assert_eq!(
+            check_symlink_size(SYMLINK_MAX + 1).unwrap_err().class,
+            Class::Read
+        );
+        assert_eq!(check_symlink_size(u64::MAX).unwrap_err().class, Class::Read);
+    }
+
+    #[test]
+    fn a_missing_member_is_a_host_error_and_none_is_usage() {
+        let a = scratch("present");
+        let gone = std::env::temp_dir().join("bcw-engine-surely-not-there.img");
+        let list = std::env::join_paths([&a, &gone]).unwrap();
+        assert_eq!(devices(Path::new(&list)).unwrap_err().class, Class::HostIo);
+        assert_eq!(devices(Path::new("")).unwrap_err().class, Class::Usage);
+        std::fs::remove_file(a).unwrap();
     }
 }
