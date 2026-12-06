@@ -34,7 +34,11 @@ cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base REF marks the new ones
 cargo xtask port-status        # is bcachefs-tools/ present?
 scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
+scripts/run-gated.sh NAME FILE # start a briefed Claude session (usage gate + in-session watchdog)
 ```
+
+The gated script's environment, exit codes and wrap-up rules are in
+[claude-loop](agents/claude-loop.md#usage-gate-and-watchdog).
 
 Faster loop while iterating: `cargo test -p xtask --test scorecard` runs one test file;
 `cargo clippy -p xtask --all-targets -- -D warnings` is the lint half of the gate. Run the whole

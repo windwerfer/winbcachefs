@@ -10,13 +10,15 @@ permissions, adapted for filesystem work.
   The brief is small and names a single step (neurofeed practice).
 - **The manager writes the prompt, starts the run, verifies, and
   pushes.** Claude does not push.
-- **Usage is gated** before start, like
-  `/workspace/mw-release-notes/run-gated.sh`: default weekly cap 0.80;
-  start a session only if five-hour utilization is below 0.60 (a
-  session is assumed to use about 20%). If five-hour utilization is
-  already ≥ 0.80, wait for reset; if the weekly cap is hit, stop.
-- **`NEED_MANAGER` pauses the loop.** If the JSON result or HANDOFF
-  contains `NEED_MANAGER`, do not start the next task.
+- **Usage is gated** before start and watched during the session, by
+  `scripts/run-gated.sh`. Default weekly cap 0.80; start only if
+  five-hour utilization is below 0.60. While the session runs, a
+  watchdog stops it at 85% of the five-hour window (or at the weekly
+  cap) and resumes the same session for a short wrap-up. See [Usage
+  gate and watchdog](#usage-gate-and-watchdog) below.
+- **`NEED_MANAGER` pauses the loop.** If the JSON result (including a
+  wrap-up result) or the newest HANDOFF section (up to the first
+  `---` line) contains `NEED_MANAGER`, do not start the next task.
 - **Worktrees** if the main checkout is dirty or two tasks might edit
   the same tree.
 - Commit identity and no AI attribution are in AGENTS.md and
@@ -37,13 +39,27 @@ export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=3600000
 export GIT_PAGER=cat
 export GIT_EDITOR=true
 
-# scripts/run-gated.sh already probes usage, then runs something like:
-cd /workspace/bcachefs-windows
+# scripts/run-gated.sh probes usage, starts the session with a known
+# --session-id, watches usage on the live stream-json, and wraps up
+# if a cap is reached:
+scripts/run-gated.sh TASK prompts/TASK.md
+```
+
+The script's own Claude invocation is equivalent to:
+
+```sh
 claude -p "$(cat prompts/TASK.md)" \
+  --session-id <uuid> \
   --permission-mode acceptEdits \
   --allowedTools "Bash Edit Write Read Glob Grep MultiEdit TodoWrite" \
-  --output-format json
+  --output-format stream-json \
+  --verbose
 ```
+
+A usage wrap-up is the same permissions and tools, with `--resume <uuid>`.
+The final `result` event is copied to `prompts/TASK.json` (and
+`prompts/TASK.wrapup.json` after a wrap-up) so the supervisor checklist
+below still applies.
 
 Start long runs with `setsid nohup` (or the gated script under
 `setsid nohup`) so a hangup does not kill the session. Watch with a
@@ -72,7 +88,10 @@ A good prompt (see `/workspace/mw-release-notes/prompt-s-*.md` and
 3. **One** task, with a definition of done.
 4. Verify commands for this phase.
 5. Git rules: identity, no AI attribution, no push, non-interactive
-   git, new HANDOFF top section, append devlog.
+   git. Commit after each finished step. Keep the newest HANDOFF
+   section current as you go (state and exact next step), not only at
+   the end; append devlog. Leave half-done work uncommitted and listed
+   in HANDOFF; do not stash it (a usage stop may end the session).
 6. `NEED_MANAGER` instructions.
 
 Do not put tokens, passphrases, or host serial numbers in the prompt
@@ -94,14 +113,72 @@ file.
 6. Only the manager pushes, with `env -u GITHUB_TOKEN git push`, after
    a green verify, when Thomas has a remote.
 
-## Usage probe
+## Usage gate and watchdog
 
-MirrorWire's probe is a short `claude -p "say ok" --output-format
-stream-json --verbose --model haiku` and then reads
-`five_hour` / `seven_day` `utilization` from the `unifiedWindows`
-field. Reuse that logic (see `proposal/scripts/run-gated.sh`). Do not
-print raw account payloads in logs beyond those two numbers and a
-timestamp.
+`scripts/run-gated.sh <name> <prompt-file>` is the only way a briefed
+session should be started. It does three things.
+
+**Start gate.** A short Haiku probe (`claude -p "say ok" --output-format
+stream-json --verbose --model haiku`) reads `five_hour` / `seven_day`
+`utilization` from `unifiedWindows`. The session starts only if
+`seven_day` is below the weekly cap and `five_hour` is below
+`FIVE_START`. There is no `claude usage` command; this probe is used
+only before start, and as a fallback if the live stream goes quiet.
+
+**In-session watchdog (token-free).** The session is started with
+`--session-id <uuid> --output-format stream-json --verbose`. After each
+model call the CLI emits a `rate_limit_event` whose
+`rate_limit_info.unifiedWindows.{five_hour,seven_day}.utilization`
+fields are the same 0–1 fractions as the probe (documented CLI
+stream-json output; no extra tokens, no credentials, no internal
+endpoints). The watchdog reads those events as they arrive. If no
+fresh reading has appeared for `WATCH_INTERVAL` seconds, it retries
+the Haiku probe; a failed fallback probe is logged and retried, and
+does not stop the session.
+
+When `five_hour` reaches `FIVE_STOP` (default 0.85), `seven_day`
+reaches the weekly cap, the stream reports a rejected rate limit, or
+the result is a 429 / `usage_limit_reached`, the script signals the
+Claude process (SIGINT, then SIGTERM, then SIGKILL) and resumes the
+same session id with a short wrap-up prompt: no new work; commit
+finished work in small commits with the repo identity; leave half-done
+changes uncommitted (do not stash) and list them in HANDOFF; update
+`HANDOFF.md` and `log/devlog.md`; stop. The wrap-up has its own
+ceiling (`FIVE_WRAPUP_STOP`, default 0.97) and a wall-clock timeout
+(`WRAPUP_TIMEOUT`, default 600 s).
+
+Do not print raw account payloads in logs beyond those two utilization
+numbers, a timestamp, and the stop reason.
+
+**Environment (defaults in brackets)**
+
+| Variable | Default | Role |
+|---|---|---|
+| `WEEKLY_CAP` | 0.80 | seven_day cap for start and stop; only applied while `now < CAP_UNTIL_EPOCH` |
+| `CAP_UNTIL_EPOCH` | unset | required for `WEEKLY_CAP` to take effect; otherwise the cap is 0.80 |
+| `FIVE_START` | 0.60 | do not start if `five_hour` is already at or above this |
+| `FIVE_STOP` | 0.85 | end the session at this five-hour utilization |
+| `FIVE_WRAPUP_STOP` | 0.97 | kill the wrap-up at this five-hour utilization |
+| `WATCH_INTERVAL` | 60 | seconds between fallback probes, and max age of a stream reading before one is attempted |
+| `STOP_GRACE` | 30 | seconds to wait after SIGINT before SIGTERM |
+| `TERM_GRACE` | 10 | seconds to wait after SIGTERM before SIGKILL |
+| `WRAPUP_TIMEOUT` | 600 | max seconds for the wrap-up resume |
+
+**Exit codes**
+
+| Code | Meaning |
+|---:|---|
+| 0 | session finished; no `NEED_MANAGER` |
+| 2 | pre-start usage probe failed |
+| 3 | weekly cap already reached; session not started |
+| 4 | five-hour window already ≥ `FIVE_START`; session not started |
+| 5 | `NEED_MANAGER` in the session or wrap-up result, or in the newest HANDOFF section |
+| 6 | stopped at a usage limit and the wrap-up finished |
+| 7 | stopped at a usage limit but the wrap-up failed or was killed |
+
+Outputs land under `prompts/<name>.*`: `.json`, `.err`, `.stream.jsonl`,
+`.session-id`, and on a usage stop `.wrapup.json`, `.wrapup.err`,
+`.wrapup.stream.jsonl`, `.stop-reason`. Those files are gitignored.
 
 ## What this box can and cannot do today
 

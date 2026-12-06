@@ -7,6 +7,8 @@
 
 - 2026-12-06: Phase 1 first slice (one gated session, 08:48-09:36 UTC = 48 min wall-clock, cut off by the 5-hour usage limit, USD 16.39 reported; the session wrote no handoff, so the manager wrote the notes). Delivered: Rust RCU, Win32 layer, read-only image backend, lz4/zlib/zstd decompression, `bcw` (show-super, list, cat, export), corpus generator and differential test, floors gate. Manager rerun of `scripts/verify.sh 1`: Wine engine tests 150 passed; bcw.exe vs oracle 1.39.7 and the generator, 3 images, 195/195 checks; hostile 96 variants, 0 crash, 0 hang. The oracle itself panics formatting with lz4 or gzip at 11c35f7 (fs/data/compress.rs:506), so those two rows are blocked. Recalibration data: the whole of G2-G5 plus the corpus core took under an hour of agent time against estimates of 170-430 h; the estimates are far too high for what is stubbing and porting, and likely still right for the long tail (names, unclean images, snapshots).
 
+- 2026-12-06: `scripts/run-gated.sh` now watches usage during a session and wraps up at 85% of the 5-hour window (or at the weekly cap). The watchdog reads `rate_limit_event` from the live stream-json (no extra tokens); a Haiku probe is only the start gate and a fallback. Half-done work is left uncommitted and listed in HANDOFF, not stashed. New exit codes: 6 wrapped up after a usage stop, 7 wrap-up failed. AGENTS.md and docs/agents/claude-loop.md describe the session rules.
+
 ## Phase 0 spike report (2026-12-06)
 
 Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo check --keep-going --message-format short`, target `x86_64-pc-windows-gnu`, mingw-w64 gcc, Wine 10. Raw logs were in /var/tmp/bcw (not kept).
