@@ -1,0 +1,92 @@
+# Task: phase 1, slice 3b: the code-quality contract, replacing the copied modules, the audits, and what slice 3 left open (one session)
+
+Work in /workspace/bcachefs-windows on branch main. Do not push. Do not touch any other
+repository under /workspace. Image files only, never real devices, never sudo, never install
+system packages. No web tool.
+
+An interactive `claude rc` session may use this same folder. If you find uncommitted changes you
+did not make, leave them alone and mention them in HANDOFF. Do not kill other processes or tmux
+sessions (the hostile-run process from slice 3 may still be running or finished: see below; do not
+kill it).
+
+**This session runs under a usage watchdog and may be stopped at any moment** (a SIGINT, then a
+short wrap-up resume). So: commit after every finished step, in small logical commits; keep the
+newest HANDOFF.md section current as you go; leave half-done work uncommitted and listed in
+HANDOFF; never `git stash`. Do not manage usage yourself and do not touch scripts/run-gated.sh.
+Doc bookkeeping is capped: one HANDOFF section and one devlog entry, no revision tables.
+
+## Read first
+The newest HANDOFF.md section (slice 3, stopped by the watchdog: Done, State, Next step),
+prompts/phase1-slice3.md (the full brief of the slice whose open items continue here; its rules,
+environment and local gates apply unchanged, including the identity "Thomas Grok Bot Barth
+<windwerfer@gmail.com>", no AI attribution, NEED_MANAGER rules, `scripts/verify.sh 1` with the
+differential at 15 images and 10466 checks or more), AGENTS.md, docs/agents/{claude-loop,decisions,layout}.md,
+log/devlog.md, the design review /var/tmp/bcw/review.json (field "result"), xtask/src/drift.rs,
+scripts/canary.sh, patches/.
+
+## Owner's direction of 2026-12-06 (new; it overrides slice 3 where they differ)
+"We prefer good code, no shortcuts. Upstream (Kent Overstreet) is an experienced low-level
+programmer and will reject sloppy work. Keep the upstream diff minimal and easy to maintain as a
+fork. But when a slightly larger upstream change gives a clearly better design that is easy to
+watch, take the better design. Rewriting something beats keeping messy code."
+This is the bar for every step below, and a bar for judging what you find.
+
+## Scope: in this order, one commit per finished step
+A. **New contract.** `docs/contracts/code-quality.md` with the paragraph above (verbatim) and the
+   concrete rules that follow from it (what "shortcut" means here: copy-paste of upstream files,
+   hacks and workarounds without a recorded reason, TODO-papering, overly broad `unsafe`, ignored
+   errors; how the minimal-diff rule and the better-design exception are weighed: record each
+   exception in decisions.md). Reference it from AGENTS.md and docs/agents/decisions.md (a dated
+   decision entry). Contracts keep their revision table; no other document gets one.
+B. **Replace the copied modules instead of drift-checking them (supersedes slice 3 item 2).**
+   `os/windows_user/{percpu,sched,workqueue,shrinker,spinlock,kernel}.rs` are copies of the
+   upstream `linux_user` modules differing only in a few `rustix::…` imports. Change the `use
+   rustix::…` lines in each upstream `linux_user` module to go through a per-OS `sys` shim (the
+   shim lives in each OS's module and exposes the same names; keep each upstream edit as small and
+   reviewable as possible, and check the better-design exception: if a slightly larger change gives
+   a cleaner `sys` boundary that is easy to watch, take it, and say why in decisions.md). Reuse the
+   upstream files from `windows_user` via `#[path]` like the other modules and delete the copied
+   lines (about 2,050). Update the patch series (the three-kind layout from slice 3 stays: the
+   upstream edits go in 0001, new files in 0002, Cargo tables and lockfile last), `scripts/apply-patches.sh`
+   on a fresh clone at the pin must apply, Linux and windows-gnu must build, all tests incl. Wine
+   engine tests and the 15-image / 10466-check differential must still pass. REMOVE the drift check
+   that slice 3 committed (`xtask/src/drift.rs`, its step in `cargo xtask ci`, in build.yml, its
+   scorecard/docs rows), since there is nothing left to drift; KEEP the nightly upstream canary
+   (`canary.yml`, `scripts/canary.sh`, `cargo xtask canary-record`, CANARY-1) minus its drift step,
+   and update the docs and the scorecard rows that mention drift (docs/parity.md,
+   docs/development.md, docs/scorecard.md, scorecard/tooling.toml).
+C. **Slice 3 items still open, in the order of the slice 3 brief, skipping item 2's drift check:**
+   1. the hostile run result: check /var/tmp/bcw/hostile3/state.jsonl and the exact resume command
+      in HANDOFF; if the process is gone and rows are missing, resume it (in the background to
+      /var/tmp/bcw/hostile3.log, finished rows are skipped). At 480 variants, 0 crash / 0 hang:
+      copy to scorecard/hostile-results.toml, flip SAFE-2 and W7, raise the hostile floors, commit.
+      Do the other steps meanwhile on a copy of bcw.exe, not the one the run uses.
+   2. slice 3 item 3's remaining docs (layout.md, development.md, the PORT note in scorecard/port.toml);
+   3. item 4 percpu commit-on-demand and the commit-charge measurement hook;
+   4. item 5 the deterministic corpus differential subset in CI;
+   5. item 6 sparse output and the output cap for `cat` and `export`;
+   6. item 7 doc bookkeeping cut and `cargo xtask roadmap` deriving the ROADMAP stage-gate table;
+   7. item 8 the docs-only notes (WinFsp licence recommendation, bio-queue, write gate,
+      FlushProcessWriteBuffers note, upstream style check).
+   Apply the quality bar of A to each: no shortcuts inside these items either.
+D. **Shortcut audit.** Audit the whole port for shortcuts like the copied modules: our crates
+   (crates/, xtask/, fuzz/), `os/windows_user`, the scripts (scripts/, scripts/corpus/), the CI
+   workflows, and the patch series. Look for copy-paste, hacks and workarounds without a recorded
+   reason, TODO-papering, overly broad `unsafe`, ignored errors, magic numbers, duplicated logic.
+   Fix the clear ones (one commit per fix or per small group, gates run). List the rest, with
+   file, line, why it is a shortcut, the proposed fix and its size, in `docs/agents/shortcut-audit.md`.
+E. **Quality review.** Read-only (no code changes in this step): a code-quality review of coding
+   style, maintainability and elegance, judged by the standard of what Kent Overstreet would accept
+   upstream (small, readable, idiomatic to the surrounding code, no needless abstraction, clear
+   error handling and safety comments). Save it as `docs/agents/quality-review.md`, with concrete
+   findings (file:line, what, why, suggested fix) ranked by severity (high, medium, low), and a
+   short verdict. Do the review of the upstream-facing patch series (patches/0001 and the
+   `windows_user` parts that touch upstream) most carefully.
+
+If the session ends early, a later step is simply open. D and E are only written after A, B and the
+code items of C are done or you cannot finish them well; say so in HANDOFF.
+
+## Finish
+HANDOFF.md new top section (Goal, Done, Decisions, Open, Verify, Commits, Next step), one
+log/devlog.md entry (times measured with `date`), docs/gaps.md, scorecard. Do not push. Final
+message: which steps are done, partial or open, any real question as NEED_MANAGER.
