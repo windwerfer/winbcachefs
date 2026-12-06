@@ -1,4 +1,4 @@
-From 7a5c36ff9e4f4862a3516abb7d3e0732696ef51e Mon Sep 17 00:00:00 2001
+From cdf183c00b1e7e78f64872b804bff64dc52bf5aa Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
@@ -13,10 +13,10 @@ size is the file's, the logical block 512.
  1 file changed, 191 insertions(+), 14 deletions(-)
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
-index 795c1bb..bd6bfbf 100644
+index 795c1bb..7526988 100644
 --- a/os/windows_user/blkdev.rs
 +++ b/os/windows_user/blkdev.rs
-@@ -1,17 +1,26 @@
+@@ -1,17 +1,22 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! Block devices: an image file, then a raw device. linux_user's is io_uring
@@ -41,15 +41,11 @@ index 795c1bb..bd6bfbf 100644
  use core::ffi::{c_void, CStr};
 +use std::fs::File;
 +use std::os::windows::fs::{FileExt, OpenOptionsExt};
-+
-+/// FILE_SHARE_READ: an exclusive open still lets others read, as O_EXCL does.
-+const FILE_SHARE_READ: u32 = 1;
-+/// FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE: std's default.
-+const FILE_SHARE_ALL: u32 = 7;
++use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
  
  #[repr(C)]
  pub struct blk_holder_ops {
-@@ -21,6 +30,9 @@ pub struct blk_holder_ops {
+@@ -21,6 +26,9 @@ pub struct blk_holder_ops {
  pub struct BlockDevice {
      name: String,
      dev:  dev_t,
@@ -59,7 +55,7 @@ index 795c1bb..bd6bfbf 100644
      kobj: Kobject,
  }
  
-@@ -32,11 +44,47 @@ impl BdevFile {
+@@ -32,11 +40,51 @@ impl BdevFile {
      }
  }
  
@@ -83,7 +79,11 @@ index 795c1bb..bd6bfbf 100644
 +        return Err(Errno::EOPNOTSUPP);
 +    }
 +
-+    let share = if mode & c::BLK_OPEN_EXCL != 0 { FILE_SHARE_READ } else { FILE_SHARE_ALL };
++    /* An exclusive open still lets others read, as O_EXCL does; else std's default: */
++    let share = match mode & c::BLK_OPEN_EXCL != 0 {
++        true  => FILE_SHARE_READ,
++        false => FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++    };
 +    let file = std::fs::OpenOptions::new()
 +        .read(true)
 +        .share_mode(share)

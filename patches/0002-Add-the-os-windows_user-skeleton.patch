@@ -1,4 +1,4 @@
-From d66c99cd75210b82a30553e4e0697cb0c42889a8 Mon Sep 17 00:00:00 2001
+From 535b56ecfa18ea5732ab276745dc072d8c0568fe Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Add the os/windows_user skeleton
@@ -13,11 +13,11 @@ prompt, futex waits).
  os/windows_user/futex.rs         |  42 ++++++++++++
  os/windows_user/keyring.rs       |  45 +++++++++++++
  os/windows_user/mod.rs           |  89 +++++++++++++++++++++++++
- os/windows_user/prompt.rs        |  78 ++++++++++++++++++++++
+ os/windows_user/prompt.rs        |  77 ++++++++++++++++++++++
  os/windows_user/shim_bindings.rs |  98 ++++++++++++++++++++++++++++
  os/windows_user/stacktrace.rs    |  21 ++++++
  os/windows_user/sys.rs           |  69 ++++++++++++++++++++
- 9 files changed, 652 insertions(+)
+ 9 files changed, 651 insertions(+)
  create mode 100644 os/windows_user/blkdev.rs
  create mode 100644 os/windows_user/compress.rs
  create mode 100644 os/windows_user/futex.rs
@@ -446,10 +446,10 @@ index 0000000..44fd3f2
 +pub mod vfs_inode;
 diff --git a/os/windows_user/prompt.rs b/os/windows_user/prompt.rs
 new file mode 100644
-index 0000000..9a41823
+index 0000000..7865555
 --- /dev/null
 +++ b/os/windows_user/prompt.rs
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,77 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +//! Asking the user, on Windows: the console (ReadConsoleW with echo off) is
@@ -527,7 +527,6 @@ index 0000000..9a41823
 +pub fn read_secret_line(_prompt: &str, _watch: Option<&mut dyn Watch>) -> Result<Given<Zeroizing<Vec<u8>>>> {
 +    unimplemented!("windows_user: a secret line needs ReadConsoleW with echo off")
 +}
-+
 diff --git a/os/windows_user/shim_bindings.rs b/os/windows_user/shim_bindings.rs
 new file mode 100644
 index 0000000..ee51e4a
