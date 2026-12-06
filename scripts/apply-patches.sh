@@ -3,6 +3,8 @@
 # Clones/fetches the pinned SHA if bcachefs-tools/ is missing; refuses a dirty
 # clone. Never touches real devices.
 # usage: scripts/apply-patches.sh
+#   APPLY_UPSTREAM_REF=master scripts/apply-patches.sh   apply on that upstream ref instead of the
+#   pin (the nightly canary, .github/workflows/canary.yml); needs a fresh bcachefs-tools/.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 export GIT_PAGER=cat GIT_EDITOR=true
@@ -12,14 +14,25 @@ SHA=$(sed -n 's/^sha=//p' UPSTREAM)
 URL=$(sed -n 's/^url=//p' UPSTREAM)
 [ -n "$SHA" ] && [ -n "$URL" ] || { echo "apply-patches: UPSTREAM needs sha= and url=" >&2; exit 1; }
 DIR=bcachefs-tools
+REF=${APPLY_UPSTREAM_REF:-}
 
 if [ ! -d "$DIR/.git" ]; then
   [ ! -e "$DIR" ] || { echo "apply-patches: $DIR exists but is not a git clone" >&2; exit 1; }
   git init -q "$DIR"
   git -C "$DIR" remote add origin "$URL"
   # A shallow fetch of one SHA is enough (GitHub allows it); fall back to a full fetch.
-  git -C "$DIR" fetch -q --depth 1 origin "$SHA" || git -C "$DIR" fetch -q origin
-  git -C "$DIR" checkout -q --detach "$SHA"
+  if [ -n "$REF" ]; then
+    git -C "$DIR" fetch -q --depth 1 origin "$REF"
+    git -C "$DIR" checkout -q --detach FETCH_HEAD
+    SHA=$(git -C "$DIR" rev-parse HEAD)
+    echo "apply-patches: APPLY_UPSTREAM_REF=$REF is $SHA (not the pin)"
+  else
+    git -C "$DIR" fetch -q --depth 1 origin "$SHA" || git -C "$DIR" fetch -q origin
+    git -C "$DIR" checkout -q --detach "$SHA"
+  fi
+elif [ -n "$REF" ]; then
+  echo "apply-patches: APPLY_UPSTREAM_REF needs a fresh $DIR (none there yet)" >&2
+  exit 1
 fi
 
 if [ -n "$(git -C "$DIR" status --porcelain)" ]; then

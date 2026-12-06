@@ -33,6 +33,9 @@ cargo xtask scorecard          # regenerate docs/scorecard.md after editing scor
 cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base REF marks the new ones
 cargo xtask port-status        # is bcachefs-tools/ present?
+cargo xtask drift [--require]  # windows_user's copies of linux_user modules carry only the allowed
+                               # edits (table in xtask/src/drift.rs); part of `ci`, skips without a tree
+cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
 scripts/run-gated.sh NAME FILE # start a briefed Claude session (usage gate + in-session watchdog)
 ```
@@ -60,6 +63,17 @@ wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine
 CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
+
+**Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand), never gates and
+never pushes: `scripts/canary.sh` applies the series on upstream master
+(`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
+windows-gnu and `cargo xtask drift --require`, and uploads `canary.txt` as the `canary-result`
+artifact. To record it: `gh run download -n canary-result` (manager), then
+`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit.
+
+**Drift.** When upstream changes a module windows_user copies (`kernel`, `module`, `percpu`,
+`sched`, `shrinker`, `spinlock`, `workqueue`), `cargo xtask drift` names the first line that
+differs: copy the new upstream file over the Windows one and redo only the edits the table allows.
 
 The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/bcw/upstream-pin
 <pinned sha>`, then `RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/bcw/oracle-target cargo

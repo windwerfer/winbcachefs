@@ -1,0 +1,57 @@
+name: Canary
+
+# Nightly and non-blocking: does the patch series still apply on upstream
+# master, does the engine still check for windows-gnu, and do the copied
+# modules still match linux_user's (cargo xtask drift)? Gates nothing; the
+# result is the canary-result artifact, which the manager records into
+# scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. This job
+# never pushes.
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  canary:
+    name: Series on upstream master
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install MinGW
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 pkg-config libclang-dev
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+          targets: x86_64-pc-windows-gnu
+      - name: Apply on master, check for windows-gnu, drift
+        run: scripts/canary.sh canary.txt master
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Upstream canary"
+            echo '```'
+            cat canary.txt 2>/dev/null || echo "no result written"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: canary-result
+          path: canary.txt
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,8 +1,10 @@
 //! Repository tooling for winbcachefs. Pure logic lives in the modules so it
 //! can be unit-tested; `main.rs` only dispatches.
 
+pub mod canary;
 pub mod ci;
 pub mod cli;
+pub mod drift;
 pub mod floors;
 pub mod git;
 pub mod hygiene;
