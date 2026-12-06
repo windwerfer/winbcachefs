@@ -1,0 +1,77 @@
+From 6ab541bd63b979d8ee47b81352a3ad47f9e46684 Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 09:28:15 +0000
+Subject: [PATCH] windows_user: an exit that cannot hang on a dead thread's
+ lock
+
+ExitProcess() kills every other thread first, then runs the exiting
+thread's thread-local destructors; percpu's slot and RCU's reader both
+take a lock there, which a killed thread may have held, and the process
+hung at exit about one run in 25 under Wine. process::exit() flushes and
+calls TerminateProcess(), which runs no destructor. RCU's destructor no
+longer waits for its lock either.
+---
+ os/windows_user/mod.rs     |  1 +
+ os/windows_user/process.rs | 19 +++++++++++++++++++
+ os/windows_user/urcu.rs    |  7 ++++++-
+ 3 files changed, 26 insertions(+), 1 deletion(-)
+ create mode 100644 os/windows_user/process.rs
+
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index 68d33d8..5d79b96 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -52,6 +52,7 @@ pub mod posix_acl;
+ pub mod power_supply;
+ #[path = "../linux_user/printk.rs"]
+ pub mod printk;
++pub mod process;
+ #[path = "../linux_user/rcu.rs"]
+ pub mod rcu;
+ #[path = "../linux_user/rwsem.rs"]
+diff --git a/os/windows_user/process.rs b/os/windows_user/process.rs
+new file mode 100644
+index 0000000..8730e20
+--- /dev/null
++++ b/os/windows_user/process.rs
+@@ -0,0 +1,19 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Leaving the process. ExitProcess() - std::process::exit()'s - first kills
++//! every other thread, then runs this one's thread-local destructors, and
++//! two of those (percpu's slot, RCU's reader) take a lock a killed thread may
++//! have held: the process hangs, never exiting. Linux's exit() leaves the
++//! other threads running to the end, so it has no such hang. A program done
++//! with the filesystem flushes what it wrote and ends here instead, by
++//! TerminateProcess(), which runs no destructor.
++
++use std::io::Write;
++use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
++
++pub fn exit(code: i32) -> ! {
++    let _ = std::io::stdout().flush();
++    let _ = std::io::stderr().flush();
++    unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
++    std::process::exit(code)
++}
+diff --git a/os/windows_user/urcu.rs b/os/windows_user/urcu.rs
+index 396f82b..ea7b5c8 100644
+--- a/os/windows_user/urcu.rs
++++ b/os/windows_user/urcu.rs
+@@ -54,10 +54,15 @@ impl Local {
+     }
+ }
+ 
++// Never waits: at ExitProcess() this runs after every other thread is gone,
++// one of which may have held READERS. Left in the list, an idle reader is
++// skipped by every grace period.
+ impl Drop for Local {
+     fn drop(&mut self) {
+         self.reader.snap.store(0, Release);
+-        lock(&READERS).retain(|r| !Arc::ptr_eq(r, &self.reader));
++        if let Ok(mut readers) = READERS.try_lock() {
++            readers.retain(|r| !Arc::ptr_eq(r, &self.reader));
++        }
+     }
+ }
+ 
