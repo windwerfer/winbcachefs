@@ -4,10 +4,12 @@
 
   corpus.py gen    ROW DIR             seeded tree in DIR/tree, its manifest in DIR/manifest.tsv
   corpus.py build  ROW DIR ORACLE      gen, then DIR/ROW.img with ORACLE's `format --source`
-  corpus.py check  WORK ORACLE NATIVE EXE RESULTS
+  corpus.py check  WORK ORACLE NATIVE EXE RESULTS [WRITER]
         build every row in WORK, read each image with EXE (bcw.exe, under Wine) and compare
         with (a) the generator's manifest, (b) NATIVE (bcw on Linux, upstream's linux_user port)
         and ORACLE's show-super; write the counts to RESULTS (TOML). Exit 1 on any difference.
+        WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
+        without it they are BLOCKED, never passes.
   corpus.py hostile WORK EXE RESULTS   truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
 
@@ -32,13 +34,15 @@ CLEAN_CODES = {0, 2, 3, 4, 5, 6, 7}
 
 TEXT = (b"bcachefs on Windows reads what Linux wrote. " * 3 + b"\n")
 
-# Rows the oracle cannot build at the pin, and why: reported as BLOCKED, never counted as passes.
-# Upstream 11c35f7: `format --source` (and `image create`) with lz4 or gzip compression panics,
-# "Mempool<Compress> used before it was made" at fs/data/compress.rs:506 (docs/gaps.md G6).
-KNOWN_BLOCKED = {
-    "compress-lz4": "oracle format panics with lz4 at 11c35f7 (fs/data/compress.rs:506)",
-    "compress-gzip": "oracle format panics with gzip at 11c35f7 (fs/data/compress.rs:506)",
-}
+HERE = os.path.dirname(os.path.abspath(__file__))
+MANIFESTS = os.path.join(HERE, "manifests")
+
+# Rows the pure oracle cannot write at the pin: upstream 11c35f7's `format --source` (and `image
+# create`) panics with lz4 or gzip, "Mempool<Compress> used before it was made" at
+# fs/data/compress.rs:506: in userspace both codecs need no workspace, a pool of 0-byte elements
+# never counts as made. The writer is the pin plus writer-fix.patch (`size.max(1)`); the pure
+# oracle still reads and checks what it wrote (docs/gaps.md G6).
+WRITER_ROWS = {"compress-lz4", "compress-gzip"}
 
 # row -> (tree kind, extra format arguments, export expected to succeed)
 ROWS = {
@@ -86,6 +90,8 @@ def gen_plain(root, rng):
     link(root, b"links/absolute", b"/etc/hostname", rng)
     link(root, b"links/dangling", b"nowhere/at/all", rng)
     os.mkfifo(os.path.join(root, "special-fifo"))
+    t = mtime_ns(rng)
+    os.utime(os.path.join(root, "special-fifo"), ns=(t, t))
 
 
 def gen_compressible(root, rng):
@@ -133,7 +139,8 @@ def manifest(tree):
             rel = os.path.relpath(full, btree)
             st = os.lstat(full)
             k = kind_of(st.st_mode)
-            e = {"kind": k, "perm": st.st_mode & 0o7777, "size": st.st_size,
+            # a directory's size is the host filesystem's, not the generator's
+            e = {"kind": k, "perm": st.st_mode & 0o7777, "size": st.st_size if k in "fl" else 0,
                  "mtime": "%d.%09d" % divmod(st.st_mtime_ns, 10**9), "sha256": "-", "target": None}
             if k == "f":
                 with open(full, "rb") as f:
@@ -163,6 +170,7 @@ def gen(row, d):
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
     rng = random.Random("%s/%d" % (row, SEED))
+    os.umask(0o022)  # directory and FIFO modes in the manifest are the generator's, not the host's
     GENERATORS[kind](tree, rng)
     # directories last, deepest first, so adding their entries does not move them
     for dirpath, _, _ in sorted(os.walk(tree), key=lambda w: -w[0].count(os.sep)):
@@ -175,6 +183,7 @@ def gen(row, d):
 
 
 def build(row, d, oracle):
+    """@row's image in @d, made by @oracle (the writer, for WRITER_ROWS)."""
     tree, m = gen(row, d)
     img = os.path.join(d, row + ".img")
     if os.path.exists(img):
@@ -316,25 +325,39 @@ def write_results(path, values, comment):
             f.write("%s = %d\n" % (k, v))
 
 
-def cmd_check(work, oracle, native, exe, results):
+def manifest_matches(row, d):
+    """Whether the manifest just generated is the committed one: the seed still makes the tree."""
+    try:
+        with open(os.path.join(MANIFESTS, row + ".tsv"), "rb") as f:
+            want = f.read()
+    except OSError:
+        return False
+    with open(os.path.join(d, "manifest.tsv"), "rb") as f:
+        return f.read() == want
+
+
+def cmd_check(work, oracle, native, exe, results, writer=None):
     t = Tally()
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0}
     for row in ROWS:
         d = os.path.join(work, row)
         os.makedirs(d, exist_ok=True)
-        try:
-            img, m = build(row, d, oracle)
-        except subprocess.CalledProcessError as e:
-            if row in KNOWN_BLOCKED:
+        maker = oracle
+        if row in WRITER_ROWS:
+            if not writer:
                 counts["blocked_rows"] += 1
-                print("%-14s BLOCKED: %s" % (row, KNOWN_BLOCKED[row]))
+                print("%-14s BLOCKED: no corpus writer given (scripts/corpus/build-writer.sh)" % row)
                 continue
-            t.check(False, "%s: the oracle could not build the image: %s" % (row, e))
+            maker = writer
+        try:
+            img, m = build(row, d, maker)
+        except subprocess.CalledProcessError as e:
+            t.check(False, "%s: %s could not build the image: %s" % (row, maker, e))
             continue
-        if row in KNOWN_BLOCKED:
-            t.check(False, "%s: builds now; drop it from KNOWN_BLOCKED and count it" % row)
         counts["images"] += 1
+        t.check(manifest_matches(row, d), "%s: the generated manifest differs from scripts/corpus/manifests/%s.tsv"
+                % (row, row))
         if row.startswith("compress-"):
             algo = row.split("-", 1)[1]
             if t.check(compressed_extents(oracle, img, algo), "%s: no %s extents in the image" % (row, algo)):
@@ -392,9 +415,9 @@ def cmd_hostile(work, exe, results, timeout=120):
     with tempfile.TemporaryDirectory(dir=work) as scratch:
         for row in ROWS:
             img = os.path.join(work, row, row + ".img")
-            if row in KNOWN_BLOCKED:
-                continue
             if not os.path.exists(img):
+                if row in WRITER_ROWS:
+                    continue
                 print("hostile: %s missing: run check first" % img)
                 return 1
             for name, how in variants(img, rng):
@@ -433,7 +456,7 @@ def main(argv):
     if len(argv) >= 4 and argv[0] == "build":
         build(argv[1], argv[2], argv[3])
         return 0
-    if len(argv) == 6 and argv[0] == "check":
+    if len(argv) in (6, 7) and argv[0] == "check":
         return cmd_check(*argv[1:])
     if len(argv) == 4 and argv[0] == "hostile":
         return cmd_hostile(*argv[1:])
