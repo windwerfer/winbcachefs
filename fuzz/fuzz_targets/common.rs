@@ -14,14 +14,12 @@
 // each target uses one() or replay(), not both
 #![allow(dead_code)]
 
+use bcw_core::error::Class;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-
-/// bcw's exit codes, bcw_core::error::Class::CODES and success.
-const CLEAN: [i32; 7] = [0, 2, 3, 4, 5, 6, 7];
 
 struct Seed {
     image: PathBuf,
@@ -145,7 +143,10 @@ pub fn one(target: &'static str, data: &[u8]) {
         vec!["export".as_ref(), image.as_os_str(), out.as_os_str()],
     ] {
         let code = bcw(&args);
-        assert!(CLEAN.contains(&code), "bcw {args:?}: exit {code}");
+        assert!(
+            code == 0 || Class::CODES.contains(&code),
+            "bcw {args:?}: exit {code}"
+        );
     }
     let original = std::mem::take(&mut s.original);
     put(&mut s, &original);

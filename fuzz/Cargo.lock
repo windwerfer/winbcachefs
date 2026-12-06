@@ -159,6 +159,7 @@ name = "bcw-fuzz"
 version = "0.0.0"
 dependencies = [
  "bcw",
+ "bcw-core",
  "libfuzzer-sys",
 ]
 
