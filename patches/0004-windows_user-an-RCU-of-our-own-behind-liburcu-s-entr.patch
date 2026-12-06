@@ -1,4 +1,4 @@
-From 872a4d22a87ac89e120eae28db7ce54cd8a3ff36 Mon Sep 17 00:00:00 2001
+From 2f1dde3b1277f13a4644f28f63baa04c90a403a3 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: an RCU of our own behind liburcu's entry points

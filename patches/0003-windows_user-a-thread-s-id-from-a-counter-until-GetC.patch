@@ -1,4 +1,4 @@
-From 01bac3f8ed96d5dcf2dde46c730383ac29e66c78 Mon Sep 17 00:00:00 2001
+From a570d1b6ef56b8f3af0a641ec5c017ebe932025f Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a thread's id from a counter until
@@ -9,7 +9,7 @@ Subject: [PATCH] windows_user: a thread's id from a counter until
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 399df6a..6cd7e1f 100644
+index 0f950c9..8e5dd6d 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
 @@ -26,8 +26,13 @@ pub mod futex {

@@ -1,4 +1,4 @@
-From 66289885632f11b2b4ec39e103cbe088a4c7bb55 Mon Sep 17 00:00:00 2001
+From d28781eefb2faec3b1781cca1801bc5d551eb524 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows
@@ -15,6 +15,12 @@ re-exported) instead of naming rustix, so os/windows_user reuses those
 files by path with a sys.rs of its own under the same names. workqueue
 names its queues.rs by path, which a file reused by path needs.
 
+percpu reserves each thread's chunk through sys::mm::reserve() and commits
+the used part of the arena through sys::mm::commit(), in every chunk, as
+the arena grows under the allocator's lock. On Linux reserve() is the
+NORESERVE mmap it was and commit() does nothing (overcommit); Windows has
+no overcommit, so there a chunk is charged only for what is used.
+
 Linux builds are unchanged; the Windows modules and the Cargo tables come
 in the following patches.
 ---
@@ -27,14 +33,14 @@ in the following patches.
  futex/lib.rs                |  5 ++++-
  os/linux_kernel/file.rs     |  7 +++++--
  os/linux_user/kernel.rs     |  6 +++---
- os/linux_user/mod.rs        | 13 +++++++++++++
- os/linux_user/percpu.rs     |  2 +-
+ os/linux_user/mod.rs        | 30 ++++++++++++++++++++++++++++++
+ os/linux_user/percpu.rs     | 21 +++++++++++++--------
  os/linux_user/sched.rs      |  6 +++---
  os/linux_user/shim/build.rs | 11 +++++++++++
  os/linux_user/shrinker.rs   |  2 +-
  os/linux_user/spinlock.rs   |  2 +-
  os/linux_user/workqueue.rs  |  1 +
- 16 files changed, 60 insertions(+), 21 deletions(-)
+ 16 files changed, 89 insertions(+), 28 deletions(-)
 
 diff --git a/fs/errcode.rs b/fs/errcode.rs
 index f2c5c09..01390b2 100644
@@ -205,16 +211,15 @@ index c918ece..75b07e8 100644
  }
  
 diff --git a/os/linux_user/mod.rs b/os/linux_user/mod.rs
-index c2239f7..69a5776 100644
+index c2239f7..a86a58c 100644
 --- a/os/linux_user/mod.rs
 +++ b/os/linux_user/mod.rs
-@@ -1,5 +1,18 @@
+@@ -1,5 +1,35 @@
  // SPDX-License-Identifier: GPL-2.0
  
 +// What the modules os/windows_user reuses take from the OS: its sys.rs has
 +// the same names.
 +mod sys {
-+    pub use rustix::mm;
 +    pub use rustix::system::sysinfo;
 +    pub use rustix::thread::futex;
 +    pub use rustix::time::{clock_gettime, ClockId, Timespec};
@@ -222,24 +227,69 @@ index c2239f7..69a5776 100644
 +    pub fn gettid() -> i32 {
 +        rustix::thread::gettid().as_raw_nonzero().get()
 +    }
++
++    pub mod mm {
++        use rustix::mm::{mmap_anonymous, MapFlags, ProtFlags};
++
++        /* Address space, not memory - pages fault in as they're touched: */
++        pub fn reserve(len: usize) -> std::io::Result<*mut u8> {
++            let p = unsafe {
++                mmap_anonymous(core::ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE,
++                               MapFlags::PRIVATE | MapFlags::NORESERVE)
++            }?;
++            Ok(p.cast())
++        }
++
++        /* Overcommit: what reserve() gives is usable as it is */
++        pub fn commit(_p: *mut u8, _len: usize) -> std::io::Result<()> {
++            Ok(())
++        }
++    }
 +}
 +
  pub mod alloc;
  pub mod alloc_tag;
  #[path = "../bio/mod.rs"]
 diff --git a/os/linux_user/percpu.rs b/os/linux_user/percpu.rs
-index c0bb3ad..7730066 100644
+index c0bb3ad..4656bd9 100644
 --- a/os/linux_user/percpu.rs
 +++ b/os/linux_user/percpu.rs
-@@ -305,7 +305,7 @@ pub(crate) fn thread_init() {
+@@ -304,15 +304,12 @@ pub(crate) fn thread_init() {
+         std::process::abort();
      }
  
-     /* Address space, not memory - pages fault in as they're touched: */
+-    /* Address space, not memory - pages fault in as they're touched: */
 -    use rustix::mm::{mmap_anonymous, MapFlags, ProtFlags};
-+    use super::sys::mm::{mmap_anonymous, MapFlags, ProtFlags};
-     let chunk = match unsafe {
-         mmap_anonymous(ptr::null_mut(), CHUNK_SIZE, ProtFlags::READ | ProtFlags::WRITE,
-                        MapFlags::PRIVATE | MapFlags::NORESERVE)
+-    let chunk = match unsafe {
+-        mmap_anonymous(ptr::null_mut(), CHUNK_SIZE, ProtFlags::READ | ProtFlags::WRITE,
+-                       MapFlags::PRIVATE | MapFlags::NORESERVE)
+-    } {
+-        Ok(p) => p.cast::<u8>(),
++    /* Committed as far as the arena is used, as dynamic_alloc() commits: */
++    use super::sys::mm::{commit, reserve};
++    let chunk = match reserve(CHUNK_SIZE).and_then(|p| commit(p, s.dynamic_used).map(|()| p)) {
++        Ok(p) => p,
+         Err(e) => {
+-            eprintln!("bch_percpu_thread_init: chunk mmap failed: {}", std::io::Error::from(e));
++            eprintln!("bch_percpu_thread_init: chunk mmap failed: {e}");
+             std::process::abort();
+         }
+     };
+@@ -353,6 +350,14 @@ impl State {
+         }
+ 
+         let off = self.dynamic_used;
++        /* Every chunk: a new one is published under the lock we hold */
++        for cpu in possible_cpus() {
++            let p = per_cpu_ptr(ptr::without_provenance::<u8>(off), cpu);
++            if let Err(e) = super::sys::mm::commit(p, size) {
++                eprintln!("alloc_percpu: committing {size} bytes failed: {e}");
++                return None;
++            }
++        }
+         self.dynamic_used += size;
+         self.size_at_grain.resize(self.dynamic_used / GRAIN, 0);
+         Some(off)
 diff --git a/os/linux_user/sched.rs b/os/linux_user/sched.rs
 index 4bdd813..90acd0e 100644
 --- a/os/linux_user/sched.rs

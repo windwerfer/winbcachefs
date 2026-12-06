@@ -57,7 +57,7 @@ target = "Memory: alloc, slab, percpu, shrinker"
 status = "done"
 phase = 1
 gap = "G2"
-note = "percpu chunks on VirtualAlloc, alloc/slab/shrinker reused; known limit: no overcommit on Windows (gaps G2)"
+note = "percpu chunks reserved with VirtualAlloc and committed as the arena grows (sys::mm, patch 0001), alloc/slab/shrinker reused; sys test of reserve/commit under Wine; the commit charge is not measured on Windows yet (performance.md, G2)"
 
 [[item]]
 id = "PORT-1-4"
