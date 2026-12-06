@@ -1,0 +1,69 @@
+name: Fuzz
+
+# The image reader's fuzz targets (fuzz/, docs/hardening.md, scorecard SAFE-4 and SAFE-7), modelled
+# on MirrorWire's fuzz workflow: scheduled and on demand, 60 s per target, findings uploaded as
+# artifacts. Stable Rust with `--sanitizer none` (cargo-fuzz 0.13.2 builds on stable that way), so
+# no nightly is needed here; an AddressSanitizer run would need nightly and is not set up.
+# A clean run is evidence of that run only, not that the parsers are safe.
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    name: cargo-fuzz (60 s per target)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
+      - name: Install build dependencies (bcachefs-tools/INSTALL.md)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
+            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev clang
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            bcachefs-tools
+            fuzz
+          key: fuzz
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked --version 0.13.2
+      # The seeds are formatted by the Linux build of the patched tree; the
+      # patches are cfg(windows) only, so on Linux it is upstream's bcachefs.
+      - name: Seed images
+        run: |
+          (cd bcachefs-tools && cargo build --locked --release --bin bcachefs)
+          python3 -I fuzz/seed.py bcachefs-tools/target/release/bcachefs "$RUNNER_TEMP/seeds"
+      - name: Fuzz
+        working-directory: fuzz
+        env:
+          BCW_FUZZ_SEEDS: ${{ runner.temp }}/seeds
+        run: |
+          for t in superblock btree_node journal extent dirent; do
+            mkdir -p "corpus/$t" "artifacts/$t"
+            cp "$BCW_FUZZ_SEEDS/corpus/$t/seed" "corpus/$t/"
+            len=$(stat -c %s "$BCW_FUZZ_SEEDS/corpus/$t/seed")
+            cargo fuzz run --sanitizer none --features libfuzzer "$t" "corpus/$t" -- \
+              -max_total_time=60 -timeout=30 -rss_limit_mb=4096 -max_len="$len" \
+              -artifact_prefix="artifacts/$t/"
+          done
+      - name: Upload findings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore

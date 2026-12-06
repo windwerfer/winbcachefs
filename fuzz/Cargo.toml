@@ -1,0 +1,69 @@
+# Fuzz targets for the image reader (docs/hardening.md, scorecard SAFE-4).
+# Outside the root workspace on purpose, as crates/bcw: it links bcachefs's fs/
+# from bcachefs-tools/ (scripts/apply-patches.sh first), and cargo-fuzz wants
+# libFuzzer. Each target overlays its input on one on-disk structure of a seed
+# image and reads the image through bcw: see fuzz_targets/common.rs.
+[package]
+name = "bcw-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-2.0-only"
+publish = false
+
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+# Without it the targets are plain programs that replay seeded mutations
+# (`cargo run --release --bin <target> -- <iterations>`): no libFuzzer, no
+# nightly. `cargo fuzz` turns it on.
+default = []
+libfuzzer = ["dep:libfuzzer-sys"]
+
+[dependencies]
+bcw = { path = "../crates/bcw" }
+libfuzzer-sys = { version = "0.4", optional = true }
+
+# As crates/bcw's: fs/'s fork of num-traits.
+[patch.crates-io]
+num-traits = { git = "https://github.com/koverstreet/num-traits.git", rev = "34eeca40d5e25d564244cb43c0d32753422d3520" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "superblock"
+path = "fuzz_targets/superblock.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "btree_node"
+path = "fuzz_targets/btree_node.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "journal"
+path = "fuzz_targets/journal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extent"
+path = "fuzz_targets/extent.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dirent"
+path = "fuzz_targets/dirent.rs"
+test = false
+doc = false
+bench = false
