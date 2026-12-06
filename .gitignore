@@ -14,3 +14,9 @@
 !/.claude/settings.json
 /images/
 /crates/*/target/
+
+# cargo-fuzz output (docs/hardening.md)
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
+__pycache__/
