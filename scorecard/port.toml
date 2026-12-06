@@ -25,7 +25,7 @@ target = "Hook in fs/mod.rs selecting os/windows_user (upstream has the cfg_attr
 status = "done"
 phase = 0
 gap = "G1"
-note = "fs/mod.rs: two cfg_attr lines (patches/0001); +57/-20 lines in 12 upstream files in total (+11 Cargo.lock), listed in G1"
+note = "fs/mod.rs: two cfg_attr lines (patches/0001, which holds every edit to an existing upstream file); with the Cargo tables of the last patch +89/-29 lines in 19 upstream files (+34/-1 Cargo.lock), listed in G1"
 
 [[item]]
 id = "PORT-0-4"

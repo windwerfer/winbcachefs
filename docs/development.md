@@ -33,8 +33,6 @@ cargo xtask scorecard          # regenerate docs/scorecard.md after editing scor
 cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base REF marks the new ones
 cargo xtask port-status        # is bcachefs-tools/ present?
-cargo xtask drift [--require]  # windows_user's copies of linux_user modules carry only the allowed
-                               # edits (table in xtask/src/drift.rs); part of `ci`, skips without a tree
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
 scripts/run-gated.sh NAME FILE # start a briefed Claude session (usage gate + in-session watchdog)
@@ -53,12 +51,16 @@ gate before committing.
 scripts/apply-patches.sh     # bcachefs-tools/ = pin (UPSTREAM) + patches/*.patch, branch windows-user
 # work in bcachefs-tools/, commit there, then:
 scripts/export-patches.sh    # regenerate patches/ from $SHA..HEAD; commit patches/ here
+scripts/regen-lock-patch.sh  # rebuild the last patch (Cargo tables + Cargo.lock) on a rebase
 cd bcachefs-tools
 export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target WINEPREFIX=/var/tmp/bcw/wineprefix WINEDEBUG=-all
 cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel
 cargo test  --target x86_64-pc-windows-gnu -p bcachefs-kernel --no-run   # prints the .exe path
 wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine: image-reader tier only
 ```
+
+The series has three kinds of patch (0001 upstream edits, then new files, then the Cargo tables and
+lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
 CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
@@ -67,13 +69,15 @@ two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](
 **Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand), never gates and
 never pushes: `scripts/canary.sh` applies the series on upstream master
 (`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
-windows-gnu and `cargo xtask drift --require`, and uploads `canary.txt` as the `canary-result`
+windows-gnu, and uploads `canary.txt` as the `canary-result`
 artifact. To record it: `gh run download -n canary-result` (manager), then
 `cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit.
 
-**Drift.** When upstream changes a module windows_user copies (`kernel`, `module`, `percpu`,
-`sched`, `shrinker`, `spinlock`, `workqueue`), `cargo xtask drift` names the first line that
-differs: copy the new upstream file over the Windows one and redo only the edits the table allows.
+**Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
+ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `workqueue`) go through
+`sys`: an inline module in `os/linux_user/mod.rs` re-exporting rustix, and `os/windows_user/sys.rs`
+under the same names. A rebase that adds a rustix call to one of them fails the windows-gnu build
+until the name is added to both (decisions.md, 2026-12-06, the `sys` shim).
 
 The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/bcw/upstream-pin
 <pinned sha>`, then `RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/bcw/oracle-target cargo
@@ -98,9 +102,9 @@ sed -n '/pub enum MetadataVersion/,/^}/p' bcachefs-tools/fs/format.rs
    command, a test, a commit. Run `cargo xtask scorecard` and commit `docs/scorecard.md`.
 3. Update the gap's evidence and estimate, and [ROADMAP.md](../ROADMAP.md) if a phase or a stage
    gate moved.
-4. In every progress document you touched, bump the status line (`Last updated`, `Change`) and add a
-   dated row to its `## Revision history`. `cargo xtask verify` fails when the status line is missing
-   or when no history row carries the `Last updated` date.
+4. In every progress document you touched, bump the status line (`Last updated`, `Change`); a
+   contract also gets a dated row in its `## Revision history`. A stage gate (W1-W13) is a row in
+   `scorecard/stage-gates.toml`: run `cargo xtask roadmap` after changing one.
 5. A contract change also needs a decision entry ([decisions.md](agents/decisions.md)).
 
 Progress documents: `ROADMAP.md`, `docs/architecture.md`, `docs/gaps.md`, `docs/parity.md`,

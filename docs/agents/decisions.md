@@ -8,6 +8,26 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-06 (adopted): the `sys` shim replaces the copied linux_user modules
+
+A better-design exception under the code-quality contract (rule 2). `os/windows_user` carried
+copies of six linux_user modules (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`,
+`workqueue`, about 2,050 lines) that differed only in their rustix imports, kept honest by a drift
+check. Instead, patch 0001 now edits those six upstream files to name their OS calls through
+`super::sys` (one import line each, two `gettid()` calls), adds an inline `mod sys` of rustix
+re-exports and a `gettid()` to `os/linux_user/mod.rs` (13 lines), and gives `workqueue.rs`'s
+`mod queues` a `#[path]` (a file reused by path resolves its submodules from its own directory).
+`os/windows_user/sys.rs` provides the same names; windows_user reuses the six files by `#[path]`.
+
+- Cost upstream: about 23 added and 9 changed lines in seven existing files; Linux builds and
+  behaviour unchanged (the shim is re-exports).
+- Why better: no copy to fall behind upstream, so an upstream fix reaches Windows on the next
+  rebase; a new rustix call in a reused file breaks the windows-gnu build (and the nightly canary)
+  instead of silently diverging; the OS boundary of these modules is one visible list.
+- The inline module rather than a new `os/linux_user/sys.rs` keeps patch 0001 "edits to existing
+  files only" (the three-kind series of slice 3) and keeps the whole shim in one hunk.
+- The drift check (`cargo xtask drift`, row TOOL-12) is removed: nothing is left to drift.
+
 ## 2026-12-06 (adopted): the code-quality contract
 
 The owner's direction of 2026-12-06 (brief prompts/phase1-slice3b.md), recorded by the session:

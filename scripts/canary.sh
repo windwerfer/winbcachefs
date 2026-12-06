@@ -1,7 +1,6 @@
 #!/bin/bash
 # The nightly upstream canary (.github/workflows/canary.yml): apply patches/ on upstream master,
-# `cargo check` the engine for x86_64-pc-windows-gnu, run the copied-module drift check, and write
-# the outcome to RESULT as key=value lines for `cargo xtask canary-record RESULT`. Never pushes.
+# `cargo check` the engine for x86_64-pc-windows-gnu, and write the outcome to RESULT as key=value lines for `cargo xtask canary-record RESULT`. Never pushes.
 # Exits non-zero when a stage failed; RESULT is written either way.
 # usage: scripts/canary.sh RESULT [REF]
 set -uo pipefail
@@ -9,7 +8,7 @@ RESULT=${1:?usage: scripts/canary.sh RESULT [REF]}
 REF=${2:-master}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-apply=fail check=not-run drift=not-run upstream=unknown
+apply=fail check=not-run upstream=unknown
 if APPLY_UPSTREAM_REF="$REF" scripts/apply-patches.sh; then
   apply=ok
   upstream=$(git -C bcachefs-tools rev-parse --short=12 "windows-user~$(ls patches/*.patch | wc -l)")
@@ -19,7 +18,6 @@ if APPLY_UPSTREAM_REF="$REF" scripts/apply-patches.sh; then
   else
     check=fail
   fi
-  if cargo xtask drift --require; then drift=ok; else drift=fail; fi
 elif [ -d bcachefs-tools/.git ]; then
   upstream=$(git -C bcachefs-tools rev-parse --short=12 HEAD 2>/dev/null || echo unknown)  # am aborted: the base
 fi
@@ -29,7 +27,6 @@ fi
   echo "upstream=$upstream"
   echo "apply=$apply"
   echo "check=$check"
-  echo "drift=$drift"
 } > "$RESULT"
 cat "$RESULT"
-[ "$apply" = ok ] && [ "$check" = ok ] && [ "$drift" = ok ]
+[ "$apply" = ok ] && [ "$check" = ok ]

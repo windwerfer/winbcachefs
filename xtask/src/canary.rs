@@ -19,23 +19,20 @@ pub struct Outcome {
     pub upstream: String,
     pub apply: String,
     pub check: String,
-    pub drift: String,
 }
 
 impl Outcome {
     /// Every stage passed.
     #[must_use]
     pub fn green(&self) -> bool {
-        [&self.apply, &self.check, &self.drift]
-            .iter()
-            .all(|s| s.as_str() == "ok")
+        self.apply == "ok" && self.check == "ok"
     }
 
     fn note(&self) -> String {
         format!(
-            "last canary run {} on upstream {} ({}): apply {}, cargo check windows-gnu {}, drift {}; \
+            "last canary run {} on upstream {} ({}): apply {}, cargo check windows-gnu {}; \
              see the latest canary run (.github/workflows/canary.yml), recorded by cargo xtask canary-record",
-            self.date, self.reference, self.upstream, self.apply, self.check, self.drift
+            self.date, self.reference, self.upstream, self.apply, self.check
         )
     }
 }
@@ -69,7 +66,6 @@ pub fn parse(text: &str) -> Result<Outcome, String> {
         upstream: get("upstream")?,
         apply: get("apply")?,
         check: get("check")?,
-        drift: get("drift")?,
     })
 }
 
@@ -128,7 +124,7 @@ mod tests {
     use super::*;
 
     const GOOD: &str = "date=2026-12-07\nref=master\nupstream=0123456789ab\n\
-                        apply=ok\ncheck=ok\ndrift=ok\n";
+                        apply=ok\ncheck=ok\n";
     const LIST: &str = "area = \"tooling\"\n\n[[item]]\nid = \"TOOL-1\"\nstatus = \"done\"\n\
                         note = \"x\"\n\n[[item]]\nid = \"CANARY-1\"\ntarget = \"t\"\n\
                         status = \"missing\"\nphase = 1\nnote = \"never run\"\n";
@@ -140,7 +136,7 @@ mod tests {
         let new = rewrite(LIST, &o).unwrap();
         assert!(new.contains("id = \"TOOL-1\"\nstatus = \"done\"\nnote = \"x\""));
         assert!(new.contains("status = \"done\"\nphase = 1\nnote = \"last canary run 2026-12-07"));
-        assert!(new.contains("drift ok"));
+        assert!(new.contains("cargo check windows-gnu ok"));
     }
 
     #[test]

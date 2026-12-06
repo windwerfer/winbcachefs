@@ -4,7 +4,6 @@
 pub mod canary;
 pub mod ci;
 pub mod cli;
-pub mod drift;
 pub mod floors;
 pub mod git;
 pub mod hygiene;
