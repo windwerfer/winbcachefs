@@ -1,0 +1,79 @@
+From 8e913e27147201ad53a0cf618976388a4567837d Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 07:36:57 +0100
+Subject: [PATCH] Gate the CLI's Linux-only dependencies under
+ cfg(not(windows))
+
+rsblkid, linux-keyutils, fiemap and fuser are Linux's; crossterm needs its
+windows feature on Windows. The bcachefs binary still does not build on
+Windows: src/ names rustix, libc, std::os::fd and those crates throughout.
+---
+ Cargo.lock | 11 +++++++++++
+ Cargo.toml | 14 ++++++++++----
+ 2 files changed, 21 insertions(+), 4 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 81a4a2a..c94d8ac 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -508,12 +508,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+ dependencies = [
+  "bitflags",
++ "crossterm_winapi",
+  "document-features",
+  "mio",
+  "parking_lot",
+  "rustix 1.1.4",
+  "signal-hook",
+  "signal-hook-mio",
++ "winapi",
++]
++
++[[package]]
++name = "crossterm_winapi"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
++dependencies = [
++ "winapi",
+ ]
+ 
+ [[package]]
+diff --git a/Cargo.toml b/Cargo.toml
+index 8b5dada..9192259 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -22,12 +22,9 @@ clap_complete = "4.3.2"
+ anyhow = "1.0"
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+-fiemap = { path = "fs/vendor/fiemap" }
+ libc = "0.2.69"
+-rsblkid = "0.4.1"
+ uuid = { version = "1.2.2", features = ["v4"] }
+ bcachefs-kernel = { path = "fs" }
+-linux-keyutils = { version = "0.2", features = ["std"] }
+ pin-init = { path = "os/linux_user/shim/pin-init" }
+ zeroize = { version = "1", features = ["std", "zeroize_derive"] }
+ rustix = { version = "1.1.4", features = ["event", "fs", "mount", "net", "param", "pipe", "process", "stdio", "system", "termios", "try_close"] }
+@@ -35,9 +32,18 @@ owo-colors = "4"
+ crossterm = { version = "0.29", default-features = false, features = ["events"] }
+ tiny_http = "0.12.0"
+ chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
+-fuser = "0.17"
+ rustyline = "18"
+ 
++# What the Linux CLI is built on: block devices, the keyring, FIEMAP and FUSE.
++[target.'cfg(not(windows))'.dependencies]
++rsblkid = "0.4.1"
++linux-keyutils = { version = "0.2", features = ["std"] }
++fiemap = { path = "fs/vendor/fiemap" }
++fuser = "0.17"
++
++[target.'cfg(windows)'.dependencies]
++crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
++
+ [dependencies.env_logger]
+ version = "0.10"
+ default-features = false
