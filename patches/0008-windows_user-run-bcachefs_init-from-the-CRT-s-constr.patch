@@ -1,6 +1,6 @@
-From 6310fe49cb8dce26de4bce0946b253e71d32bceb Mon Sep 17 00:00:00 2001
+From 30763418b72bbeaefe8d4f21c702fad3bccdf0f6 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
-Date: Sun, 6 Dec 2026 09:15:24 +0000
+Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: run bcachefs_init() from the CRT's constructor
  section
 

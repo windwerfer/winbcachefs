@@ -1,24 +1,14 @@
-From 7088d2cef35c790aaccfe90561577ccfba4168fc Mon Sep 17 00:00:00 2001
+From fad28b26d168797598f58d0154121bcbe6043347 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
-Date: Sun, 6 Dec 2026 07:35:56 +0100
-Subject: [PATCH] Add the os/windows_user skeleton and select it on Windows
+Date: Sun, 6 Dec 2026 20:53:44 +0700
+Subject: [PATCH] Add the os/windows_user skeleton
 
-The hook in fs/mod.rs picks os/windows_user for Windows targets. Its modules
-reuse linux_user's files by path where they compile as they are; the rest are
-loud stubs (blkdev, compress, rcu bindings, keyring, prompt, futex waits).
-Linux-only dependencies move under cfg(not(windows)). bcachefs-kernel now
-passes cargo check for x86_64-pc-windows-gnu.
+New files only. Its modules reuse linux_user's files by path where they
+compile as they are, or are copies of them with rustix swapped for a thin
+sys layer (cargo xtask drift in winbcachefs checks the copies); the rest
+are loud stubs (blkdev, compress, rcu bindings, keyring, prompt, futex
+waits).
 ---
- fs/Cargo.toml                    |   12 +-
- fs/errcode.rs                    |    2 +-
- fs/mod.rs                        |   10 +-
- fs/util/mod.rs                   |    1 +
- fs/util/os_str.rs                |    6 +-
- fs/util/prompt.rs                |    5 +-
- futex/Cargo.toml                 |    2 +
- futex/lib.rs                     |    5 +-
- os/linux_kernel/file.rs          |    7 +-
- os/linux_user/shim/build.rs      |   11 +
  os/windows_user/blkdev.rs        |  102 +++
  os/windows_user/compress.rs      |  108 ++++
  os/windows_user/futex.rs         |   42 ++
@@ -34,7 +24,7 @@ passes cargo check for x86_64-pc-windows-gnu.
  os/windows_user/stacktrace.rs    |   21 +
  os/windows_user/sys.rs           |   87 +++
  os/windows_user/workqueue.rs     |  346 ++++++++++
- 25 files changed, 2762 insertions(+), 15 deletions(-)
+ 15 files changed, 2716 insertions(+)
  create mode 100644 os/windows_user/blkdev.rs
  create mode 100644 os/windows_user/compress.rs
  create mode 100644 os/windows_user/futex.rs
@@ -51,205 +41,6 @@ passes cargo check for x86_64-pc-windows-gnu.
  create mode 100644 os/windows_user/sys.rs
  create mode 100644 os/windows_user/workqueue.rs
 
-diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index d02b02d..495d6da 100644
---- a/fs/Cargo.toml
-+++ b/fs/Cargo.toml
-@@ -20,7 +20,7 @@ harness = false
- default = ["std"]
- # `zeroize` is a userspace crate; the in-kernel build (no_std, no crates.io)
- # wipes key material with a hand-rolled volatile memset instead (see mod.rs).
--std = ["bcachefs-errno/std", "dep:zeroize", "dep:linux-keyutils"]
-+std = ["bcachefs-errno/std", "dep:zeroize"]
- 
- # The dependencies the module builds too (Makefile.rust), from the sources
- # cargo has: install_dkms copies them (dkms/install.rs).
-@@ -65,12 +65,10 @@ getrandom = "0.4"
- # for a passphrase - or through systemd's password agents; and the shim's
- # scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
- # (os/linux_user/kernel.rs).
--rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
- # Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
- # stacktrace.rs's signal and symbol lookups.
- libc     = "0.2.69"
- # Userspace only: os/linux_user/blkdev.rs's IO.
--io-uring = "0.7"
- # Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
- backtrace = "0.3"
- # Userspace only: os/linux_user/checksum.rs's crc32c(), in hardware on x86 and arm64.
-@@ -90,4 +88,10 @@ log      = { version = "0.4", features = ["std"] }
- zeroize  = { version = "1", optional = true, features = ["std", "zeroize_derive"] }
- # The keyring the passphrase key is looked for in (os/linux_user/keyring.rs):
- # the kernel's in-kernel, these syscalls here.
--linux-keyutils = { version = "0.2", optional = true }
-+
-+# The Linux ports' own: the futex, termios and io_uring syscalls, and the keyring.
-+# Windows' equivalents are os/windows_user's.
-+[target.'cfg(not(windows))'.dependencies]
-+rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
-+io-uring = "0.7"
-+linux-keyutils = { version = "0.2", features = ["std"] }
-diff --git a/fs/errcode.rs b/fs/errcode.rs
-index f2c5c09..01390b2 100644
---- a/fs/errcode.rs
-+++ b/fs/errcode.rs
-@@ -1192,7 +1192,7 @@ impl From<std::io::Error> for BchError {
- }
- 
- /// A failed syscall, rustix's: an errno, never 0.
--#[cfg(feature = "std")]
-+#[cfg(all(feature = "std", not(windows)))]
- impl From<rustix::io::Errno> for BchError {
-     #[track_caller]
-     fn from(e: rustix::io::Errno) -> BchError {
-diff --git a/fs/mod.rs b/fs/mod.rs
-index c99e894..9bae678 100644
---- a/fs/mod.rs
-+++ b/fs/mod.rs
-@@ -220,7 +220,8 @@ pub mod types;
- pub mod data_structures;
- pub mod locking;
- #[cfg_attr(kernel, path = "../os/linux_kernel/mod.rs")]
--#[cfg_attr(not(kernel), path = "../os/linux_user/mod.rs")]
-+#[cfg_attr(all(not(kernel), not(windows)), path = "../os/linux_user/mod.rs")]
-+#[cfg_attr(all(not(kernel), windows), path = "../os/windows_user/mod.rs")]
- pub mod os;
- pub use bcachefs_vstructs::{typeinfo, vstruct_family};
- pub mod util;
-@@ -423,8 +424,11 @@ use std::ffi::CString;
- /// no_std (in-kernel) build, which has no std path/OsStr types.
- #[cfg(feature = "std")]
- pub fn path_to_cstr<P: AsRef<std::path::Path>>(p: P) -> CString {
--    use std::os::unix::ffi::OsStrExt;
--    CString::new(p.as_ref().as_os_str().as_bytes()).unwrap()
-+    #[cfg(not(windows))]
-+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(p.as_ref().as_os_str()).to_vec();
-+    #[cfg(windows)]
-+    let bytes = p.as_ref().to_string_lossy().into_owned().into_bytes();
-+    CString::new(bytes).unwrap()
- }
- 
- impl crate::format::SbFieldType {
-diff --git a/fs/util/mod.rs b/fs/util/mod.rs
-index 2d374d6..7284a86 100644
---- a/fs/util/mod.rs
-+++ b/fs/util/mod.rs
-@@ -21,6 +21,7 @@ pub mod os_str;
- pub mod par;
- pub mod place;
- #[cfg(not(kernel))]
-+#[cfg(not(windows))]
- pub mod plymouth;
- mod printbuf;
- pub mod projections;
-diff --git a/fs/util/os_str.rs b/fs/util/os_str.rs
-index 8813045..b21e30a 100644
---- a/fs/util/os_str.rs
-+++ b/fs/util/os_str.rs
-@@ -7,13 +7,13 @@
- //! Written against std's: `OsStr::from_bytes()` and `.as_bytes()` with
- //! OsStrExt in scope, the same in both builds.
- 
--#[cfg(feature = "std")]
-+#[cfg(all(feature = "std", not(windows)))]
- pub use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
- 
--#[cfg(not(feature = "std"))]
-+#[cfg(any(not(feature = "std"), windows))]
- pub use no_std::{OsStr, OsStrExt};
- 
--#[cfg(not(feature = "std"))]
-+#[cfg(any(not(feature = "std"), windows))]
- mod no_std {
-     use core::fmt;
- 
-diff --git a/fs/util/prompt.rs b/fs/util/prompt.rs
-index 07b9d34..ece3efd 100644
---- a/fs/util/prompt.rs
-+++ b/fs/util/prompt.rs
-@@ -16,7 +16,10 @@ use crate::util::Printbuf;
- mod in_kernel;
- #[cfg(kernel)]
- pub use in_kernel::*;
--#[cfg(not(kernel))]
-+#[cfg(all(not(kernel), not(windows)))]
-+mod userspace;
-+#[cfg(all(not(kernel), windows))]
-+#[path = "../../os/windows_user/prompt.rs"]
- mod userspace;
- #[cfg(not(kernel))]
- pub use userspace::*;
-diff --git a/futex/Cargo.toml b/futex/Cargo.toml
-index dcdf0ab..3bd6a30 100644
---- a/futex/Cargo.toml
-+++ b/futex/Cargo.toml
-@@ -15,6 +15,8 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }
- # crate's bindings.
- [target.'cfg(not(kernel))'.dependencies]
- libc   = "0.2.69"
-+
-+[target.'cfg(all(not(kernel), not(windows)))'.dependencies]
- rustix = { version = "1.1.4", features = ["thread", "time"] }
- 
- # A sleep's signal, as an errno: the kernel's ERESTARTSYS.
-diff --git a/futex/lib.rs b/futex/lib.rs
-index da4b2d7..03dd7c8 100644
---- a/futex/lib.rs
-+++ b/futex/lib.rs
-@@ -23,9 +23,12 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
- #[cfg(kernel)]
- #[path = "kernel.rs"]
- mod port;
--#[cfg(not(kernel))]
-+#[cfg(all(not(kernel), not(windows)))]
- #[path = "user.rs"]
- mod port;
-+#[cfg(all(not(kernel), windows))]
-+#[path = "../os/windows_user/futex.rs"]
-+mod port;
- 
- pub use port::{jiffies, HZ, TASK_FREEZABLE, TASK_IDLE, TASK_INTERRUPTIBLE, TASK_KILLABLE, TASK_NOLOAD,
-                TASK_RUNNING, TASK_UNINTERRUPTIBLE, TASK_WAKEKILL};
-diff --git a/os/linux_kernel/file.rs b/os/linux_kernel/file.rs
-index 229c8c4..c1c66bc 100644
---- a/os/linux_kernel/file.rs
-+++ b/os/linux_kernel/file.rs
-@@ -389,8 +389,11 @@ pub fn read_file(path: &CStr, buf: &mut [u8]) -> Result<usize, Errno> {
-     }
-     #[cfg(not(kernel))]
-     {
--        use std::{io::Read, os::unix::ffi::OsStrExt};
--        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes()));
-+        use std::io::Read;
-+        #[cfg(not(windows))]
-+        let path = std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(path.to_bytes())).to_owned();
-+        #[cfg(windows)]
-+        let path = std::path::PathBuf::from(path.to_string_lossy().into_owned());
-         Ok(std::fs::File::open(path)?.read(buf)?)
-     }
- }
-diff --git a/os/linux_user/shim/build.rs b/os/linux_user/shim/build.rs
-index 73c6e0a..be3b02c 100644
---- a/os/linux_user/shim/build.rs
-+++ b/os/linux_user/shim/build.rs
-@@ -24,6 +24,17 @@ fn main() {
-     let out_dir: PathBuf = std::env::var_os("OUT_DIR")
-         .expect("ENV Var 'OUT_DIR' Expected")
-         .into();
-+
-+    // No liburcu or C compression libraries on Windows: its bindings are
-+    // os/windows_user's, by hand.
-+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
-+        let by_hand = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
-+            .join("../../windows_user/shim_bindings.rs");
-+        println!("cargo:rerun-if-changed={}", by_hand.display());
-+        std::fs::copy(by_hand, out_dir.join("bindings.rs"))
-+            .expect("Copying os/windows_user/shim_bindings.rs failed");
-+        return;
-+    }
-     let top_dir: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
-         .expect("ENV Var 'CARGO_MANIFEST_DIR' Expected")
-         .into();
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
 new file mode 100644
 index 0000000..795c1bb

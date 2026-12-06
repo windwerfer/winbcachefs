@@ -1,0 +1,218 @@
+From 5aace48c1b56f76613e43f268463b3dec019522a Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 20:54:27 +0700
+Subject: [PATCH] Cargo: Windows dependencies and the lockfile
+
+Every Cargo table change of the series, and Cargo.lock, in one last patch
+so a rebase conflicts on the lockfile once and regenerates it
+(scripts/regen-lock-patch.sh in winbcachefs). The CLI's Linux-only
+dependencies (rsblkid, linux-keyutils, fiemap, fuser) move under
+cfg(not(windows)) and crossterm gets its windows feature; bcachefs-kernel
+and futex take windows-sys, bcachefs-kernel miniz_oxide and ruzstd, all
+under cfg(windows). The bcachefs binary still does not build on Windows:
+src/ names rustix, libc, std::os::fd and those crates throughout.
+---
+ Cargo.lock       | 35 ++++++++++++++++++++++++++++++++++-
+ Cargo.toml       | 14 ++++++++++----
+ fs/Cargo.toml    | 18 ++++++++++++++----
+ futex/Cargo.toml |  5 +++++
+ 4 files changed, 63 insertions(+), 9 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 81a4a2a..4f71759 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -112,7 +112,7 @@ dependencies = [
+  "addr2line",
+  "cfg-if",
+  "libc",
+- "miniz_oxide",
++ "miniz_oxide 0.8.9",
+  "object",
+  "rustc-demangle",
+  "windows-link",
+@@ -156,6 +156,7 @@ dependencies = [
+  "bcachefs-errno",
+  "libc",
+  "rustix 1.1.4",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -180,6 +181,7 @@ dependencies = [
+  "linux-keyutils",
+  "linux-raw-sys 0.12.1",
+  "log",
++ "miniz_oxide 0.9.1",
+  "nestify",
+  "num-traits",
+  "owo-colors",
+@@ -189,11 +191,13 @@ dependencies = [
+  "poly1305",
+  "rustc-demangle",
+  "rustix 1.1.4",
++ "ruzstd",
+  "scrypt",
+  "sha2",
+  "sum-refinements",
+  "twox-hash",
+  "uuid",
++ "windows-sys 0.61.2",
+  "zerocopy",
+  "zerocopy-derive",
+  "zeroize",
+@@ -508,12 +512,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
+ dependencies = [
+  "bitflags",
++ "crossterm_winapi",
+  "document-features",
+  "mio",
+  "parking_lot",
+  "rustix 1.1.4",
+  "signal-hook",
+  "signal-hook-mio",
++ "winapi",
++]
++
++[[package]]
++name = "crossterm_winapi"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
++dependencies = [
++ "winapi",
+ ]
+ 
+ [[package]]
+@@ -953,6 +968,15 @@ dependencies = [
+  "adler2",
+ ]
+ 
++[[package]]
++name = "miniz_oxide"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
++dependencies = [
++ "adler2",
++]
++
+ [[package]]
+ name = "mio"
+ version = "1.2.1"
+@@ -1383,6 +1407,15 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "ruzstd"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
++dependencies = [
++ "twox-hash",
++]
++
+ [[package]]
+ name = "salsa20"
+ version = "0.11.0"
+diff --git a/Cargo.toml b/Cargo.toml
+index 8b5dada..9192259 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -22,12 +22,9 @@ clap_complete = "4.3.2"
+ anyhow = "1.0"
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+-fiemap = { path = "fs/vendor/fiemap" }
+ libc = "0.2.69"
+-rsblkid = "0.4.1"
+ uuid = { version = "1.2.2", features = ["v4"] }
+ bcachefs-kernel = { path = "fs" }
+-linux-keyutils = { version = "0.2", features = ["std"] }
+ pin-init = { path = "os/linux_user/shim/pin-init" }
+ zeroize = { version = "1", features = ["std", "zeroize_derive"] }
+ rustix = { version = "1.1.4", features = ["event", "fs", "mount", "net", "param", "pipe", "process", "stdio", "system", "termios", "try_close"] }
+@@ -35,9 +32,18 @@ owo-colors = "4"
+ crossterm = { version = "0.29", default-features = false, features = ["events"] }
+ tiny_http = "0.12.0"
+ chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
+-fuser = "0.17"
+ rustyline = "18"
+ 
++# What the Linux CLI is built on: block devices, the keyring, FIEMAP and FUSE.
++[target.'cfg(not(windows))'.dependencies]
++rsblkid = "0.4.1"
++linux-keyutils = { version = "0.2", features = ["std"] }
++fiemap = { path = "fs/vendor/fiemap" }
++fuser = "0.17"
++
++[target.'cfg(windows)'.dependencies]
++crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
++
+ [dependencies.env_logger]
+ version = "0.10"
+ default-features = false
+diff --git a/fs/Cargo.toml b/fs/Cargo.toml
+index d02b02d..2517790 100644
+--- a/fs/Cargo.toml
++++ b/fs/Cargo.toml
+@@ -20,7 +20,7 @@ harness = false
+ default = ["std"]
+ # `zeroize` is a userspace crate; the in-kernel build (no_std, no crates.io)
+ # wipes key material with a hand-rolled volatile memset instead (see mod.rs).
+-std = ["bcachefs-errno/std", "dep:zeroize", "dep:linux-keyutils"]
++std = ["bcachefs-errno/std", "dep:zeroize"]
+ 
+ # The dependencies the module builds too (Makefile.rust), from the sources
+ # cargo has: install_dkms copies them (dkms/install.rs).
+@@ -65,12 +65,10 @@ getrandom = "0.4"
+ # for a passphrase - or through systemd's password agents; and the shim's
+ # scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
+ # (os/linux_user/kernel.rs).
+-rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
+ # Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
+ # stacktrace.rs's signal and symbol lookups.
+ libc     = "0.2.69"
+ # Userspace only: os/linux_user/blkdev.rs's IO.
+-io-uring = "0.7"
+ # Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
+ backtrace = "0.3"
+ # Userspace only: os/linux_user/checksum.rs's crc32c(), in hardware on x86 and arm64.
+@@ -90,4 +88,16 @@ log      = { version = "0.4", features = ["std"] }
+ zeroize  = { version = "1", optional = true, features = ["std", "zeroize_derive"] }
+ # The keyring the passphrase key is looked for in (os/linux_user/keyring.rs):
+ # the kernel's in-kernel, these syscalls here.
+-linux-keyutils = { version = "0.2", optional = true }
++
++# The Linux ports' own: the futex, termios and io_uring syscalls, and the keyring.
++# Windows' equivalents are os/windows_user's.
++[target.'cfg(not(windows))'.dependencies]
++rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
++io-uring = "0.7"
++linux-keyutils = { version = "0.2", features = ["std"] }
++
++[target.'cfg(windows)'.dependencies]
++# os/windows_user/compress.rs's decompressors: zlib's and zstd's, in Rust.
++miniz_oxide = { version = "0.9", default-features = false }
++ruzstd      = "0.9"
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+diff --git a/futex/Cargo.toml b/futex/Cargo.toml
+index dcdf0ab..d8726ee 100644
+--- a/futex/Cargo.toml
++++ b/futex/Cargo.toml
+@@ -15,8 +15,13 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }
+ # crate's bindings.
+ [target.'cfg(not(kernel))'.dependencies]
+ libc   = "0.2.69"
++
++[target.'cfg(all(not(kernel), not(windows)))'.dependencies]
+ rustix = { version = "1.1.4", features = ["thread", "time"] }
+ 
++[target.'cfg(all(not(kernel), windows))'.dependencies]
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
++
+ # A sleep's signal, as an errno: the kernel's ERESTARTSYS.
+ [target.'cfg(kernel)'.dependencies]
+ bcachefs-errno = { path = "../errno", default-features = false }
