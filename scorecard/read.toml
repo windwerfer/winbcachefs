@@ -9,7 +9,7 @@ target = "Open an image file read-only and print the superblock (show-super)"
 status = "done"
 phase = 1
 gap = "G5"
-note = "show-super of every corpus image equals the oracle, bcw.exe under Wine (scripts/verify.sh 1, 2026-12-06)"
+note = "show-super of every corpus image (15, incl. milestones 1.0-1.37 and a two-member image) equals the oracle's, bcw.exe under Wine (2026-12-06)"
 
 [[item]]
 id = "READ-2"
@@ -17,7 +17,7 @@ target = "Open a cleanly shut down filesystem read-only, without writing to the 
 status = "done"
 phase = 1
 gap = "G5"
-note = "images open read-only (nochanges), backend has no write path; corpus run leaves the image bytes unchanged"
+note = "images open read-only (nochanges, norecovery), backend has no write path; every corpus image hashes the same before and after the reads (15 of 15, 2026-12-06)"
 
 [[item]]
 id = "READ-3"
@@ -25,7 +25,7 @@ target = "List a directory and stat entries"
 status = "done"
 phase = 1
 gap = "G5"
-note = "bcw list equals the oracle listing and the generator manifest on 3 images"
+note = "bcw list equals bcw on Linux and the generator manifest on 15 images (incl. casefold lookups, a 5000-entry directory over 10 dirent nodes, two-member image)"
 
 [[item]]
 id = "READ-4"
@@ -33,7 +33,7 @@ target = "Read file data, checksum-verified"
 status = "done"
 phase = 1
 gap = "G5"
-note = "bcw cat/export file hashes equal the oracle and the generator on 3 images (plain, zstd-compressed, names)"
+note = "bcw cat/export file hashes equal bcw on Linux and the generator on 15 images (plain, lz4, gzip, zstd, names, casefold, big-dir, multi-device, unclean against Linux)"
 
 [[item]]
 id = "READ-5"
@@ -54,10 +54,10 @@ note = "bcw export of whole trees equals the generator manifest on the plain and
 [[item]]
 id = "READ-7"
 target = "Open an image from an unclean shutdown read-only (journal replayed in memory)"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G5"
-note = "not started"
+note = "unclean row: the oracle killed mid-format (clean bit 0, journal keys overlaid in memory with norecovery); list and every exported file equal bcw on Linux; image unchanged (2026-12-06)"
 
 [[item]]
 id = "TEST-1"
@@ -73,7 +73,7 @@ target = "Differential test: Windows build (Wine) versus the Linux build on ever
 status = "partial"
 phase = 1
 gap = "G6"
-note = "scripts/corpus/corpus.py check: bcw.exe (Wine), bcw native, the oracle and the manifest on every built image; 3 images so far"
+note = "scripts/corpus/corpus.py check: bcw.exe (Wine), bcw native, the oracle and the manifest on 15 images plus 6 refusal rows (2026-12-06); snapshots row blocked (G6)"
 
 [[item]]
 id = "TEST-3"
