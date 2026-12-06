@@ -182,7 +182,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   show-super), `unclean` (the oracle killed mid-format; read against bcw on Linux), `casefold`
   (lookups by other cases), `big-dir` (5000 entries, 10 dirent nodes), `multi-2dev`, and the SAFE-5
   refusal rows ([test-images](contracts/test-images.md)). Every image is hashed before and after
-  the reads. Result: **15 images, 12646 checks, 12646 passes**, 6 refusal rows as expected.
+  the reads. Result: **15 images, 10466 checks, 10466 passes**, 6 refusal rows as expected.
 - **Blocked: `snapshots`** (W6). Subvolumes and snapshots are made only on a mounted filesystem:
   `bcachefs subvolume create` here ends "error reading superblock: EINVAL at sb/io.rs:1445"
   (the kernel has no bcachefs), `fusemount` serves subvolume 1 only, `format --source` makes none.
