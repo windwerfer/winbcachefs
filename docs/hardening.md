@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (output limit and sparse export: the sparse-file bomb closed; revision table dropped) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. PhotoCraft's rule applies: parser
@@ -44,7 +44,7 @@ reviewed here: they are exercised by the hostile corpus and the fuzz targets, an
 | `engine.rs` `readlink` | a symlink inode's `bi_size` | was read whole into memory: a hostile inode claiming 2^63 bytes looped reading zeroes into a growing buffer. Now refused above 4096 bytes (Linux's `PATH_MAX`), `Class::Read`, unit test `a_symlink_longer_than_any_target_is_refused` | **fixed** |
 | `engine.rs` `readdir` | names per directory | one `Vec` per directory, bounded by the dirents the image holds | ok (bounded by the image) |
 | `crates/bcw/src/lib.rs` `walk` | directory depth and cycles | iterative (no recursion); a directory reached twice is a damaged image, an error | ok |
-| `lib.rs` `cat`, `export_file` | a file's `bi_size` | streamed 1 MiB at a time, never held whole; but holes are read as zeroes, so a sparse file claiming exabytes is streamed (or written by `export`) until the disk is full or the user stops it | **open** ([G7](gaps.md#g7-hostile-images)): needs sparse export or a size budget the user can raise |
+| `lib.rs` `cat`, `export` | a file's `bi_size`, the sum over an export | streamed 1 MiB at a time, never held whole. An output limit (default 64 GiB, holes counted; `--max-output BYTES`, `--no-limit`) is checked before anything is written: `cat` against the file's size, `export` against the sum of every file's, so a damaged inode claiming exabytes exits 8 (`Class::TooBig`) with nothing written. `export` writes zero blocks sparse (`bcw_core::sparse`; sparse on Linux, allocated on Windows until FSCTL_SET_SPARSE is reachable without `unsafe` in our crates). Tests: `sparse` and `cli::tests::output_limits` (bcw-core), `within_limit` (bcw), the corpus `output-limit` check (Wine and Linux) | **fixed** (2026-12-06) |
 | `os/windows_user/compress.rs` lz4 | match length, offset, literal run | output never past the caller's buffer (`min(out.len())`), every length `checked_add`, offset 0 or before the start refused, each loop step consumes input; tests `hostile_streams_fail_cleanly` (1500 bit flips per codec, truncations) | ok |
 | `compress.rs` zlib (miniz_oxide) | output size | non-wrapping output buffer of the caller's size; a stream that would write more ends as an error, not a reallocation | ok |
 | `compress.rs` zstd (ruzstd) | window size | `set_max_window_size(8 MiB)`; test `zstd_refuses_a_huge_window` (a 2 GiB window) | ok |

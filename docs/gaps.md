@@ -220,9 +220,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   bcw now opens with `norecovery` as upstream's `list` and `dump` do (journal keys still overlaid);
   regression row `clean-bit-cleared`. A symlink inode claiming more than 4096 bytes is refused
   instead of read whole.
-- **Open (larger):** a sparse file claiming exabytes is streamed as zeroes by `cat` and written by
-  `export` until the disk fills: needs sparse export or a size budget (phase 2, with the Windows
-  export semantics). The btree-node and journal fuzz targets do not remake those checksums, so most
+- **Sparse-file bomb closed (2026-12-06, slice 3b):** `cat` and `export` refuse more than an output
+  limit (default 64 GiB, holes counted) with exit 8 before writing; `export` writes zero blocks
+  sparse on Linux. Open: sparse files on NTFS need `FSCTL_SET_SPARSE`, which is FFI (decision
+  2026-12-06, the output limit).
+- **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
   mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.

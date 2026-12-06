@@ -8,6 +8,18 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-06 (adopted): an output limit for cat and export, sparse export
+
+Review finding 14. `cat` and `export` refuse to write more than an output limit, counted in logical
+bytes (holes included), checked before anything is written: `export` sums every file of the plan.
+Default 64 GiB: above any test image and most single exports from a removable disk, below the free
+space of a typical system disk; `--max-output BYTES` and `--no-limit` raise it. The refusal is
+exit code 8 (`Class::TooBig`), stable like the others. `export` skips zero blocks (4 KiB) and sets
+the length at the end, so holes stay holes on Linux. On Windows the same code writes correct but
+allocated files: NTFS makes a file sparse only through `FSCTL_SET_SPARSE` (`DeviceIoControl`), FFI
+that our crates, being `unsafe`-free (AGENTS.md 1.9), do not do. Open in G7 until a safe binding
+or the owner's leave for one FFI call in the front end.
+
 ## 2026-12-06 (adopted): doc bookkeeping cut
 
 Review finding 9 (brief phase1-slice3, item 7). Revision tables are dropped from every progress
