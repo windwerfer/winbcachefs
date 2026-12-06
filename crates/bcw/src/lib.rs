@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const UPSTREAM: &str = include_str!("../../../UPSTREAM");
 
@@ -317,7 +318,7 @@ fn export(
                 dirs += 1;
             }
             Kind::File => {
-                export_file(img, *inum, bi, &to)?;
+                export_file(img, *inum, bi, &to, err)?;
                 files += 1;
             }
             k => {
@@ -341,7 +342,13 @@ fn export(
     Ok(())
 }
 
-fn export_file(img: &Image, inum: SubvolInum, bi: &InodeUnpacked, to: &Path) -> Result<()> {
+fn export_file(
+    img: &Image,
+    inum: SubvolInum,
+    bi: &InodeUnpacked,
+    to: &Path,
+    err: &mut dyn Write,
+) -> Result<()> {
     let f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -353,16 +360,47 @@ fn export_file(img: &Image, inum: SubvolInum, bi: &InodeUnpacked, to: &Path) -> 
     })?;
     let f = f.finish().map_err(|e| host(to.display(), e))?;
     let (sec, nsec) = img.time(bi.bi_mtime);
-    let mtime = match u64::try_from(sec) {
-        Ok(s) => std::time::UNIX_EPOCH + std::time::Duration::new(s, nsec),
-        Err(_) => std::time::UNIX_EPOCH,
-    };
-    f.set_modified(mtime).map_err(|e| host(to.display(), e))
+    match host_time(sec, nsec) {
+        Some(t) => f.set_modified(t).map_err(|e| host(to.display(), e)),
+        None => {
+            let _ = writeln!(
+                err,
+                "bcw: {}: mtime {sec}.{nsec:09} is out of this host's range; not set",
+                to.display()
+            );
+            Ok(())
+        }
+    }
+}
+
+/// None when the host's clock cannot hold it: Windows' ends in 30828.
+fn host_time(sec: i64, nsec: u32) -> Option<SystemTime> {
+    let whole = Duration::from_secs(sec.unsigned_abs());
+    let t = match sec < 0 {
+        true => UNIX_EPOCH.checked_sub(whole),
+        false => UNIX_EPOCH.checked_add(whole),
+    }?;
+    t.checked_add(Duration::from_nanos(nsec.into()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_time_never_overflows() {
+        assert_eq!(host_time(0, 5), Some(UNIX_EPOCH + Duration::from_nanos(5)));
+        assert_eq!(
+            host_time(-1, 500_000_000),
+            UNIX_EPOCH.checked_sub(Duration::from_millis(500))
+        );
+        for sec in [i64::MAX, i64::MIN] {
+            let t = host_time(sec, 999_999_999);
+            if cfg!(windows) {
+                assert_eq!(t, None);
+            }
+        }
+    }
 
     fn run_args(a: &[&str]) -> (i32, String, String) {
         let args: Vec<OsString> = a.iter().map(OsString::from).collect();
