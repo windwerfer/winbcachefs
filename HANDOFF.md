@@ -6,7 +6,10 @@ Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), i
 ## Done
 - 4ab419d ROADMAP: W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
 - `corpus.py hostile` sharded per row (32 seeded variants, own seed per row), resumable via a JSONL
-  state file (default WORK/hostile-state.jsonl); a shard is keyed by image and bcw.exe hashes.
+  state file (default WORK/hostile-state.jsonl); a shard is keyed by image and bcw.exe hashes (7aa89ce).
+- 3bdf6de item 2: `cargo xtask drift` (in `ci`, and in build.yml after apply), nightly canary.yml +
+  scripts/canary.sh + `cargo xtask canary-record`, rows TOOL-12 and CANARY-1. Canary tried only
+  against a local copy of the pin, never against master or on GitHub.
 
 ## State
 - Full hostile run in the background (own bcw.exe copy and Wine prefix):
@@ -19,7 +22,7 @@ Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), i
   /var/tmp/bcw/hostile3/bcw.exe /var/tmp/bcw/hostile3/hostile-results.toml /var/tmp/bcw/hostile3/state.jsonl
   >> /var/tmp/bcw/hostile3.log 2>&1`; at 0 crash / 0 hang copy the results to
   scorecard/hostile-results.toml, flip SAFE-2 and W7, raise the hostile floors.
-- Then item 2 (drift check, canary).
+- Then item 3 (series restructure).
 
 ---
 
