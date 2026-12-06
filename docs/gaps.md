@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G6 lz4/gzip rows via a patched writer, manifests committed) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G6 new corpus rows, snapshots blocked; G7 safety slice) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -26,8 +26,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | G3 | Sync primitives and C libraries (liburcu, lz4, zlib, zstd) | port | phase 1 | 30–90 h | [os-backend](contracts/os-backend.md) |
 | G4 | Read-only block-device backend | port | phase 1 | 15–40 h | [os-backend](contracts/os-backend.md) |
 | G5 | Image reader (list, cat, export, show-super) | front end | phase 1 | 25–70 h | [parity](parity.md#read-path) |
-| G6 | Image corpus and the Linux oracle | testing | phase 1 | 20–50 h | [test-images](contracts/test-images.md) |
-| G7 | Hostile images: limits, fuzzing, future versions | safety | phase 1 | 25–60 h | [hardening](hardening.md) |
+| G6 | Image corpus and the Linux oracle | testing | phase 1 | 12–30 h left | [test-images](contracts/test-images.md) |
+| G7 | Hostile images: limits, fuzzing, future versions | safety | phase 1 | 10–30 h left | [hardening](hardening.md) |
 | G8 | Windows semantics: names, case, time, attributes, links | front end | phase 2 | 30–70 h | [windows-semantics](contracts/windows-semantics.md) |
 | G9 | Read-only WinFsp mount and its licence | front end | phase 2 | 40–100 h + human | [parity](parity.md#mount) |
 | G10 | Windows VM rig and real hardware | testing | phases 2–3 | 10–30 h + human | [parity](parity.md#mount) |
@@ -177,17 +177,41 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Oracle note:** the pure upstream binary cannot read file data offline (`data read` is an ioctl
   on a mount, and FUSE is not available here), so the data oracle is `bcw` built natively on
   upstream's unchanged `os/linux_user`; `show-super` is compared with the pure binary.
-- **Next rows:** `snapshots` (subvolumes; `bcw` has no snapshot paths yet), an old format version
-  (`--version`), `unclean` (W8), `big-dir`, `csum-*`; CI running the differential test.
-- **Estimate:** 15–40 h left (of 20–50 h).
+- **Rows of slice 2 (2026-12-06):** six old milestones (`v1.0-empty` … `v1.37-empty`: upstream's
+  `format` refuses `--version` with `--source`, so they are empty and only prove open, list and
+  show-super), `unclean` (the oracle killed mid-format; read against bcw on Linux), `casefold`
+  (lookups by other cases), `big-dir` (5000 entries, 10 dirent nodes), `multi-2dev`, and the SAFE-5
+  refusal rows ([test-images](contracts/test-images.md)). Every image is hashed before and after
+  the reads. Result: **15 images, 12646 checks, 12646 passes**, 6 refusal rows as expected.
+- **Blocked: `snapshots`** (W6). Subvolumes and snapshots are made only on a mounted filesystem:
+  `bcachefs subvolume create` here ends "error reading superblock: EINVAL at sb/io.rs:1445"
+  (the kernel has no bcachefs), `fusemount` serves subvolume 1 only, `format --source` makes none.
+  And bcw walks subvolume 1 only: a `DT_SUBVOL` entry is not followed yet. Way forward: a small
+  Linux-only writer over fs/'s create path (`posix` create with `CreateFlags::SUBVOL`/`SNAPSHOT`, as
+  `fs/vfs/ioctl.rs` `create_subvolume` calls it) to make the image, then subvolume traversal in bcw.
+  Estimate 6–15 h.
+- **Old versions with data** need older tools (the C bcachefs-tools of that era) or a writer that
+  keeps the version; not on the box.
+- **Next rows:** `snapshots`, `csum-*`, `encrypted` (phase 3); CI running the differential test.
+- **Estimate:** 12–30 h left (of 20–50 h).
 
 ### G7. Hostile images
-- **Missing:** every control in [hardening](hardening.md) is a plan: size and count limits, checked
-  arithmetic review, a hostile corpus, fuzz targets, refusal of future versions and unknown
-  incompatible features.
-- **Follow-up (not yet):** once the image reader has on-disk parsing code and the SAFE-4 fuzz targets
-  exist, add a fuzz CI workflow (`cargo-fuzz`, nightly) modelled on MirrorWire's fuzz workflow
-  (scorecard row SAFE-7). Building it earlier would fuzz nothing.
+- **Status (2026-12-06, slice 2):** hostile corpus over every row (truncations and bit flips),
+  refusal rows for future versions and unknown incompatible features (SAFE-5), the SAFE-3 review of
+  our code and decoders ([hardening](hardening.md#review-of-2026-12-06-safe-3)), five fuzz targets
+  (`fuzz/`, SAFE-4) and a scheduled fuzz workflow (`.github/workflows/fuzz.yml`, SAFE-7, stable Rust,
+  `--sanitizer none`).
+- **Fixed this slice:** an unclean open of an image whose journal is empty (the clean bit cleared)
+  hung for ever ("Allocator stuck? ... bucket_alloc_blocked"): recovery went read-write in memory.
+  bcw now opens with `norecovery` as upstream's `list` and `dump` do (journal keys still overlaid);
+  regression row `clean-bit-cleared`. A symlink inode claiming more than 4096 bytes is refused
+  instead of read whole.
+- **Open (larger):** a sparse file claiming exabytes is streamed as zeroes by `cat` and written by
+  `export` until the disk fills: needs sparse export or a size budget (phase 2, with the Windows
+  export semantics). The btree-node and journal fuzz targets do not remake those checksums, so most
+  mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
+  `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
+  targets are where that would show.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something
   fsck repairs. A Windows user opening an image from someone else makes the image untrusted input.
 - **Impact:** an agent rule ("never panic on hostile input") with nothing yet enforcing it. Phase 1
@@ -306,3 +330,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G5: bcw front end (show-super, list, cat, export); G17: no-bcachefs.exe exception gone |
 | 2026-12-06 | minor | G6: corpus generator, differential test (3 images, 195/195), floors; lz4/gzip rows blocked by upstream |
 | 2026-12-06 | minor | G6: lz4/gzip rows written by a patched writer build (cause found), 5 images 260/260, manifests committed |
+| 2026-12-06 | minor | G6: old-version, unclean, casefold, big-dir, multi-device rows (15 images), snapshots blocked; G7: refusal rows, review, fuzz targets and workflow, hang fixed, sparse bomb open |

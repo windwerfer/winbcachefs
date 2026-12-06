@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (lz4/gzip rows through the corpus writer; manifests committed) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -75,8 +75,29 @@ fails the run.
 | `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip`, written by the corpus writer | text, zeros, an incompressible file | equal; lz4 (gzip) and incompressible extents present. The pure oracle's `format` panics with these codecs at 11c35f7 (`fs/data/compress.rs:506`, [G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)), so `scripts/corpus/build-writer.sh` builds the pin plus `writer-fix.patch` and `check` takes it as `WRITER`; without one the rows are BLOCKED, never passes. The pure oracle still reads and checks them |
 | `compress-zstd` | `--compression=zstd` | the same | equal; zstd and incompressible extents present |
 | `names` | default | non-UTF-8 and truncated UTF-8, `<>:"\|?*`, trailing dot and space, `CON`, `nul.txt`, `com1`, `Readme`/`README`, tab, newline, a control byte, 255 bytes, a 40-level path | list shows every name escaped and equal; `cat` by escaped name equal; `export` refuses with exit 7 and writes nothing |
+| `v1.0-empty` … `v1.37-empty` | `--version=` 1.0, 1.1, 1.9, 1.24, 1.33, 1.37, no tree | nothing: upstream's `format` refuses `--version` with `--source` ("populating … upgrades it to the current version"), and no older tools are on the box | opens read-only (root and `lost+found` made in memory, never written); list equal to Linux except `lost+found`'s mtime (the time of each open); show-super equal; image unchanged |
+| `unclean` | default, the oracle SIGKILLed 0.4 s into `format --source` of 6000 small files | whatever the kill left: clean bit 0, journal entries | opened as unclean with journal keys overlaid (norecovery), never written; every listed path is one the generator made with its type and mode; list and every exported file equal to bcw on Linux (not to the generator: what was written varies with the kill) |
+| `casefold` | `--casefold` | mixed-case and non-ASCII names (`Straße.txt`, `ÉCOLE`, `Ωmega.bin`) | equal; every file also read by its upper- and lower-case name through fs/'s casefolded lookup, Wine and Linux |
+| `big-dir` | default | 5000 entries in one directory | equal; the oracle lists them in 2 or more dirent btree nodes (10 at the pin) |
+| `multi-2dev` | two 64 MiB member files | the `v1.40-plain` tree | equal; both members given as one argument (`a.img;b.img` under Windows, `a.img:b.img` on Linux); show-super equal member by member; one member alone is refused (exit 4) |
+| `snapshots` | — | — | **blocked**: subvolumes and snapshots are made only on a mounted filesystem (`bcachefs subvolume create` on the box: "error reading superblock: EINVAL at sb/io.rs:1445"); the kernel has no bcachefs, `fusemount` serves subvolume 1 only, and `format --source` makes none. A small writer over fs/'s create path is the way ([G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)) |
 
-`hostile` copies every built image and truncates it (8 lengths) or flips bits in blocks that hold
+Refusal rows (SAFE-5) are copies of `v1.40-plain` with the superblock changed in every copy and its
+crc32c made again (`scripts/corpus/superblock.py`); `list -R`, `cat` and `export` must each exit as
+shown, Wine and Linux alike, and leave the image unchanged:
+
+| Row | Change | Expected |
+|---|---|---|
+| `future-minor-ok` | version and version_min 1.99 | **read** (exit 0, "Version downgrade required"): a newer minor version is compatible by upstream's rules unless its incompatible version is newer |
+| `future-incompat` | version, version_incompat and its allowed value 1.99 | exit 4, "incompatible version" |
+| `future-major` | version 2.0 | exit 4, "Unsupported superblock version" |
+| `unknown-incompat`, `unknown-incompat-hi` | incompatible feature bit 62, bit 64 | exit 4, "incompatible feature bit 62" / "64" |
+| `clean-bit-cleared` | the clean flag cleared on a cleanly written image (its journal is empty, so the btree roots are gone) | exit 6, a read error; before 2026-12-06 this hung (recovery went read-write in memory and the allocator waited forever) |
+
+Every row's image files are hashed before and after the reads: any change fails the run (W8,
+SAFE-1). Manifests of more than 500 entries are committed as their sha256 (`<row>.sha256`).
+
+`hostile` copies every built image (the first member, for a multi-device row) and truncates it (8 lengths) or flips bits in blocks that hold
 data (24 seeded variants of 1, 4 or 32 bits), then runs `list -R` and `export`: each must exit 0
 or with one of bcw's error codes, within 120 s.
 
@@ -125,3 +146,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-06 | minor | Codec fixtures: what they are and how they were made |
 | 2026-12-06 | minor | The corpus today: generator and manifests in scripts/corpus/, images rebuilt locally, rows, blocked rows, floors |
 | 2026-12-06 | minor | lz4/gzip rows through the corpus writer; manifests committed |
+| 2026-12-06 | minor | Old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked; images hashed around the reads |
