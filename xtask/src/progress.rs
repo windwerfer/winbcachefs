@@ -17,6 +17,7 @@ pub const PROGRESS_DOCS: &[&str] = &[
     "docs/contracts/on-disk-format.md",
     "docs/contracts/test-images.md",
     "docs/contracts/windows-semantics.md",
+    "docs/contracts/code-quality.md",
 ];
 
 /// `YYYY-MM-DD` with a plausible month and day.

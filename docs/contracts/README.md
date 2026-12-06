@@ -1,6 +1,6 @@
 # Contracts
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, adapted from PhotoCraft's format and protocol contracts) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (code-quality contract added) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 A contract is a promise two parts of this project (or this project and upstream) rely on, written
 down so a fresh session cannot quietly change it. PhotoCraft froze its file formats, its control
@@ -13,6 +13,7 @@ thing:
 | [on-disk-format](on-disk-format.md) | which bcachefs format versions and features we read, and how a pin bump is handled | one corpus image per milestone version (TEST-1) |
 | [test-images](test-images.md) | how corpus images and their oracle hashes are made, stored, pinned and compared | differential test (TEST-2), floors (TEST-3) |
 | [windows-semantics](windows-semantics.md) | how bcachefs names, times, attributes and links appear on Windows | golden listings from the oracle (draft) |
+| [code-quality](code-quality.md) | the owner's no-shortcuts bar, the better-design exception to the minimal upstream diff, the comment rule (frozen) | rustfmt, clippy, the unsafe report; the shortcut audit and the quality review in docs/agents |
 
 ## Rules
 
@@ -36,3 +37,4 @@ thing:
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: four contracts, all draft |
+| 2026-12-06 | minor | code-quality contract (frozen) |
