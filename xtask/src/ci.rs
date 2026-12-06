@@ -10,8 +10,7 @@ pub struct Step {
     pub args: Vec<&'static str>,
 }
 
-/// The gate: fmt, clippy with warnings denied, tests, the copied-module
-/// drift check (a stated skip without an applied `bcachefs-tools/`).
+/// The gate: fmt, clippy with warnings denied, tests.
 #[must_use]
 pub fn steps() -> Vec<Step> {
     vec![
@@ -37,11 +36,6 @@ pub fn steps() -> Vec<Step> {
             name: "test",
             program: "cargo",
             args: vec!["test", "--workspace", "--locked"],
-        },
-        Step {
-            name: "drift",
-            program: "cargo",
-            args: vec!["xtask", "drift"],
         },
     ]
 }

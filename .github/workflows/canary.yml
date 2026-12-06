@@ -1,8 +1,7 @@
 name: Canary
 
 # Nightly and non-blocking: does the patch series still apply on upstream
-# master, does the engine still check for windows-gnu, and do the copied
-# modules still match linux_user's (cargo xtask drift)? Gates nothing; the
+# master, and does the engine still check for windows-gnu? Gates nothing; the
 # result is the canary-result artifact, which the manager records into
 # scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. This job
 # never pushes.
@@ -37,7 +36,7 @@ jobs:
         with:
           toolchain: 1.100.0
           targets: x86_64-pc-windows-gnu
-      - name: Apply on master, check for windows-gnu, drift
+      - name: Apply on master, check for windows-gnu
         run: scripts/canary.sh canary.txt master
       - name: Summary
         if: always()

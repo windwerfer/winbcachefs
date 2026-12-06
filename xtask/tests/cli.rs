@@ -124,18 +124,6 @@ fn port_status_follows_the_presence_of_the_port_tree() {
 }
 
 #[test]
-fn drift_skips_without_a_tree_and_parses_its_flags() {
-    let t = common::TempDir::new("drift");
-    cli::run_in(t.path(), &s(&["drift"])).unwrap();
-    assert!(cli::run_in(t.path(), &s(&["drift", "--require"])).is_err());
-    let tree = t.path().join("elsewhere");
-    let tree = tree.to_str().unwrap();
-    assert!(cli::run_in(t.path(), &s(&["drift", "--require", "--tree", tree])).is_err());
-    assert!(cli::run_in(t.path(), &s(&["drift", "--tree"])).is_err());
-    assert!(cli::run_in(t.path(), &s(&["drift", "--bogus"])).is_err());
-}
-
-#[test]
 fn canary_record_needs_one_file() {
     let t = common::TempDir::new("canary");
     assert!(cli::run_in(t.path(), &s(&["canary-record"])).is_err());
@@ -143,10 +131,10 @@ fn canary_record_needs_one_file() {
 }
 
 #[test]
-fn the_gate_runs_fmt_clippy_test_and_drift_in_order() {
+fn the_gate_runs_fmt_clippy_and_test_in_order() {
     let steps = ci::steps();
     let names: Vec<_> = steps.iter().map(|x| x.name).collect();
-    assert_eq!(names, ["fmt", "clippy", "test", "drift"]);
+    assert_eq!(names, ["fmt", "clippy", "test"]);
     assert!(steps[1].args.contains(&"-D"));
 }
 
@@ -168,7 +156,7 @@ fn steps_stop_at_the_first_failure() {
     let mut ok = |_: &ci::Step| Ok(());
     assert_eq!(
         ci::run_steps(&steps, &mut ok).unwrap(),
-        ["fmt", "clippy", "test", "drift"]
+        ["fmt", "clippy", "test"]
     );
 }
 

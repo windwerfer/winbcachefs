@@ -1,13 +1,12 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{canary, ci, drift, port, repo_root, scorecard, unsafe_scan, verify};
+use crate::{canary, ci, port, repo_root, scorecard, unsafe_scan, verify};
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: cargo xtask <command>\n  \
-ci                                  fmt, clippy -D warnings, tests, drift\n  \
-drift [--require] [--tree DIR]      windows_user's copied modules still equal linux_user's\n  \
+ci                                  fmt, clippy -D warnings, tests\n  \
 canary-record FILE                  write a canary run's result (artifact) into row CANARY-1\n  \
 verify [--phase N] [--range A..B]   repository hygiene gates\n  \
 scorecard [--check]                 regenerate docs/scorecard.md (or check it is current)\n  \
@@ -32,7 +31,6 @@ pub fn run_in(root: &Path, args: &[String]) -> Result<(), String> {
         Some("ci") => ci::run_steps(&ci::steps(), &mut ci::exec).map(|_| ()),
         Some("verify") => cmd_verify(root, rest),
         Some("scorecard") => cmd_scorecard(root, rest),
-        Some("drift") => cmd_drift(root, rest),
         Some("canary-record") => match rest {
             [file] => canary::record(root, Path::new(file)).map(|o| {
                 println!(
@@ -92,27 +90,6 @@ fn cmd_scorecard(root: &Path, args: &[String]) -> Result<(), String> {
     };
     scorecard::run(root, check)?;
     println!("scorecard: {}", if check { "current" } else { "written" });
-    Ok(())
-}
-
-fn cmd_drift(root: &Path, args: &[String]) -> Result<(), String> {
-    let mut tree = root.join("bcachefs-tools");
-    let mut require = false;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--require" => require = true,
-            "--tree" => {
-                tree = PathBuf::from(flag_value(args, i, "--tree")?);
-                i += 1;
-            }
-            other => return Err(format!("unknown option '{other}'\n{USAGE}")),
-        }
-        i += 1;
-    }
-    for n in drift::run(&tree, require)? {
-        println!("drift: {n}");
-    }
     Ok(())
 }
 

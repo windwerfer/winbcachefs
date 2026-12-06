@@ -45,8 +45,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Status:** the spike (2026-12-06) is done for `fs/`: `cargo check --target x86_64-pc-windows-gnu -p
   bcachefs-kernel` passes at 11c35f7 with the patch series in `patches/`, with stubs. The CLI crate
   (`bcachefs`, `src/`) does not build: 286 errors, below. Spike report: `log/devlog.md`.
-- **What the series changes outside `os/windows_user/`:** 12 upstream files, +57/−20 lines (plus 11
-  lines of `Cargo.lock`): the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
+- **What the series changes outside `os/windows_user/`:** 19 upstream files, +89/−29 lines (plus
+  +34/−1 in `Cargo.lock`), measured 2026-12-06 with `git diff --shortstat` on the applied series:
+  the `sys` shim (`os/linux_user/mod.rs` and six linux_user modules, decision 2026-12-06), the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
   tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`), `futex/lib.rs` (a `#[path]` to
   `os/windows_user/futex.rs`), `os/linux_user/shim/build.rs` (on Windows, copy
   `os/windows_user/shim_bindings.rs` instead of running bindgen), and five `fs/` spots that name
@@ -77,10 +78,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   everything else a new directory); the CLI is where the work is.
 
 ### G2. OS port: threads, time, memory, stubs
-- **Status (2026-12-06):** `os/windows_user` reuses 31 linux_user/shared modules by `#[path]` and keeps
-  six import-only copies (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`, `workqueue`, because
-  rustix is Unix-only and a `#[path]` file cannot be edited), routed through `sys.rs`. `sys.rs` is
-  now the one layer over Win32 through `windows-sys` (decision 2026-12-06): futex wait/wake on
+- **Status (2026-12-06):** `os/windows_user` reuses 36 linux_user and shared modules by `#[path]` and
+  copies none: the six that reach the OS (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`,
+  `workqueue`) name their calls through `sys`, an inline module in `linux_user/mod.rs` re-exporting
+  rustix (patch 0001; decision 2026-12-06, the `sys` shim), and `os/windows_user/sys.rs` has the
+  same names. `sys.rs` is the one layer over Win32 through `windows-sys` (decision 2026-12-06): futex wait/wake on
   `WaitOnAddress`/`WakeByAddress*` (also the `futex` crate's port, bytes included), the monotonic
   clock and jiffies on `QueryPerformanceCounter`, realtime on std's
   `GetSystemTimePreciseAsFileTime`, `sysinfo` on `GlobalMemoryStatusEx`, `mmap_anonymous` on
@@ -91,8 +93,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Known limit:** Windows has no overcommit, so a per-thread percpu chunk (256 MiB of address
   space on Linux, `NORESERVE`) is committed in full. Harmless under Wine; on a real Windows machine
   with a small page file it may fail with many threads. Measure in phase 2 (G16).
-- **Ask for upstream:** the six copies would not exist if `linux_user` named its rustix calls through
-  one small module; that is a patch to propose, not to make silently (phase 4).
+- **Ask for upstream:** the `sys` module in `linux_user/mod.rs` is part of patch 0001, to be offered
+  with the series (phase 4).
 - **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.
 - **Estimate:** unchanged (30–80 h); the skeleton took about half an hour, the remaining work is the
   Win32 bindings and their tests.

@@ -15,6 +15,25 @@ patch series** (decision 2026-12-05: no fork, no submodule).
   `scripts/export-patches.sh` regenerates `patches/` from `$SHA..HEAD`.
 - Rebase = a dedicated session: fetch the new upstream, rebase `windows-user`, bump `UPSTREAM`,
   re-export, record the SHA in HANDOFF.
+
+### The shape of the series
+
+Three kinds of patch, in this order, so a rebase conflicts in as few places as possible:
+
+1. `0001`: every edit to an existing upstream file (the `fs/mod.rs` hook, the `cfg(unix)` gates,
+   the `sys` module in `os/linux_user/mod.rs` and the six linux_user files that name it), no new
+   files, no Cargo changes. The one patch upstream has to read closely.
+2. `0002`..`0009`: new files only, all under `os/windows_user/`.
+3. The last patch: the Cargo tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`) and
+   `Cargo.lock`. It is regenerated, not rebased: on a rebase, apply every patch but the last, run
+   `scripts/regen-lock-patch.sh` (it re-applies the Cargo.toml hunks, keeps the lockfile hunks if
+   cargo still accepts them, and otherwise lets cargo resolve from upstream's lockfile), review the
+   lockfile diff, export.
+
+Windows builds of the intermediate patches lack the Cargo tables; Linux builds work at every patch.
+A fix to an earlier patch is folded into it (`git commit --fixup`, then a non-interactive
+`git rebase --autosquash` in the clone) and the series re-exported; `scripts/apply-patches.sh` on a
+fresh clone at the pin must then give the clone's tree (`git rev-parse HEAD^{tree}`).
 - Offering upstream (phase 4) = the series in `patches/` becomes a PR series; it converts to a fork
   without loss. Revisit this layout when the series gets hard to rebase.
 

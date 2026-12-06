@@ -1,14 +1,22 @@
-From 4e039608f29eb8674a418a29b5ac194d5274b54e Mon Sep 17 00:00:00 2001
+From 66289885632f11b2b4ec39e103cbe088a4c7bb55 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows
 
-The only edits to existing upstream files: the cfg path hook in fs/mod.rs
+The edits to existing upstream files. The cfg path hook in fs/mod.rs
 picks os/windows_user for Windows targets, and a few cfg(unix) gates where
 fs/, futex and the shim's build script name Unix-only items. The dev_t
 encoding test runs on unix only: it checks against rustix::fs::makedev,
-which Windows has no counterpart of. Linux builds are unchanged; the
-Windows modules and the Cargo tables come in the following patches.
+which Windows has no counterpart of.
+
+linux_user's kernel, percpu, sched, shrinker, spinlock and workqueue take
+their OS calls through a small sys module in linux_user/mod.rs (rustix's,
+re-exported) instead of naming rustix, so os/windows_user reuses those
+files by path with a sys.rs of its own under the same names. workqueue
+names its queues.rs by path, which a file reused by path needs.
+
+Linux builds are unchanged; the Windows modules and the Cargo tables come
+in the following patches.
 ---
  fs/errcode.rs               |  2 +-
  fs/mod.rs                   | 10 +++++++---
@@ -18,8 +26,15 @@ Windows modules and the Cargo tables come in the following patches.
  fs/util/prompt.rs           |  5 ++++-
  futex/lib.rs                |  5 ++++-
  os/linux_kernel/file.rs     |  7 +++++--
+ os/linux_user/kernel.rs     |  6 +++---
+ os/linux_user/mod.rs        | 13 +++++++++++++
+ os/linux_user/percpu.rs     |  2 +-
+ os/linux_user/sched.rs      |  6 +++---
  os/linux_user/shim/build.rs | 11 +++++++++++
- 9 files changed, 37 insertions(+), 12 deletions(-)
+ os/linux_user/shrinker.rs   |  2 +-
+ os/linux_user/spinlock.rs   |  2 +-
+ os/linux_user/workqueue.rs  |  1 +
+ 16 files changed, 60 insertions(+), 21 deletions(-)
 
 diff --git a/fs/errcode.rs b/fs/errcode.rs
 index f2c5c09..01390b2 100644
@@ -160,6 +175,102 @@ index 229c8c4..c1c66bc 100644
          Ok(std::fs::File::open(path)?.read(buf)?)
      }
  }
+diff --git a/os/linux_user/kernel.rs b/os/linux_user/kernel.rs
+index c918ece..75b07e8 100644
+--- a/os/linux_user/kernel.rs
++++ b/os/linux_user/kernel.rs
+@@ -5,7 +5,7 @@ mod common;
+ pub use bcachefs_shim::sync::SetOnce;
+ pub use common::*;
+ 
+-use rustix::time::{clock_gettime, ClockId, Timespec};
++use super::sys::{clock_gettime, ClockId, Timespec};
+ 
+ pub const PAGE_SIZE: usize = 4096;
+ /// A file offset is an i64.
+@@ -34,13 +34,13 @@ pub fn random_u64() -> u64 {
+ }
+ 
+ pub fn totalram_bytes() -> usize {
+-    let info = rustix::system::sysinfo();
++    let info = super::sys::sysinfo();
+     info.totalram as usize * info.mem_unit as usize
+ }
+ 
+ /// Free memory: sysinfo() has no MemAvailable.
+ pub fn mem_available_bytes() -> usize {
+-    let info = rustix::system::sysinfo();
++    let info = super::sys::sysinfo();
+     info.freeram as usize * info.mem_unit as usize
+ }
+ 
+diff --git a/os/linux_user/mod.rs b/os/linux_user/mod.rs
+index c2239f7..69a5776 100644
+--- a/os/linux_user/mod.rs
++++ b/os/linux_user/mod.rs
+@@ -1,5 +1,18 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
++// What the modules os/windows_user reuses take from the OS: its sys.rs has
++// the same names.
++mod sys {
++    pub use rustix::mm;
++    pub use rustix::system::sysinfo;
++    pub use rustix::thread::futex;
++    pub use rustix::time::{clock_gettime, ClockId, Timespec};
++
++    pub fn gettid() -> i32 {
++        rustix::thread::gettid().as_raw_nonzero().get()
++    }
++}
++
+ pub mod alloc;
+ pub mod alloc_tag;
+ #[path = "../bio/mod.rs"]
+diff --git a/os/linux_user/percpu.rs b/os/linux_user/percpu.rs
+index c0bb3ad..7730066 100644
+--- a/os/linux_user/percpu.rs
++++ b/os/linux_user/percpu.rs
+@@ -305,7 +305,7 @@ pub(crate) fn thread_init() {
+     }
+ 
+     /* Address space, not memory - pages fault in as they're touched: */
+-    use rustix::mm::{mmap_anonymous, MapFlags, ProtFlags};
++    use super::sys::mm::{mmap_anonymous, MapFlags, ProtFlags};
+     let chunk = match unsafe {
+         mmap_anonymous(ptr::null_mut(), CHUNK_SIZE, ProtFlags::READ | ProtFlags::WRITE,
+                        MapFlags::PRIVATE | MapFlags::NORESERVE)
+diff --git a/os/linux_user/sched.rs b/os/linux_user/sched.rs
+index 4bdd813..90acd0e 100644
+--- a/os/linux_user/sched.rs
++++ b/os/linux_user/sched.rs
+@@ -10,7 +10,7 @@ use core::ffi::{c_char, c_int, c_void};
+ use crate::util::ffi::{c_long, c_ulong};
+ use core::ptr::null_mut;
+ use core::sync::atomic::{fence, AtomicU32, AtomicUsize, Ordering::{Acquire, Relaxed, Release, SeqCst}};
+-use rustix::thread::futex;
++use super::sys::futex;
+ use std::time::{Duration, Instant};
+ 
+ pub use bcachefs_futex::{TASK_FREEZABLE, TASK_IDLE, TASK_INTERRUPTIBLE, TASK_KILLABLE, TASK_NOLOAD,
+@@ -58,7 +58,7 @@ fn task_new() -> *mut task_struct {
+ 
+     unsafe {
+         (*p).state = AtomicU32::new(TASK_RUNNING);
+-        (*p).pid = rustix::thread::gettid().as_raw_nonzero().get();
++        (*p).pid = super::sys::gettid();
+         (*p).usage = AtomicU32::new(1);
+     }
+     p
+@@ -256,7 +256,7 @@ pub fn linux_thread_init() {
+ 
+     unsafe {
+         /* only knowable from in here */
+-        (*p).pid = rustix::thread::gettid().as_raw_nonzero().get();
++        (*p).pid = super::sys::gettid();
+         c::rcu_register_thread();
+         super::percpu::thread_init();
+     }
 diff --git a/os/linux_user/shim/build.rs b/os/linux_user/shim/build.rs
 index 73c6e0a..be3b02c 100644
 --- a/os/linux_user/shim/build.rs
@@ -182,3 +293,41 @@ index 73c6e0a..be3b02c 100644
      let top_dir: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
          .expect("ENV Var 'CARGO_MANIFEST_DIR' Expected")
          .into();
+diff --git a/os/linux_user/shrinker.rs b/os/linux_user/shrinker.rs
+index b8a4454..ecdc05f 100644
+--- a/os/linux_user/shrinker.rs
++++ b/os/linux_user/shrinker.rs
+@@ -142,7 +142,7 @@ pub fn run_shrinkers(gfp: Flags, allocation_failed: bool) {
+         return;
+     }
+ 
+-    let info = rustix::system::sysinfo();
++    let info = super::sys::sysinfo();
+ 
+     /* Aim for 6% of physical RAM free without anything in swap */
+     let want_shrink = (info.totalram >> 4) as i64 - info.freeram as i64
+diff --git a/os/linux_user/spinlock.rs b/os/linux_user/spinlock.rs
+index f66eb35..761245b 100644
+--- a/os/linux_user/spinlock.rs
++++ b/os/linux_user/spinlock.rs
+@@ -11,7 +11,7 @@ use crate::os::lockdep::LockClass;
+ use core::convert::Infallible;
+ use core::ffi::CStr;
+ use core::sync::atomic::{AtomicU32, Ordering::{Acquire, Relaxed, Release}};
+-use rustix::thread::futex;
++use super::sys::futex;
+ 
+ const UNLOCKED: u32 = 0;
+ const LOCKED: u32 = 1;
+diff --git a/os/linux_user/workqueue.rs b/os/linux_user/workqueue.rs
+index 28aa67d..e99bc53 100644
+--- a/os/linux_user/workqueue.rs
++++ b/os/linux_user/workqueue.rs
+@@ -26,6 +26,7 @@
+ //!
+ //! The kernel port's interface, over the shim's workqueues: queues.rs.
+ 
++#[path = "workqueue/queues.rs"]
+ mod queues;
+ 
+ pub use queues::{delayed_work, work_struct};
