@@ -80,3 +80,18 @@ target = "Headless Claude loop with usage gating run end to end"
 status = "done"
 phase = 0
 note = "scripts/run-gated.sh; the first gated session (phase 0 spike, 2026-12-06 06:25-06:45 UTC, ~20 min, commits 5345111..76146d0) ran end to end, not blocked by the usage cap"
+
+[[item]]
+id = "TOOL-12"
+target = "Drift check: windows_user's modules copied from linux_user differ only by the allowed edits"
+status = "done"
+phase = 1
+note = "cargo xtask drift (xtask/src/drift.rs, one table of allowed edits, unit tests on good and bad diffs); a step of cargo xtask ci and of the Build workflow's port-windows job after apply-patches.sh; 7 modules pass on the applied series at 11c35f7 (2026-12-06)"
+
+[[item]]
+id = "CANARY-1"
+target = "Nightly canary: the series applies on upstream master, the engine checks for windows-gnu, no drift"
+status = "missing"
+phase = 1
+gap = "G13"
+note = "never run on GitHub yet; see the latest canary run (.github/workflows/canary.yml, artifact canary-result), recorded by cargo xtask canary-record"
