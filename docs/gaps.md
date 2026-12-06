@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (port is a patch series, not a submodule) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (phase 0 spike results) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -21,7 +21,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 
 | # | Gap | Kind | Blocks | Estimate | Parity |
 |---|---|---|---|---:|---|
-| G1 | `fs/` does not yet compile for Windows | port | phase 0 | 8–25 h | [parity](parity.md#port-surface) |
+| G1 | `fs/` does not yet compile for Windows | port | phase 0 | ≈1 h (actual, spike) | [parity](parity.md#port-surface) |
 | G2 | OS port: threads, time, memory, stubs | port | phase 1 | 30–80 h | [os-backend](contracts/os-backend.md) |
 | G3 | Sync primitives and C libraries (liburcu, lz4, zlib, zstd) | port | phase 1 | 30–90 h | [os-backend](contracts/os-backend.md) |
 | G4 | Read-only block-device backend | port | phase 1 | 15–40 h | [os-backend](contracts/os-backend.md) |
@@ -41,52 +41,78 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 ## Port gaps
 
 ### G1. `fs/` does not yet compile for Windows
-- **Missing:** nothing has been built for `x86_64-pc-windows-gnu`. `bcachefs-tools/` is a gitignored
-  clone; the port will be a patch series (`patches/`) on `UPSTREAM`, and CI's port jobs skip until it exists.
-- **Evidence:** upstream selects its OS port with one line pair in `fs/mod.rs`
-  (`#[cfg_attr(kernel, path = "../os/linux_kernel/mod.rs")]` and
-  `#[cfg_attr(not(kernel), path = "../os/linux_user/mod.rs")]`, lines 222–224), so a third port is
-  structurally possible. `fs/` is ~192k lines of Rust, `os/` ~169k (including the kernel port and
-  vendored code), `src/` ~28k. `fs/mod.rs` also calls `std::os::unix::ffi::OsStrExt` in
-  `path_to_cstr` (userspace only), which will not exist on Windows.
-- **Done when:** the spike report (PORT-0-2) lists every error by module, the hook (PORT-0-3) is a
-  handful of lines, and `fs/` compiles for the target with every stub listed (PORT-0-4).
-- **Impact:** blocks everything. The spike's real output is a decision: is the port small enough to
-  upstream, or does it need changes in `fs/` that Kent would have to accept first?
+- **Status:** the spike (2026-12-06) is done for `fs/`: `cargo check --target x86_64-pc-windows-gnu -p
+  bcachefs-kernel` passes at 11c35f7 with the patch series in `patches/`, with stubs. The CLI crate
+  (`bcachefs`, `src/`) does not build: 286 errors, below. Spike report: `log/devlog.md`.
+- **What the series changes outside `os/windows_user/`:** 12 upstream files, +57/−20 lines (plus 11
+  lines of `Cargo.lock`): the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
+  tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`), `futex/lib.rs` (a `#[path]` to
+  `os/windows_user/futex.rs`), `os/linux_user/shim/build.rs` (on Windows, copy
+  `os/windows_user/shim_bindings.rs` instead of running bindgen), and five `fs/` spots that name
+  unix-only std or `rustix` (`util/os_str.rs`, `errcode.rs`, `mod.rs` `path_to_cstr`,
+  `util/mod.rs` plymouth, `util/prompt.rs`) plus one shared file (`os/linux_kernel/file.rs`) and one
+  test (`posix/dev.rs`). That is wider than "a hook and Cargo tables": the owner may want the
+  `fs/` spots reviewed (TOOL-10 gate wording).
+- **Errors met, in order** (exact counts from `cargo check --keep-going`):
+  1. Dependencies that never reach `fs/`: `bcachefs-futex` 6 (`rustix::thread`, `rustix::time`,
+     `libc::syscall`, `SYS_futex`), `linux-keyutils` 13 (`libc::EKEYREVOKED`, `ENOKEY` ...),
+     `io-uring` 53, and the `bcachefs-shim` build script (`pkg-config has not been configured to
+     support cross-compilation`: liburcu, zlib, lz4, zstd). Fixed by dependency gating and the shim
+     branch.
+  2. `bcachefs-kernel`: 177 errors, by module: `os/linux_user/compress.rs` 46 and `fs/data/compress.rs`
+     34 (C codec constants), `blkdev.rs` 34, `rcu.rs` 11, `stacktrace.rs` 10, `util/prompt/userspace.rs`
+     9, `sched.rs` 7, `srcu.rs` 5, `kernel.rs`/`alloc.rs` 3 each, `plymouth.rs`, `errcode.rs`,
+     `shrinker.rs` 2 each, one each in `os_str.rs`, `mod.rs`, `util/rcu.rs`, `util/rcu_pending.rs`,
+     `btree/trans.rs`, `spinlock.rs`, `percpu.rs`, `keyring.rs`, `file.rs`. All cleared; `fs/` itself
+     needed no logic change, only the five spots above.
+  3. The `bcachefs` binary: 286 errors in 36 files of `src/`, all Linux-isms: `rustix` (273 mentions),
+     `libc` (46), `std::os::fd` (29), `fuser` (28), `fiemap` (18), `rsblkid` (6). Worst files:
+     `commands/fusemount.rs` 44, `copy_fs.rs` 34, `wrappers/handle.rs` 26, `wrappers/bdev.rs` 17,
+     `util.rs` 17, `commands/migrate.rs` 17, `commands/damage.rs` 16, `commands/mount.rs` 13.
+     `crossterm` needs its `windows` feature; `fiemap` and `rsblkid-sys` and `fuser` do not build.
+- **Done when:** PORT-0-1 to PORT-0-4 are done (they are; see the scorecard). The remaining question
+  is the CLI: carve a subset or write a front end (G5, architecture open decision 1).
+- **Impact:** phase 0's real output: the engine is small to port (+57/−20 lines in 12 upstream files,
+  everything else a new directory); the CLI is where the work is.
 
 ### G2. OS port: threads, time, memory, stubs
-- **Missing:** `os/windows_user` does not exist. The modules `fs/` needs from an OS port are listed
-  in [os-backend](contracts/os-backend.md) (about 40, counted from `os/linux_user/mod.rs`).
-- **Evidence:** Linux userspace implements them with futex, `gettid`, signals, `/proc`, `mmap` and
-  `rustix` (`sched`, `kernel`, `percpu`, `shrinker`, `stacktrace`). Windows needs equivalents
-  (`WaitOnAddress`, threads, `VirtualAlloc`, `QueryPerformanceCounter`) or honest stubs. Much of the
-  rest is already portable: `alloc`, `slab`, `crypto` (RustCrypto), `lockdep`, `jump_label`,
-  `posix_acl` and `printk` are plain Rust or no-ops, so the real work is smaller than the module count.
-- **Impact:** blocks phase 1. Stubs must fail loudly (an error naming the module), never silently
-  succeed.
+- **Status:** `os/windows_user` exists (2,721 lines, 15 files). Of its 42 module declarations (one is `sys`), 31 are
+  `#[path]` reuses of `linux_user` / `linux_kernel` / shared files that compile unchanged on Windows
+  (`alloc`, `slab`, `crypto`, `checksum`, `lockdep`, `jump_label`, `posix_acl`, `printk`, `mutex`,
+  `rwsem` ...). Six are copies of `linux_user` files that differ only in their imports
+  (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`, `workqueue`: 2,052 of the 2,721 lines, because
+  rustix is Unix-only and a `#[path]` file cannot be edited); they route through `sys.rs`.
+  `sys.rs` is the one layer over Windows: futex wait/wake, `sysinfo`, `clock_gettime`, `mmap_anonymous`
+  fail loudly (`unimplemented!` naming the Win32 call); `gettid` is a per-thread counter.
+- **Ask for upstream:** the six copies would not exist if `linux_user` named its rustix calls through
+  one small module; that is a patch to propose, not to make silently (phase 4).
+- **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.
+- **Estimate:** unchanged (30–80 h); the skeleton took about half an hour, the remaining work is the
+  Win32 bindings and their tests.
 
 ### G3. Sync primitives and C libraries
-- **Missing:** replacements for `mutex`, `rwsem`, `spinlock`, `percpu_rwsem`, `rcu`, `srcu`, which
-  upstream builds on pthreads, futexes and **liburcu**, and a Windows build of the C libraries the
-  shim binds.
-- **Evidence:** `os/linux_user/shim/build.rs` runs bindgen over `wrapper.h`, which includes
-  `urcu.h`, `lz4.h`, `lz4hc.h`, `zlib.h`, `zstd.h` and `zstd_errors.h` (`RCU_MEMBARRIER` flavour,
-  `_LGPL_SOURCE`). The compression code (`compress.rs`) and checksums (`checksum.rs`) sit on these.
-  Options: build the C libraries with MinGW, use pure-Rust crates for compression, or implement RCU
-  as a Rust library with the same API. Choosing is a decision for `decisions.md`.
-- **Impact:** blocks phase 1. Compression is on the critical path of reading real filesystems
-  (zstd and lz4 are common defaults).
+- **Status:** Windows needs no liburcu or C codecs to compile: the shim's `build.rs` copies
+  `os/windows_user/shim_bindings.rs` (hand-written `rcu_head`, `urcu_gp_poll_state`, the RCU entry
+  points as loud stubs, zlib/zstd constants) instead of running bindgen; `compress.rs` is a loud stub
+  of the lz4/zlib/zstd surface. `mutex`, `rwsem`, `percpu_rwsem` reuse linux_user's parking_lot-based
+  files unchanged. What is not done: RCU itself, and all three codecs.
+- **Why the C route is expensive:** there is no cross `pkg-config` for the windows-gnu target on the
+  box, and no MinGW build of liburcu (liburcu has no Windows port), zlib, lz4 or zstd.
+  Pure-Rust decompressors are enough for the read-only phases (compression is write-side), so the
+  recommendation is Rust crates for decompression and a Rust RCU; see
+  [architecture](architecture.md#open-decisions).
+- **Tests that hit the RCU stub today:** `os::bio::iter::tests::{ranges_and_chunks,
+  remapping_ends_with_its_borrow}` (`call_rcu`), under Wine.
+- **Impact:** blocks phase 1. Compression is on the critical path of reading real filesystems.
 
 ### G4. Read-only block-device backend
-- **Missing:** a `blkdev`/`bio` implementation for Windows. Upstream uses `io_uring`, `ioctl` and
-  `rustix` (`os/linux_user/blkdev.rs`).
-- **Evidence:** none yet; see the sector-size rule in [architecture](architecture.md#design-rules).
+- **Status:** `os/windows_user/blkdev.rs` has the surface `fs/` uses (21 items, from the compile
+  errors) as stubs: `open_by_path`, `submit_bio` and the size queries fail loudly. `fs/` never names
+  `BlockDevice::fd()`; only `src/` does, so the backend can use a Windows handle internally.
 - **Done when:** images open through ordinary file I/O, raw devices through `CreateFileW` on
   `\\.\PhysicalDriveN` opened read-only with sector-aligned reads, and no write path is compiled in
   until phase 5 (SAFE-1).
 - **Impact:** blocks phase 1 (images) and phase 3 (devices).
-
-## Front-end gaps
 
 ### G5. Image reader
 - **Missing:** the first user-visible program: `show-super`, list, stat, cat, export a tree, on an
@@ -188,3 +214,4 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | 2026-12-05 | major | First version: 16 gaps, ranked by the phase they block, with upstream facts read at 11c35f7 |
 | 2026-12-05 | minor | G7: fuzz CI workflow follow-up, deferred until parsing code exists |
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
+| 2026-12-06 | major | Phase 0 spike results: G1 closed for `fs/`, G2–G4 evidence from the skeleton, CLI blockers counted |

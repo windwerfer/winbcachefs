@@ -1,19 +1,21 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (port is a patch series, not a submodule) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (spike findings for compression and RCU) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
 one of them.
 
-## Current state (2026-12-05)
+## Current state (2026-12-06)
 
 What exists on `main` today.
 
-- **No port code yet.** The repository is the control plane only: agent rules ([AGENTS.md](../AGENTS.md)),
+- **Port code exists as a patch series** (`patches/`, spike 2026-12-06): `bcachefs-kernel` passes
+  `cargo check` for `x86_64-pc-windows-gnu` with stubs; the `bcachefs` CLI does not build (G1). Besides
+  that, the repository is the control plane: agent rules ([AGENTS.md](../AGENTS.md)),
   decisions, glossary, run scripts, an `xtask` crate (CI gate, hygiene checks, unsafe report,
-  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04); the port will be a patch series
-  (`patches/`) on the pin in `UPSTREAM`, and CI's port jobs skip with a stated reason until it exists.
+  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04); `scripts/apply-patches.sh` rebuilds
+  it from `UPSTREAM` + `patches/`, and CI's port jobs run on that.
 - **Upstream shape** (read at the pin): `fs/` ~192k lines of Rust, `os/` ~169k lines across the
   kernel and userspace ports and vendored code, `src/` ~28k lines of the `bcachefs` command line.
   The OS port is selected in `fs/mod.rs`; `os/linux_user` declares 41 modules
@@ -76,9 +78,17 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
    write a small front end of our own over `fs/`. `src/` depends on `libc`, `rustix`,
    `linux-keyutils`, `fuser`, `rsblkid` and udev; a subset needs those cut. Decide after the
    phase 0 spike.
-2. **Compression libraries.** MinGW-built C libraries through the existing bindgen shim, or Rust
-   crates (G3). Prefer whichever keeps the diff in upstream's files smallest.
-3. **RCU.** A Rust implementation with upstream's API, or a MinGW build of liburcu (G3).
+2. **Compression libraries.** *Spike finding (2026-12-06):* the box has no MinGW build of zlib, lz4 or
+   zstd and no cross `pkg-config`; the shim now compiles on Windows without them (`shim_bindings.rs`).
+   Read-only phases need only decompression, which pure-Rust crates cover; **recommendation: Rust
+   decompressors first** (owner/manager to confirm; a new dependency needs a licence check), compression
+   stays a loud stub until phase 5. Original options: MinGW-built C libraries through the bindgen shim,
+   or Rust crates (G3). Prefer whichever keeps the diff in upstream's files smallest.
+3. **RCU.** *Spike finding:* liburcu has no Windows port, so "a MinGW build" is not an option; the RCU
+   entry points (`rcu_read_lock`, `call_rcu`, `synchronize_rcu`, polling) are stubs in
+   `os/windows_user/shim_bindings.rs` and two tests under Wine already reach `call_rcu`. **Recommendation:
+   a small Rust RCU with upstream's API** (reader counters plus a callback queue run after a grace period)
+   behind the same entry points, so `os/linux_user/{rcu,srcu}.rs` stay reused unchanged. Open.
 4. **WinFsp.** Licence compatibility with GPL-2.0-only, then WinFsp versus ProjFS versus Dokan (G9).
    The owner decides.
 5. **Snapshots on Windows.** How subvolumes and snapshots appear in a drive letter (G8).
@@ -90,3 +100,4 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
 |---|---|---|
 | 2026-12-05 | major | First version: current state, parts, design rules, oracle, open decisions |
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
+| 2026-12-06 | major | Phase 0 spike: compression and RCU open decisions informed; current state updated |
