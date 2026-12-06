@@ -1,3 +1,65 @@
+# HANDOFF: CI green after the phase 0 push (2026-12-06)
+
+## Goal
+Brief: prompts/ci-green (commit 16e8187). Fix the four CI failures on 76146d0 (cargo audit, native
+port tests, Wine tests, windows-latest MSVC) without hiding unknown failures; small wording cleanup.
+
+## Done
+- **cargo audit** (`.github/workflows/audit.yml`): our workspace lockfile is still audited with no
+  ignores. The upstream lockfile step passes `--ignore RUSTSEC-2026-0385` (ctutils) and
+  `--ignore RUSTSEC-2026-0486` (rustix), each with a link in the workflow comment, a `::warning`
+  and a job-summary line per ignore, and docs/gaps.md G17. chrono/paste/clipboard-win stay warnings.
+  Locally (cargo-audit 0.22.2): upstream lockfile exits 0 with the two ignores, 1 without; ours 0.
+  Note: locally rustix shows as "unsound" (warning), ctutils as the one vulnerability.
+- **port-native** (`ci.yml`): `cargo test --locked -- --exact --skip backtrace_test::backtrace_current
+  --skip backtrace_test::backtrace_other_thread`. Both panic "attempt to subtract with overflow" at
+  `os/linux_user/stacktrace.rs:182:43` on a pure 11c35f7 checkout too (throwaway clone in
+  /var/tmp/bcw/pure-11c35f7, `cargo +1.100.0 test --locked --bin bcachefs backtrace_test`: 2 failed).
+  Upstream-issue candidate (G17); upstream code untouched.
+- **port-wine** (`ci.yml`) and the Build Wine smoke: runner `wine` (Debian/Ubuntu ship no
+  `/usr/bin/wine64`; the `wine` wrapper picks `/usr/lib/wine/wine64`), packages `wine wine64`, a
+  fresh `WINEPREFIX=$RUNNER_TEMP/wineprefix` from `wine wineboot --init` (tried headless on this box
+  with a temp prefix: works, one harmless syswow64 message). Exact skip list: `no_torn_reads`, the two
+  `os::bio::iter` call_rcu stub tests (G3, G17); any other failure fails the job.
+- **port-windows-msvc** (`ci.yml`): apply step now `shell: bash` (pwsh did not run the script), and
+  `git config --global core.autocrlf false` before checkout so `UPSTREAM`, the scripts, patches and
+  the upstream clone keep LF. Kept strict: a local `cargo check --target x86_64-pc-windows-msvc -p
+  bcachefs-kernel` from Linux passes; the Windows runner itself was not available to me.
+- **Build `port-windows`** (would turn red once audit passes, so in scope): the engine release cross
+  build must pass; the `bcachefs.exe` build is `continue-on-error` (known 286 errors, G1/G5) and the
+  Wine smoke and artifact run only when it builds; a warning says why otherwise (G17).
+- Cleanup: fork/submodule wording in `Cargo.toml`, `deny.toml`, glossary "Port branch"; TOOL-11 done
+  (first gated session ran, ~20 min); spike devlog and G1 actual corrected to ~20 min (06:25-06:45
+  UTC; the box clock was Europe/Berlin). `docs/development.md` points at G17.
+
+## Decisions (mine)
+- Upstream ignores live as `--ignore` flags in the workflow, not in `deny.toml` (that is our workspace
+  only) nor `.cargo/audit.toml` (would also apply to our own lockfile).
+- Build's bcachefs.exe step is attempted and allowed to fail rather than removed, so it comes back
+  by itself with G5.
+
+## Open
+- The previous section's NEED_MANAGER questions (upstream diff width, compression/RCU dependencies,
+  CLI shape) are still unanswered; nothing here depends on them.
+- If `port-windows-msvc` fails on the runner on real code, mark it `continue-on-error` and add it to
+  G17 (not observed; no Windows here).
+- Untested here: anything on GitHub runners. Only actionlint 1.7.12 and the local commands below ran.
+
+## Verify
+`actionlint`; `cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && scripts/verify.sh 0`.
+Ran locally, in `bcachefs-tools/` with `CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target`: the CI
+native command (`cargo build --locked`, then the test with the two skips): exit 0, bin tests 56
+passed / 1 ignored / 2 filtered out, lib 138 passed. The CI Wine command (box prefix
+/var/tmp/bcw/wineprefix, runner `wine`): exit 0, 131 passed / 3 filtered out, doctests 28 passed.
+
+## Commits
+See `git log` after 16e8187 (workflow fixes; docs and cleanup; handoff).
+
+## Next step
+Push (manager), watch CI and Build on the new head; then the NEED_MANAGER answers above, then G3.
+
+---
+
 # HANDOFF: phase 0 cross-compile spike (2026-12-06)
 
 ## NEED_MANAGER
