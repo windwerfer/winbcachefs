@@ -284,6 +284,8 @@ jobs:
             liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
             gcc-mingw-w64-x86-64 wine wine64
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          # Wine 10 on Ubuntu 26.04: wineserver lives here, not in /usr/bin.
+          echo /usr/lib/x86_64-linux-gnu/wine >> "$GITHUB_PATH"
       - name: Create the Wine prefix
         run: |
           echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
