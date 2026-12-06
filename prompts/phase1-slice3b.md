@@ -36,7 +36,12 @@ A. **New contract.** `docs/contracts/code-quality.md` with the paragraph above (
    concrete rules that follow from it (what "shortcut" means here: copy-paste of upstream files,
    hacks and workarounds without a recorded reason, TODO-papering, overly broad `unsafe`, ignored
    errors; how the minimal-diff rule and the better-design exception are weighed: record each
-   exception in decisions.md). Reference it from AGENTS.md and docs/agents/decisions.md (a dated
+   exception in decisions.md). Add the comment rule (owner's addition): no comments in code unless
+   truly necessary or clearly helpful, for example a non-obvious invariant, a safety argument for
+   `unsafe`, or a link to the upstream behaviour being mirrored. Notes, rationale and design
+   discussion go into docs/agents (the AI docs), not into the code. The rule applies to our own
+   code (crates/, xtask/, fuzz/, scripts/, os/windows_user and the new files of the series), not to
+   upstream files. Reference it from AGENTS.md and docs/agents/decisions.md (a dated
    decision entry). Contracts keep their revision table; no other document gets one.
 B. **Replace the copied modules instead of drift-checking them (supersedes slice 3 item 2).**
    `os/windows_user/{percpu,sched,workqueue,shrinker,spinlock,kernel}.rs` are copies of the
@@ -73,7 +78,11 @@ D. **Shortcut audit.** Audit the whole port for shortcuts like the copied module
    (crates/, xtask/, fuzz/), `os/windows_user`, the scripts (scripts/, scripts/corpus/), the CI
    workflows, and the patch series. Look for copy-paste, hacks and workarounds without a recorded
    reason, TODO-papering, overly broad `unsafe`, ignored errors, magic numbers, duplicated logic.
-   Fix the clear ones (one commit per fix or per small group, gates run). List the rest, with
+   Include a comment cleanup pass over our own code under the comment rule of A: delete comments
+   that restate the code, narrate history or hold design discussion; move any rationale worth
+   keeping into docs/agents (decisions.md or the topic doc); keep invariants, safety arguments for
+   `unsafe` and upstream-behaviour links. Do not touch comments in upstream files. Behaviour must be
+   unchanged (gates run). Fix the clear ones (one commit per fix or per small group, gates run). List the rest, with
    file, line, why it is a shortcut, the proposed fix and its size, in `docs/agents/shortcut-audit.md`.
 E. **Quality review.** Read-only (no code changes in this step): a code-quality review of coding
    style, maintainability and elegance, judged by the standard of what Kent Overstreet would accept
