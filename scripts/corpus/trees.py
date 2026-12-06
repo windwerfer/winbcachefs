@@ -162,8 +162,9 @@ def gen(row, kind, d):
     rng = random.Random("%s/%d" % (row, SEED))
     os.umask(0o022)  # directory and FIFO modes in the manifest are the generator's, not the host's
     GENERATORS[kind](tree, rng)
-    # directories last, deepest first, so adding their entries does not move them
-    for dirpath, _, _ in sorted(os.walk(tree), key=lambda w: -w[0].count(os.sep)):
+    # directories last, deepest first, so adding their entries does not move them;
+    # same-depth order is the path, not readdir (which differs between hosts)
+    for dirpath, _, _ in sorted(os.walk(tree), key=lambda w: (-w[0].count(os.sep), w[0])):
         if dirpath != tree:
             t = mtime_ns(rng)
             os.utime(dirpath, ns=(t, t))
