@@ -6,37 +6,57 @@ slice 3b finish brief). Earlier slice 3b state (C4/C5 committed as 9b033a3, 3ede
 5bbf767) is in git; this section replaces the old top note.
 
 ## Done (committed)
-- D, the fixes (each gated; see docs/agents/shortcut-audit.md "Fixed"):
-  08ae8b7 series: prompt.rs EOF blank line, FILE_SHARE_* from windows-sys, one EIO arm
-  (fresh apply tree f838f6f4); 484760f series: compress.rs copied() (fresh apply tree
-  0b40ed3d612a035dfaf165a76df346e638aa1f28, the current one); 8309abd bcw: export no longer panics
-  on an mtime the host cannot hold (Wine panic shown, regression test); 6a5c5e0 bcw:
-  SubvolInum::ROOT, kind() once; de21fbb fuzz: Class::CODES (exit 8 was a false crash);
-  49df22b CI/corpus comments, G17 records the runner workarounds; c0039a4 shortcut-audit.md,
-  TOOL-3 back to partial (CI's unsafe report never sees the port).
-- D, the register: docs/agents/shortcut-audit.md (open items U1-U5, D1-D13, W1-W6, E1-E7).
+- D, fixes (each gated; list in docs/agents/shortcut-audit.md "Fixed"):
+  - 08ae8b7 series: prompt.rs EOF blank line, FILE_SHARE_* from windows-sys (new feature
+    Win32_Storage_FileSystem in 0010), one EIO arm. Fresh apply tree f838f6f4.
+  - 484760f series: compress.rs copied() once instead of three copies. Fresh apply tree
+    0b40ed3d612a035dfaf165a76df346e638aa1f28 (the current one).
+  - 8309abd bcw: export panicked on Windows for an mtime past FILETIME's end (shown under Wine:
+    "overflow when adding duration to SystemTime"); host_time() + regression test.
+  - 6a5c5e0 bcw: SubvolInum::ROOT, kind() once per entry (an error was swallowed).
+  - de21fbb fuzz: clean exits from Class::CODES (exit 8 was reported as a crash).
+  - 49df22b CI/corpus: restating and history comments gone; G17 records the runner workarounds
+    (ubuntu-26.04, Wine 10 wineserver PATH, posix MinGW, crt-static).
+  - c0039a4 docs/agents/shortcut-audit.md (open: U1-U5, D1-D13, W1-W6, E1-E7); TOOL-3 back to
+    partial: CI's unsafe report never applies the series, so it scans xtask only (U1).
+- E: 8dbf7e2 docs/agents/quality-review.md (verdict + H1-H3, M1-M8, L1-L11).
 
-## In progress
-- Differential on the final bcw (gate for 8309abd/6a5c5e0): log /var/tmp/bcw/logs/d-corpus.log,
-  results /var/tmp/bcw/s3check/corpus-results-d.toml (must be 15 images, >= 10469 checks).
-- Hostile rerun: not started yet (starts after the differential). Final bcw.exe already copied to
-  /var/tmp/bcw/hostile4/bcw.exe (sha256 8c67cf61...). Command (from the repo root):
-  `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u scripts/corpus/corpus.py
-  hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
+## Tested (this box, Wine 10)
+Wine engine tests 150 passed (+28 in the second binary) after each series fix; bcw clippy ok,
+tests 10 native + 10 Wine; fuzz superblock target 20 seeded mutations clean; differential on the
+final bcw: 15 images, 10469/10469 (/var/tmp/bcw/logs/d-corpus.log); actionlint clean; cargo xtask ci
+and verify ok. Native engine tests not rerun: no Linux-compiled file changed (series edits are in
+os/windows_user and the windows target table only).
+
+## Hostile rerun (running in the background; collect it)
+- bcw.exe: /var/tmp/bcw/hostile4/bcw.exe = the final build (sha256 8c67cf61..., HEAD's crates/bcw
+  and series; nothing after 6a5c5e0 changed bcw). Started 22:11 UTC, about 50 min.
+- Command, from the repo root (a rerun resumes from state.jsonl; do not start a second one while
+  it runs): `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I -u
+  scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify /var/tmp/bcw/hostile4/bcw.exe
   /var/tmp/bcw/hostile4/hostile-results.toml /var/tmp/bcw/hostile4/state.jsonl > /var/tmp/bcw/hostile4.log 2>&1 &`
-- E (docs/agents/quality-review.md): not written yet.
+- Results: /var/tmp/bcw/hostile4.log, /var/tmp/bcw/hostile4/hostile-results.toml. If 480/480
+  clean, copy it to scorecard/hostile-results.toml, `cargo xtask verify`, commit.
+
+## Decisions (mine)
+- export: an mtime the host cannot hold is not set and is reported on stderr (was: clamp/panic).
+- The series fixes went in as fixups of the patch that introduced each line (autosquash), so the
+  series shape is unchanged.
 
 ## Open
-- The shortcut-audit open items; D1 and D2 need a better-design-exception decision (manager).
+- Shortcut audit, open items; U1 (unsafe report hollow) and U2/U3 (xtask gates that pass on
+  error) first. D1 (futex/sys WaitOnAddress) and D2 (prompt.rs copies) need the better-design
+  exception, so a decisions.md entry: manager.
+- Quality review H1-H3 (series polish, about half a day), then M1, M6-M8.
 - WinFsp licence online check (Thomas).
 
 ## Verify
-`cargo xtask ci && cargo xtask verify`; Wine engine tests (150 passed after 484760f); bcw tests
-10 native + 10 Wine; fresh apply at the pin gives tree 0b40ed3d.
+`cargo xtask ci && cargo xtask verify`; `scripts/verify.sh 1` (full: engine native + Wine, bcw,
+differential, hostile); fresh apply at the pin must give tree 0b40ed3d.
 
 ## Next step
-Finish the differential, start the hostile run, write E, commit; then the shortcut-audit items
-U1-U5 first.
+Collect the hostile result (above). Then a session on quality-review H1-H3 plus shortcut-audit
+U1-U3.
 
 ---
 
