@@ -1,4 +1,4 @@
-From bac3e2a995b816a33de50fed29fa90f19091544e Mon Sep 17 00:00:00 2001
+From 52302816cb4a5740319dd0dc57eaaf5b2a84a0e1 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: lz4, zlib and zstd decompression in Rust
@@ -10,22 +10,22 @@ at 8 MiB. Tested against data Linux's liblz4, zlib and libzstd made, and
 against those truncated and bit-flipped. Compressing stays a loud stub:
 it is write support.
 ---
- os/windows_user/compress.rs             | 163 ++++++++++++++++++++----
- os/windows_user/compress_tests.rs       | 113 ++++++++++++++++
+ os/windows_user/compress.rs             | 162 ++++++++++++++++++++----
+ os/windows_user/compress_tests.rs       | 113 +++++++++++++++++
  os/windows_user/testdata/seeded.deflate | Bin 0 -> 1132 bytes
  os/windows_user/testdata/seeded.lz4     | Bin 0 -> 1086 bytes
  os/windows_user/testdata/seeded.zst     | Bin 0 -> 1081 bytes
- 5 files changed, 252 insertions(+), 24 deletions(-)
+ 5 files changed, 251 insertions(+), 24 deletions(-)
  create mode 100644 os/windows_user/compress_tests.rs
  create mode 100644 os/windows_user/testdata/seeded.deflate
  create mode 100644 os/windows_user/testdata/seeded.lz4
  create mode 100644 os/windows_user/testdata/seeded.zst
 
 diff --git a/os/windows_user/compress.rs b/os/windows_user/compress.rs
-index 16e1496..27ecdbf 100644
+index 16e1496..95a8650 100644
 --- a/os/windows_user/compress.rs
 +++ b/os/windows_user/compress.rs
-@@ -1,9 +1,11 @@
+@@ -1,9 +1,22 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! The kernel's lz4, zlib and zstd APIs. Linux binds liblz4, libz and
@@ -38,10 +38,21 @@ index 16e1496..27ecdbf 100644
 +//! which this port hasn't got: it fails loudly. A codec reads its input out
 +//! of the volatile buffer first, so it never reads bytes that change under
 +//! it, and writes its output in with one copy.
++
++use crate::util::volatile::{Out, VolatileSlice};
++
++fn copied<'a, E>(src: VolatileSlice<'_>, dst: Out<'a>,
++                 decode: impl FnOnce(&[u8], &mut [u8]) -> Result<usize, E>) -> Result<VolatileSlice<'a>, E> {
++    let mut input = vec![0u8; src.len()];
++    src.copy_to_slice(&mut input);
++    let mut out = vec![0u8; dst.len()];
++    let n = decode(&input, &mut out)?;
++    Ok(dst.sub(0..n).copy_from_slice(&out[..n]))
++}
  
  pub mod lz4 {
      use crate::util::volatile::{Out, VolatileSlice};
-@@ -16,25 +18,84 @@ pub mod lz4 {
+@@ -16,25 +29,80 @@ pub mod lz4 {
      pub fn compress_dest_size<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>])
          -> (Option<VolatileSlice<'a>>, usize)
      {
@@ -54,9 +65,8 @@ index 16e1496..27ecdbf 100644
      {
 -        unimplemented!("windows_user: lz4 compression is not bound")
 +        unimplemented!("windows_user: lz4 compression is write support, not in this port")
-     }
- 
--    pub fn decompress_safe_partial<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _target: usize)
++    }
++
 +    fn length(src: &[u8], pos: &mut usize, mut n: usize) -> Option<usize> {
 +        if n == 15 {
 +            loop {
@@ -106,19 +116,16 @@ index 16e1496..27ecdbf 100644
 +            o = end;
 +        }
 +        (o >= target).then_some(o)
-+    }
-+
+     }
+ 
+-    pub fn decompress_safe_partial<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _target: usize)
 +    /// At least @target bytes of @src, decompressed in @dst - or None if @src
 +    /// is malformed.
 +    pub fn decompress_safe_partial<'a>(src: VolatileSlice<'_>, dst: Out<'a>, target: usize)
          -> Option<VolatileSlice<'a>>
      {
 -        unimplemented!("windows_user: lz4 decompression is not bound")
-+        let mut input = vec![0u8; src.len()];
-+        src.copy_to_slice(&mut input);
-+        let mut out = vec![0u8; dst.len()];
-+        let n = decode(&input, &mut out, target)?;
-+        Some(dst.sub(0..n).copy_from_slice(&out[..n]))
++        super::copied(src, dst, |i, o| decode(i, o, target).ok_or(())).ok()
      }
  }
  
@@ -130,17 +137,14 @@ index 16e1496..27ecdbf 100644
  
      pub const DEF_MEM_LEVEL: i32 = 8;
  
-@@ -48,61 +109,115 @@ pub mod zlib {
+@@ -48,61 +116,107 @@ pub mod zlib {
  
      pub fn deflate<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>], _level: i32,
                         _window_bits: i32, _mem_level: i32, _strategy: i32) -> Option<VolatileSlice<'a>> {
 -        unimplemented!("windows_user: zlib compression is not bound")
 +        unimplemented!("windows_user: zlib compression is write support, not in this port")
-     }
- 
--    pub fn inflate<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
--                       _window_bits: i32) -> Option<VolatileSlice<'a>> {
--        unimplemented!("windows_user: zlib decompression is not bound")
++    }
++
 +    /// A whole stream into @out: raw deflate for negative @window_bits, as
 +    /// zlib's, else with zlib's header and checksum. None unless it ended.
 +    pub(crate) fn decode(src: &[u8], out: &mut [u8], window_bits: i32) -> Option<usize> {
@@ -151,16 +155,15 @@ index 16e1496..27ecdbf 100644
 +        let mut r = Box::new(DecompressorOxide::new());
 +        let (status, _, written) = decompress(&mut r, src, out, 0, flags);
 +        (status == TINFLStatus::Done).then_some(written)
-+    }
-+
+     }
+ 
+-    pub fn inflate<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
+-                       _window_bits: i32) -> Option<VolatileSlice<'a>> {
+-        unimplemented!("windows_user: zlib decompression is not bound")
 +    /// @src inflated in @dst - or None if @src is malformed or didn't end.
 +    pub fn inflate<'a>(src: VolatileSlice<'_>, dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
 +                       window_bits: i32) -> Option<VolatileSlice<'a>> {
-+        let mut input = vec![0u8; src.len()];
-+        src.copy_to_slice(&mut input);
-+        let mut out = vec![0u8; dst.len()];
-+        let n = decode(&input, &mut out, window_bits)?;
-+        Some(dst.sub(0..n).copy_from_slice(&out[..n]))
++        super::copied(src, dst, |i, o| decode(i, o, window_bits).ok_or(())).ok()
      }
  }
  
@@ -171,16 +174,16 @@ index 16e1496..27ecdbf 100644
      use core::mem::MaybeUninit;
 +    use ruzstd::decoding::errors::FrameDecoderError;
 +    use ruzstd::decoding::FrameDecoder;
-+
+ 
+-    pub struct Params;
 +    /// What a frame may ask for: bcachefs's extents are at most 2 MiB
 +    /// (encoded_extent_max), so a bigger window is a hostile image's
 +    /// allocation, refused.
 +    const MAX_WINDOW: u64 = 8 << 20;
  
--    pub struct Params;
 +    /// A level, which compression would take its parameters from.
 +    pub struct Params(#[allow(dead_code)] i32);
- 
++
 +    /// libzstd's, which the level option is checked against.
      pub fn max_clevel() -> i32 {
 -        unimplemented!("windows_user: zstd is not bound")
@@ -250,11 +253,7 @@ index 16e1496..27ecdbf 100644
 -            unimplemented!("windows_user: zstd is not bound")
 +        /// @src, decompressed in @dst.
 +        pub fn decompress<'a>(&mut self, dst: Out<'a>, src: VolatileSlice<'_>) -> Result<VolatileSlice<'a>, u32> {
-+            let mut input = vec![0u8; src.len()];
-+            src.copy_to_slice(&mut input);
-+            let mut out = vec![0u8; dst.len()];
-+            let n = decode(&input, &mut out)?;
-+            Ok(dst.sub(0..n).copy_from_slice(&out[..n]))
++            super::copied(src, dst, decode)
          }
      }
  }
