@@ -1,3 +1,27 @@
+# HANDOFF: phase 1 slice 3b: code-quality contract, sys shim, slice 3 leftovers (2026-12-06, in progress)
+
+## Goal
+Brief: prompts/phase1-slice3b.md (steps 0, A, B, C1-C7, D, E).
+
+## Done (committed)
+- 5094c54 step 0: the slice 3 hang is unreproduced (~2,850 reruns), row rerun clean: 480/480 clean;
+  SAFE-2 done, W7 yes (Wine), hostile floors 480; `corpus.py hostile --rerun ROW`, hang tail logged.
+- d4e2912, 573bb9d step A: docs/contracts/code-quality.md (frozen), AGENTS.md §9, decisions entry.
+- 1aaef27 step B (+ C2 docs): `sys` shim in linux_user/mod.rs (patch 0001), six copies deleted
+  (-2061 lines), drift check removed, canary kept. Fresh apply tree 15a3c8c9 = clone.
+
+## State (uncommitted, in progress; nothing stashed)
+- bcachefs-tools/ clone: C3 percpu reserve/commit (linux_user/mod.rs sys::mm, percpu.rs,
+  windows_user/sys.rs, percpu_tests.rs, fs/Cargo.toml ProcessStatus feature): builds, not yet tested.
+- Repo: C4 (corpus.py --subset, ci.yml port-corpus job), C5 (bcw --max-output/--no-limit, exit 8,
+  bcw-core/src/sparse.rs, corpus output-limit check), C6 (xtask/src/roadmap.rs, scorecard/stage-gates.toml,
+  revision tables cut, AGENTS/claude-loop/decisions text), C7 (docs/winfsp-licence.md, docs/design/*).
+
+## Next step
+Finish and commit C3, C4, C5, C6, C7 in that order; then D (shortcut audit) and E (quality review).
+
+---
+
 # HANDOFF: phase 1 slice 3, stopped by the usage watchdog (2026-12-06, 20:55 +07)
 
 ## Goal
