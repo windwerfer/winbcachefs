@@ -27,12 +27,6 @@ use std::ffi::CString;
 use std::path::Path;
 use std::sync::Once;
 
-/// The root directory: inode 4096 of subvolume 1.
-pub const ROOT: SubvolInum = SubvolInum {
-    subvol: 1,
-    inum: 4096,
-};
-
 /// The most one read asks for: as upstream's tools.
 const MAX_IO: u64 = 1 << 20;
 
@@ -135,6 +129,7 @@ impl Image {
         let fs = self.fs();
         let mut buf = Printbuf::new();
         buf.set_human_readable(true);
+        // upstream's src/wrappers/sb_display.rs
         buf.tabstop_push(44);
         let fields = SbFieldType::ext.bit() | SbFieldType::errors.bit();
         let mut printed = false;
@@ -255,13 +250,14 @@ impl Image {
         Ok(buf[..len].to_vec())
     }
 
-    /// The whole file, in pieces of at most 1 MiB, to @sink.
+    /// The whole file, in pieces of at most MAX_IO, to @sink.
     pub fn read_file(
         &self,
         inum: SubvolInum,
         bi: &InodeUnpacked,
         sink: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
+        // a damaged superblock can say 0, and next_multiple_of(0) panics
         let block = self.fs().block_bytes().max(512);
         let size = bi.bi_size;
         let mut off = 0;
