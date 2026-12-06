@@ -1,4 +1,4 @@
-From c8eb854fb944134a35025732d80f1d717b16ddd3 Mon Sep 17 00:00:00 2001
+From 95443e28ff5235ad362e057f645deb9d0ec187b0 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
@@ -15,8 +15,8 @@ commit charge of 32 threads' chunks: an ignored test, for native Windows.
  os/windows_user/futex.rs        |  50 ++++---
  os/windows_user/mod.rs          |   2 +
  os/windows_user/percpu_tests.rs |  45 +++++++
- os/windows_user/sys.rs          | 230 +++++++++++++++++++++++++++++---
- 4 files changed, 291 insertions(+), 36 deletions(-)
+ os/windows_user/sys.rs          | 229 +++++++++++++++++++++++++++++---
+ 4 files changed, 290 insertions(+), 36 deletions(-)
  create mode 100644 os/windows_user/percpu_tests.rs
 
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
@@ -160,7 +160,7 @@ index 0000000..3d7b1c5
 +    assert!(grown / THREADS < 16 << 20, "a chunk is committed in full");
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 8e5dd6d..2e53f90 100644
+index 8e5dd6d..5d80056 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
 @@ -1,12 +1,16 @@
@@ -184,7 +184,7 @@ index 8e5dd6d..2e53f90 100644
  
      pub enum Flags {
          PRIVATE,
-@@ -17,22 +21,74 @@ pub mod futex {
+@@ -17,22 +21,73 @@ pub mod futex {
          pub tv_nsec: i64,
      }
  
@@ -230,7 +230,7 @@ index 8e5dd6d..2e53f90 100644
 +/// A Windows error as the errno fs/ expects: the one mapping.
 +pub fn errno(e: &std::io::Error) -> Errno {
 +    use std::io::ErrorKind as K;
-+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_EOF,
++    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND,
 +                                         ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
 +                                         ERROR_OUTOFMEMORY, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
 +                                         ERROR_WRITE_PROTECT};
@@ -243,7 +243,6 @@ index 8e5dd6d..2e53f90 100644
 +            ERROR_INVALID_PARAMETER                           => Errno::EINVAL,
 +            ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY       => Errno::ENOMEM,
 +            ERROR_WRITE_PROTECT                               => Errno::EROFS,
-+            ERROR_HANDLE_EOF                                  => Errno::EIO,
 +            _                                                 => Errno::EIO,
 +        };
 +    }
@@ -269,7 +268,7 @@ index 8e5dd6d..2e53f90 100644
  }
  
  pub struct SysInfo {
-@@ -43,8 +99,23 @@ pub struct SysInfo {
+@@ -43,8 +98,23 @@ pub struct SysInfo {
      pub mem_unit:  u32,
  }
  
@@ -294,7 +293,7 @@ index 8e5dd6d..2e53f90 100644
  }
  
  #[derive(Clone, Copy)]
-@@ -59,16 +130,133 @@ pub struct Timespec {
+@@ -59,16 +129,133 @@ pub struct Timespec {
      pub tv_nsec: i64,
  }
  
