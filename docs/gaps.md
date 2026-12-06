@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G3 RCU landed; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU landed; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -77,14 +77,20 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   everything else a new directory); the CLI is where the work is.
 
 ### G2. OS port: threads, time, memory, stubs
-- **Status:** `os/windows_user` exists (2,721 lines, 15 files). Of its 42 module declarations (one is `sys`), 31 are
-  `#[path]` reuses of `linux_user` / `linux_kernel` / shared files that compile unchanged on Windows
-  (`alloc`, `slab`, `crypto`, `checksum`, `lockdep`, `jump_label`, `posix_acl`, `printk`, `mutex`,
-  `rwsem` ...). Six are copies of `linux_user` files that differ only in their imports
-  (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`, `workqueue`: 2,052 of the 2,721 lines, because
-  rustix is Unix-only and a `#[path]` file cannot be edited); they route through `sys.rs`.
-  `sys.rs` is the one layer over Windows: futex wait/wake, `sysinfo`, `clock_gettime`, `mmap_anonymous`
-  fail loudly (`unimplemented!` naming the Win32 call); `gettid` is a per-thread counter.
+- **Status (2026-12-06):** `os/windows_user` reuses 31 linux_user/shared modules by `#[path]` and keeps
+  six import-only copies (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`, `workqueue`, because
+  rustix is Unix-only and a `#[path]` file cannot be edited), routed through `sys.rs`. `sys.rs` is
+  now the one layer over Win32 through `windows-sys` (decision 2026-12-06): futex wait/wake on
+  `WaitOnAddress`/`WakeByAddress*` (also the `futex` crate's port, bytes included), the monotonic
+  clock and jiffies on `QueryPerformanceCounter`, realtime on std's
+  `GetSystemTimePreciseAsFileTime`, `sysinfo` on `GlobalMemoryStatusEx`, `mmap_anonymous` on
+  `VirtualAlloc`, `gettid` on `GetCurrentThreadId`. Win32 errors map to errnos in one function,
+  `sys::errno()`. Tests: `sys::tests` (4, under Wine). The module constructor (`bcachefs_init()`)
+  runs from `.CRT$XCU` (`module.rs`), PE's equivalent of `.init_array`, which never ran on Windows.
+  What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status).
+- **Known limit:** Windows has no overcommit, so a per-thread percpu chunk (256 MiB of address
+  space on Linux, `NORESERVE`) is committed in full. Harmless under Wine; on a real Windows machine
+  with a small page file it may fail with many threads. Measure in phase 2 (G16).
 - **Ask for upstream:** the six copies would not exist if `linux_user` named its rustix calls through
   one small module; that is a patch to propose, not to make silently (phase 4).
 - **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.
@@ -253,3 +259,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | major | Phase 0 spike results: G1 closed for `fs/`, G2–G4 evidence from the skeleton, CLI blockers counted |
 | 2026-12-06 | minor | G17: known CI exceptions (upstream advisories, upstream backtrace test bug, Wine stub skips, no bcachefs.exe); G1 actual corrected to ≈20 min |
 | 2026-12-06 | minor | G3: Rust RCU landed (urcu.rs), G17: the two call_rcu Wine skips dropped |
+| 2026-12-06 | minor | G2: futex, clocks, sysinfo, mmap, gettid over windows-sys; module constructor |

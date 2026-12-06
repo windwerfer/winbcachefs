@@ -1,0 +1,416 @@
+From 3ecbbb9ec79e12e113611694d7fee02a6ea4bd38 Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 08:56:52 +0000
+Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
+ windows-sys
+
+WaitOnAddress()/WakeByAddress*() for the futex crate and sys::futex,
+QueryPerformanceCounter() for the monotonic clock and jiffies,
+GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() for anonymous
+mappings, GetCurrentThreadId() for gettid. Win32 errors map to errnos in
+one function, sys::errno(). windows-sys 0.61 is already in Cargo.lock.
+---
+ Cargo.lock               |   2 +
+ fs/Cargo.toml            |   3 +
+ futex/Cargo.toml         |   3 +
+ os/windows_user/futex.rs |  50 ++++++---
+ os/windows_user/sys.rs   | 218 +++++++++++++++++++++++++++++++++++----
+ 5 files changed, 242 insertions(+), 34 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index c94d8ac..eadd548 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -156,6 +156,7 @@ dependencies = [
+  "bcachefs-errno",
+  "libc",
+  "rustix 1.1.4",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -194,6 +195,7 @@ dependencies = [
+  "sum-refinements",
+  "twox-hash",
+  "uuid",
++ "windows-sys 0.61.2",
+  "zerocopy",
+  "zerocopy-derive",
+  "zeroize",
+diff --git a/fs/Cargo.toml b/fs/Cargo.toml
+index 495d6da..a6db000 100644
+--- a/fs/Cargo.toml
++++ b/fs/Cargo.toml
+@@ -95,3 +95,6 @@ zeroize  = { version = "1", optional = true, features = ["std", "zeroize_derive"
+ rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
+ io-uring = "0.7"
+ linux-keyutils = { version = "0.2", features = ["std"] }
++
++[target.'cfg(windows)'.dependencies]
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+diff --git a/futex/Cargo.toml b/futex/Cargo.toml
+index 3bd6a30..d8726ee 100644
+--- a/futex/Cargo.toml
++++ b/futex/Cargo.toml
+@@ -19,6 +19,9 @@ libc   = "0.2.69"
+ [target.'cfg(all(not(kernel), not(windows)))'.dependencies]
+ rustix = { version = "1.1.4", features = ["thread", "time"] }
+ 
++[target.'cfg(all(not(kernel), windows))'.dependencies]
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Performance", "Win32_System_Threading"] }
++
+ # A sleep's signal, as an errno: the kernel's ERESTARTSYS.
+ [target.'cfg(kernel)'.dependencies]
+ bcachefs-errno = { path = "../errno", default-features = false }
+diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
+index 9de84ac..7abd061 100644
+--- a/os/windows_user/futex.rs
++++ b/os/windows_user/futex.rs
+@@ -1,12 +1,14 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! Windows': WaitOnAddress() and WakeByAddressAll() are the futex here, once
+-//! someone binds them. Until then the waits fail loudly instead of spinning
+-//! or pretending a wake came.
++//! Windows': WaitOnAddress() is the futex here, and wakes go by address as
++//! the syscall's do. It takes a byte as well as a word, so a byte's waiters
++//! wait on the byte itself, where Linux's wait on a bucket's count of wakes.
+ 
++use core::ffi::c_void;
+ use core::sync::atomic::{AtomicU32, AtomicU8};
+-use std::sync::OnceLock;
+-use std::time::Instant;
++use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
++use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
++use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll, WakeByAddressSingle, INFINITE};
+ 
+ pub const TASK_RUNNING:         u32 = 0;
+ pub const TASK_INTERRUPTIBLE:   u32 = 1;
+@@ -20,23 +22,41 @@ pub const TASK_IDLE:            u32 = TASK_UNINTERRUPTIBLE | TASK_NOLOAD;
+ /// Jiffies a second.
+ pub const HZ: usize = 1000;
+ 
++/// The jiffies count: QueryPerformanceCounter()'s, which counts from boot as
++/// the monotonic clock does, and which os/windows_user/sys.rs reads too.
+ pub fn jiffies() -> usize {
+-    static START: OnceLock<Instant> = OnceLock::new();
+-    START.get_or_init(Instant::now).elapsed().as_millis() as usize
++    let (mut count, mut freq) = (0i64, 0i64);
++    unsafe {
++        QueryPerformanceCounter(&mut count);
++        QueryPerformanceFrequency(&mut freq);
++    }
++    (count as u128 * HZ as u128 / freq.max(1) as u128) as usize
+ }
+ 
+-pub(crate) fn wait(_w: &AtomicU32, _expected: u32, _timeout: Option<usize>) -> bool {
+-    unimplemented!("windows_user: futex wait needs WaitOnAddress")
++/// @w at @expected, then sleep, as a futex: false if @timeout (jiffies,
++/// which are milliseconds) ran out. A spurious return is a wake.
++fn wait_on(w: *const c_void, expected: *const c_void, size: usize, timeout: Option<usize>) -> bool {
++    let ms = timeout.map_or(INFINITE, |t| u32::try_from(t).unwrap_or(INFINITE - 1).min(INFINITE - 1));
++    unsafe { WaitOnAddress(w, expected, size, ms) != 0 || GetLastError() != ERROR_TIMEOUT }
+ }
+ 
+-pub(crate) fn wake(_w: *const AtomicU32, _n: usize) {
+-    unimplemented!("windows_user: futex wake needs WakeByAddressAll")
++pub(crate) fn wait(w: &AtomicU32, expected: u32, timeout: Option<usize>) -> bool {
++    wait_on(w.as_ptr().cast(), (&raw const expected).cast(), 4, timeout)
+ }
+ 
+-pub(crate) fn wait_byte(_w: &AtomicU8, _expected: u8, _timeout: Option<usize>) -> bool {
+-    unimplemented!("windows_user: byte futex wait needs WaitOnAddress")
++/// By @w's address alone: it may be gone, and WakeByAddress*() only looks it
++/// up, as the futex syscall does.
++pub(crate) fn wake(w: *const AtomicU32, n: usize) {
++    match n {
++        1 => unsafe { WakeByAddressSingle(w.cast()) },
++        _ => unsafe { WakeByAddressAll(w.cast()) },
++    }
+ }
+ 
+-pub(crate) fn wake_byte(_w: *const AtomicU8) {
+-    unimplemented!("windows_user: byte futex wake needs WakeByAddressAll")
++pub(crate) fn wait_byte(w: &AtomicU8, expected: u8, timeout: Option<usize>) -> bool {
++    wait_on(w.as_ptr().cast(), (&raw const expected).cast(), 1, timeout)
++}
++
++pub(crate) fn wake_byte(w: *const AtomicU8) {
++    unsafe { WakeByAddressAll(w.cast()) }
+ }
+diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
+index 6cd7e1f..1aef51f 100644
+--- a/os/windows_user/sys.rs
++++ b/os/windows_user/sys.rs
+@@ -2,11 +2,16 @@
+ 
+ //! The one layer over the Windows APIs: what linux_user takes from rustix's
+ //! thread, time, system and mm modules, under the same names so the files
+-//! copied from it differ by their imports alone. Nothing here is bound yet:
+-//! every call fails loudly, and the Win32 call that replaces it is named.
++//! copied from it differ by their imports alone. A Win32 failure becomes an
++//! errno in one place, errno().
++
++use crate::util::errno::Errno;
++use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
+ 
+ pub mod futex {
+     use core::sync::atomic::AtomicU32;
++    use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
++                                                 INFINITE};
+ 
+     pub enum Flags {
+         PRIVATE,
+@@ -17,22 +22,74 @@ pub mod futex {
+         pub tv_nsec: i64,
+     }
+ 
+-    pub fn wait(_w: &AtomicU32, _f: Flags, _expected: u32, _to: Option<&Timespec>) -> Result<(), std::io::Error> {
+-        unimplemented!("windows_user: futex::wait needs WaitOnAddress")
++    /// WaitOnAddress(), whose timeout is in milliseconds: rounded up, so a
++    /// wait never ends before it was asked to.
++    pub fn wait(w: &AtomicU32, _f: Flags, expected: u32, to: Option<&Timespec>) -> Result<(), std::io::Error> {
++        let ms = to.map_or(INFINITE, |t| {
++            let ms = (t.tv_sec.max(0) as u64).saturating_mul(1000)
++                .saturating_add((t.tv_nsec.max(0) as u64).div_ceil(1_000_000));
++            u32::try_from(ms).unwrap_or(INFINITE - 1).min(INFINITE - 1)
++        });
++        let ok = unsafe { WaitOnAddress(w.as_ptr().cast(), (&raw const expected).cast(), 4, ms) };
++        match ok != 0 {
++            true  => Ok(()),
++            false => Err(super::last_error()),
++        }
+     }
+ 
+-    pub fn wake(_w: &AtomicU32, _f: Flags, _n: u32) -> Result<usize, std::io::Error> {
+-        unimplemented!("windows_user: futex::wake needs WakeByAddressSingle/All")
++    /// Windows doesn't say how many it woke: 0, which every caller ignores.
++    pub fn wake(w: &AtomicU32, _f: Flags, n: u32) -> Result<usize, std::io::Error> {
++        match n {
++            1 => unsafe { WakeByAddressSingle(w.as_ptr().cast()) },
++            _ => unsafe { WakeByAddressAll(w.as_ptr().cast()) },
++        }
++        Ok(0)
+     }
+ }
+ 
+-/// A number for this thread, unique while it lives: a counter's, as no Win32
+-/// call is bound. Never 0, which task_struct's pid reads as "no task".
++/// GetLastError(), as std's error: timeouts as TimedOut, which rustix's
++/// futex wait gives as ETIMEDOUT.
++pub fn last_error() -> std::io::Error {
++    let e = unsafe { GetLastError() };
++    match e {
++        ERROR_TIMEOUT => std::io::Error::from(std::io::ErrorKind::TimedOut),
++        _             => std::io::Error::from_raw_os_error(e as i32),
++    }
++}
++
++/// A Windows error as the errno fs/ expects: the one mapping.
++pub fn errno(e: &std::io::Error) -> Errno {
++    use std::io::ErrorKind as K;
++    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_EOF,
++                                         ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
++                                         ERROR_OUTOFMEMORY, ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION,
++                                         ERROR_WRITE_PROTECT};
++
++    if let Some(code) = e.raw_os_error() {
++        return match code as u32 {
++            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND       => Errno::ENOENT,
++            ERROR_ACCESS_DENIED                               => Errno::EACCES,
++            ERROR_SHARING_VIOLATION                           => Errno::EBUSY,
++            ERROR_INVALID_PARAMETER                           => Errno::EINVAL,
++            ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY       => Errno::ENOMEM,
++            ERROR_WRITE_PROTECT                               => Errno::EROFS,
++            ERROR_HANDLE_EOF                                  => Errno::EIO,
++            _                                                 => Errno::EIO,
++        };
++    }
++    match e.kind() {
++        K::NotFound         => Errno::ENOENT,
++        K::PermissionDenied => Errno::EACCES,
++        K::InvalidInput     => Errno::EINVAL,
++        K::OutOfMemory      => Errno::ENOMEM,
++        K::TimedOut         => Errno::ETIMEDOUT,
++        _                   => Errno::EIO,
++    }
++}
++
++/// GetCurrentThreadId(): never 0, which task_struct's pid reads as "no task".
+ pub fn gettid() -> i32 {
+-    use core::sync::atomic::{AtomicI32, Ordering};
+-    static NEXT: AtomicI32 = AtomicI32::new(1);
+-    std::thread_local!(static ME: i32 = NEXT.fetch_add(1, Ordering::Relaxed));
+-    ME.with(|me| *me)
++    unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() as i32 }
+ }
+ 
+ pub struct SysInfo {
+@@ -43,8 +100,23 @@ pub struct SysInfo {
+     pub mem_unit:  u32,
+ }
+ 
++/// GlobalMemoryStatusEx(): its page file counts RAM as well, so swap is the
++/// page file less RAM.
+ pub fn sysinfo() -> SysInfo {
+-    unimplemented!("windows_user: sysinfo needs GlobalMemoryStatusEx")
++    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
++
++    let mut m: MEMORYSTATUSEX = unsafe { core::mem::zeroed() };
++    m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
++    if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
++        panic!("windows_user: GlobalMemoryStatusEx() failed: {}", last_error());
++    }
++    SysInfo {
++        totalram:  m.ullTotalPhys,
++        freeram:   m.ullAvailPhys,
++        totalswap: m.ullTotalPageFile.saturating_sub(m.ullTotalPhys),
++        freeswap:  m.ullAvailPageFile.saturating_sub(m.ullAvailPhys),
++        mem_unit:  1,
++    }
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -59,13 +131,35 @@ pub struct Timespec {
+     pub tv_nsec: i64,
+ }
+ 
+-pub fn clock_gettime(_c: ClockId) -> Timespec {
+-    unimplemented!("windows_user: clock_gettime needs QueryPerformanceCounter and GetSystemTimePreciseAsFileTime")
++/// Monotonic: QueryPerformanceCounter(), from boot, as the futex crate's
++/// jiffies() reads it. Realtime: std's, GetSystemTimePreciseAsFileTime().
++pub fn clock_gettime(c: ClockId) -> Timespec {
++    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
++
++    const NSEC_PER_SEC: i128 = 1_000_000_000;
++    let ns: i128 = match c {
++        ClockId::MonotonicCoarse => {
++            let (mut count, mut freq) = (0i64, 0i64);
++            unsafe {
++                QueryPerformanceCounter(&mut count);
++                QueryPerformanceFrequency(&mut freq);
++            }
++            count as i128 * NSEC_PER_SEC / freq.max(1) as i128
++        }
++        ClockId::Realtime | ClockId::RealtimeCoarse => {
++            match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
++                Ok(d)  => d.as_nanos() as i128,
++                Err(e) => -(e.duration().as_nanos() as i128),
++            }
++        }
++    };
++    Timespec { tv_sec: ns.div_euclid(NSEC_PER_SEC) as i64, tv_nsec: ns.rem_euclid(NSEC_PER_SEC) as i64 }
+ }
+ 
+ pub mod mm {
+     use bitflags::bitflags;
+     use core::ffi::c_void;
++    use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE};
+ 
+     bitflags! {
+         pub struct ProtFlags: u32 {
+@@ -79,14 +173,100 @@ pub mod mm {
+         }
+     }
+ 
++    /// VirtualAlloc(), reserved and committed, zeroed as an anonymous mmap
++    /// is. Windows has no overcommit: NORESERVE's address space is charged
++    /// in full (docs/contracts/os-backend.md).
++    ///
+     /// # Safety
+     /// As rustix's: the mapping is the caller's to unmap.
+     pub unsafe fn mmap_anonymous(
+-        _addr: *mut c_void,
+-        _len: usize,
+-        _prot: ProtFlags,
++        addr: *mut c_void,
++        len: usize,
++        prot: ProtFlags,
+         _flags: MapFlags,
+     ) -> Result<*mut c_void, std::io::Error> {
+-        unimplemented!("windows_user: mmap_anonymous needs VirtualAlloc(MEM_RESERVE)")
++        if prot.bits() != (ProtFlags::READ | ProtFlags::WRITE).bits() {
++            return Err(std::io::Error::from(std::io::ErrorKind::Unsupported));
++        }
++        let p = unsafe { VirtualAlloc(addr, len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
++        match p.is_null() {
++            true  => Err(super::last_error()),
++            false => Ok(p),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use core::sync::atomic::{AtomicU32, Ordering::SeqCst};
++    use std::sync::Arc;
++
++    #[test]
++    fn futex_wait_times_out_and_wakes() {
++        let w = AtomicU32::new(0);
++        let to = futex::Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
++        let e = futex::wait(&w, futex::Flags::PRIVATE, 0, Some(&to)).unwrap_err();
++        assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
++        assert_eq!(errno(&e), Errno::ETIMEDOUT);
++
++        // a changed word: no sleep
++        futex::wait(&w, futex::Flags::PRIVATE, 1, None).unwrap();
++
++        let w = Arc::new(AtomicU32::new(0));
++        let w2 = w.clone();
++        let waker = std::thread::spawn(move || {
++            std::thread::sleep(std::time::Duration::from_millis(50));
++            w2.store(1, SeqCst);
++            futex::wake(&w2, futex::Flags::PRIVATE, u32::MAX).unwrap();
++        });
++        while w.load(SeqCst) == 0 {
++            let _ = futex::wait(&w, futex::Flags::PRIVATE, 0, None);
++        }
++        waker.join().unwrap();
++    }
++
++    #[test]
++    fn clocks_move_forward() {
++        let a = clock_gettime(ClockId::MonotonicCoarse);
++        std::thread::sleep(std::time::Duration::from_millis(5));
++        let b = clock_gettime(ClockId::MonotonicCoarse);
++        assert!((b.tv_sec, b.tv_nsec) > (a.tv_sec, a.tv_nsec));
++        assert!((0..1_000_000_000).contains(&b.tv_nsec));
++        // after 2020, before 2200
++        let r = clock_gettime(ClockId::Realtime);
++        assert!(r.tv_sec > 1_577_836_800 && r.tv_sec < 7_258_118_400);
++    }
++
++    #[test]
++    fn memory_and_thread_ids() {
++        let i = sysinfo();
++        assert!(i.totalram > 0 && i.freeram <= i.totalram);
++        let me = gettid();
++        assert_ne!(me, 0);
++        assert_eq!(me, gettid());
++        let other = std::thread::spawn(gettid).join().unwrap();
++        assert_ne!(other, me);
++
++        let len = 1 << 20;
++        let p = unsafe {
++            mm::mmap_anonymous(core::ptr::null_mut(), len, mm::ProtFlags::READ | mm::ProtFlags::WRITE,
++                               mm::MapFlags::PRIVATE | mm::MapFlags::NORESERVE)
++        }.unwrap().cast::<u8>();
++        let s = unsafe { core::slice::from_raw_parts_mut(p, len) };
++        assert!(s.iter().all(|&b| b == 0));
++        s[len - 1] = 1;
++    }
++
++    #[test]
++    fn errors_map_to_errnos() {
++        use std::io::Error;
++        assert_eq!(errno(&Error::from_raw_os_error(2)), Errno::ENOENT);
++        assert_eq!(errno(&Error::from_raw_os_error(5)), Errno::EACCES);
++        assert_eq!(errno(&Error::from_raw_os_error(32)), Errno::EBUSY);
++        assert_eq!(errno(&Error::from_raw_os_error(87)), Errno::EINVAL);
++        assert_eq!(errno(&Error::from_raw_os_error(9999)), Errno::EIO);
++        assert_eq!(errno(&Error::from(std::io::ErrorKind::NotFound)), Errno::ENOENT);
++        assert_eq!(errno(&Error::from(std::io::ErrorKind::Other)), Errno::EIO);
+     }
+ }

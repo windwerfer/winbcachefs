@@ -31,7 +31,7 @@ Crates added under this decision (updated in the commit that adds each):
 
 | Crate | Version | Licence | Last release | Where | Why |
 |---|---|---|---|---|---|
-| (none yet) | | | | | |
+| `windows-sys` | 0.61.2 | MIT OR Apache-2.0 | already in upstream's `Cargo.lock` (pulled in by `anstyle-wincon`, `errno` and others); newest 0.61.x | `fs/`, `futex/` (`cfg(windows)` only) | Microsoft's raw Win32 bindings: `WaitOnAddress`/`WakeByAddress*` (futex), `QueryPerformanceCounter` (clock, jiffies), `GlobalMemoryStatusEx` (sysinfo), `VirtualAlloc` (percpu chunks), `GetCurrentThreadId` (gettid), `GetLastError`. No build script; `raw-dylib` imports through `windows-link`, so nothing to link against |
 
 ## 2026-12-05 (adopted): Claude Code does the programming; the manager pushes to main
 
