@@ -4,10 +4,21 @@
 # result is below its floor or a floor went down. Floors only go up; lowering
 # one is an owner decision (AGENTS.md section 8).
 # Set 2026-12-06 from the first differential run (bcw.exe under Wine 10).
-images = 3
-list_match = 3
-hash_match = 3
-show_super_match = 3
+# Raised 2026-12-06 (slice 2) to the scripts/verify.sh 1 run of that day: 15 images, the unclean
+# row's path checks counted as one so the totals do not depend on where the kill lands.
+images = 15
+list_match = 15
+hash_match = 15
+show_super_match = 15
 refused_correctly = 1
-compressed_rows_verified = 1
-passes = 195
+compressed_rows_verified = 3
+passes = 10466
+images_unchanged = 15
+old_version_rows = 6
+unclean_rows = 1
+casefold_rows = 1
+big_dir_rows = 1
+multi_device_rows = 1
+refused_future = 4
+future_compatible_read = 1
+refused_damaged = 1
