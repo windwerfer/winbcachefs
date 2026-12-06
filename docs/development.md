@@ -40,6 +40,24 @@ Faster loop while iterating: `cargo test -p xtask --test scorecard` runs one tes
 `cargo clippy -p xtask --all-targets -- -D warnings` is the lint half of the gate. Run the whole
 gate before committing.
 
+## The patch series and the Windows build
+
+```sh
+scripts/apply-patches.sh     # bcachefs-tools/ = pin (UPSTREAM) + patches/*.patch, branch windows-user
+# work in bcachefs-tools/, commit there, then:
+scripts/export-patches.sh    # regenerate patches/ from $SHA..HEAD; commit patches/ here
+cd bcachefs-tools
+export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target WINEPREFIX=/var/tmp/bcw/wineprefix WINEDEBUG=-all
+cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel
+cargo test  --target x86_64-pc-windows-gnu -p bcachefs-kernel --no-run   # prints the .exe path
+wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine: image-reader tier only
+```
+
+The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/bcw/upstream-pin
+<pinned sha>`, then `RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/bcw/oracle-target cargo
+build --release` in it (about 1.5 minutes); the worktree has no `rust-toolchain.toml` of ours, hence
+the variable. `no_torn_reads` is a stress test that takes minutes under Wine.
+
 ## Checking upstream facts
 
 Every upstream fact in the docs names the file and SHA it was read at. To re-check after a rebase:

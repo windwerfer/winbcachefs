@@ -1,3 +1,72 @@
+# HANDOFF: phase 0 cross-compile spike (2026-12-06)
+
+## NEED_MANAGER
+1. **Widening the upstream diff (AGENTS.md section 5).** The brief allowed "tiny" edits outside
+   `os/windows_user`; the engine needed 12 upstream files, +57/-20 lines (+11 `Cargo.lock`): the
+   two-line hook, Cargo tables, a `#[path]` in `futex/lib.rs`, a branch in the shim `build.rs`, and
+   one- to ten-line `cfg(windows)` fixes in `fs/{mod,errcode}.rs`, `fs/util/{os_str,mod,prompt}.rs`,
+   `fs/posix/dev.rs` (test only) and `os/linux_kernel/file.rs`. Listed in docs/gaps.md G1.
+   Options: (a) accept as is, the series is local and reversible (**recommended**: none of it
+   touches logic, every spot is a cfg); (b) have me shrink it, e.g. drop the `fs/util/prompt` and
+   `plymouth` edits by moving them into a `cfg` in `os/` (not possible without editing `fs/`);
+   (c) hold until Kent is asked what he accepts (phase 4, owner-led).
+2. **Compression and RCU route (new dependencies, licence check).** Recommendation in
+   docs/architecture.md open decisions 2 and 3: pure-Rust *decompressors* for lz4, zlib and zstd
+   (read-only needs no compression) and a small Rust RCU. No dependency was added this session.
+   Options: Rust crates (needs your licence/dependency OK per crate), MinGW-built C libraries (not on
+   the box; liburcu has no Windows port), or stay stubbed.
+3. **CLI shape** (architecture open decision 1): the `bcachefs` binary has 286 errors in `src/`, all
+   fds/ioctls/FUSE. Carve a subset of upstream `src/`, or write a small front end over `fs/`.
+   Recommendation: a small front end of our own (show-super, list, cat, export) in this repository,
+   leaving `src/` untouched.
+
+## Goal
+Phase 0 spike (brief: prompts/phase0-spike.md): layout follow-through, then get bcachefs-tools
+building for `x86_64-pc-windows-gnu` as far as reasonable and record what stops it.
+
+## Done
+- **Layout (commit 5345111).** `UPSTREAM` (sha 11c35f7035c6becab6132aaeb0d829ade1ce0101, url),
+  `patches/`, `scripts/apply-patches.sh` (shallow clone of the pin if `bcachefs-tools/` is missing,
+  `git am` onto branch `windows-user`, refuses a dirty clone, idempotent) and
+  `scripts/export-patches.sh`. `cargo xtask port-status` is true only with a valid `UPSTREAM` and at
+  least one `patches/*.patch`; CI port jobs, CodeQL and audit run `scripts/apply-patches.sh` instead
+  of `submodules: recursive`. Fork and submodule wording removed from layout, README, ROADMAP,
+  architecture, development, gaps, AGENTS.md section 3 and the scorecard rows. decisions.md untouched.
+  Tested: a fresh shallow clone at the pin plus the patches gave a tree identical to the working
+  clone; a dirty clone is refused; a second run is a no-op. xtask tests added for the pin parser,
+  patch counting and the status gate (all pass).
+- **Port series** (in `bcachefs-tools/` on `windows-user`, exported to `patches/`): hook, `os/windows_user`
+  skeleton (31 modules reused by path, 6 import-only copies, 4 stubs, plus `sys.rs`, `futex.rs`,
+  `prompt.rs`, `shim_bindings.rs`), Cargo gating of Linux-only crates, a test gated off for Windows,
+  a `gettid` counter.
+- **Result.** `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel` passes; native Linux
+  check still passes; the `bcachefs` binary does not build (286 errors in `src/`).
+- **Under Wine** (engine test exe, `--skip no_torn_reads`): 131 passed, 2 failed (RCU stub), 134 listed.
+  Linux oracle built from pure 11c35f7: `/var/tmp/bcw/oracle-target/release/bcachefs`, version 1.39.7.
+- Scorecard PORT-0-1..0-4 done with evidence; ROADMAP phase 0 done; gaps G1-G4 updated; architecture
+  open decisions 2 and 3 informed; spike report and session data in `log/devlog.md`.
+
+## Decisions (mine, recorded)
+- `port-status` gates on `UPSTREAM` + a patch, not on `bcachefs-tools/` existing.
+- The Wine CI job skips `no_torn_reads` (stress test, minutes under Wine); the 2 RCU-stub failures
+  stay red on purpose. The windows-msvc job was not run (no MSVC here) and may be red for other reasons.
+- Six `linux_user` files are copied into `windows_user` (imports only) because `#[path]` files cannot
+  be edited and rustix is Unix-only; asking upstream to route those calls through one module would
+  remove the copies (phase 4).
+- Not done: TOOL-10 (upstream-diff gate) stays missing; a gate that reads the diff against `UPSTREAM`
+  should treat the 12 files above as the allowed list until the owner answers question 1.
+
+## Verify
+`cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && scripts/verify.sh 0`
+(`scripts/verify.sh 0` runs the windows-gnu check of `bcachefs-kernel`: it passes). Rebuild the
+clone: `scripts/apply-patches.sh`. Wine run: docs/development.md "The patch series and the Windows build".
+
+## Next step
+Answer the three questions above, then: Rust RCU and decompressors (G3), the read-only image backend
+(G4), a small front end (G5), and the corpus and differential test against the oracle (G6).
+
+---
+
 # HANDOFF: progress documents adopted from PhotoCraft (2026-12-05)
 
 ## Goal

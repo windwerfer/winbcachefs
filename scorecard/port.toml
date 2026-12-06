@@ -6,34 +6,34 @@ order = 2
 [[item]]
 id = "PORT-0-1"
 target = "UPSTREAM pins an upstream SHA and patches/ (git format-patch series) applies cleanly on it"
-status = "missing"
+status = "done"
 phase = 0
 gap = "G1"
-note = "today a gitignored clone at 11c35f7 (upstream 2026-12-04); not tracked"
+note = "UPSTREAM + patches/; scripts/apply-patches.sh on a fresh shallow clone of 11c35f7 gave a tree identical to the working clone (2026-12-06)"
 
 [[item]]
 id = "PORT-0-2"
 target = "Spike report: every error of cargo check -p bcachefs-kernel for x86_64-pc-windows-gnu, grouped by module"
-status = "missing"
+status = "done"
 phase = 0
 gap = "G1"
-note = "not started"
+note = "log/devlog.md spike report (2026-12-06) and docs/gaps.md G1: every error grouped by crate/module with counts"
 
 [[item]]
 id = "PORT-0-3"
 target = "Hook in fs/mod.rs selecting os/windows_user (upstream has the cfg_attr path at fs/mod.rs:222-224)"
-status = "missing"
+status = "done"
 phase = 0
 gap = "G1"
-note = "not started; at most a few lines outside os/windows_user"
+note = "fs/mod.rs: two cfg_attr lines (patches/0001); +57/-20 lines in 12 upstream files in total (+11 Cargo.lock), listed in G1"
 
 [[item]]
 id = "PORT-0-4"
 target = "fs/ compiles for x86_64-pc-windows-gnu (stubs allowed, every stub listed)"
-status = "missing"
+status = "done"
 phase = 0
 gap = "G1"
-note = "not started"
+note = "cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel passes at 11c35f7+patches; stubs are loud (os/windows_user: blkdev, compress, RCU, keyring, prompt, sys)"
 
 [[item]]
 id = "PORT-1-1"
