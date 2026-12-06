@@ -1,5 +1,11 @@
 # HANDOFF: phase 1 slice 3b, stopped by the usage watchdog (2026-12-06, 17:36 UTC)
 
+> Update after the stop (manager, 2026-12-06 17:5x UTC): the uncommitted C4/C5 work below was verified (bcw
+> clippy and tests 9 native + 9 Wine, differential 15 images 10469/10469 with the output-limit check, subset
+> 6 rows 347/347 in about 3 min) and committed as 9b033a3 (C5, floors raised to 10469) and 3ede293 (C4;
+> TEST-4's note filled). The CI job port-corpus has not run on GitHub before 3ede293. Still open: D, E,
+> the hostile rerun on the final bcw.exe, the WinFsp online check.
+
 ## Goal
 Brief: prompts/phase1-slice3b.md (steps 0, A, B, C1-C7, D, E).
 
