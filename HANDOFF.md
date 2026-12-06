@@ -1,30 +1,42 @@
-# HANDOFF: phase 1 slice 3, design-review fixes (2026-12-06, in progress)
+# HANDOFF: phase 1 slice 3, stopped by the usage watchdog (2026-12-06, 20:55 +07)
 
 ## Goal
 Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), items 1-8 in order.
 
-## Done
-- 4ab419d ROADMAP: W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
-- `corpus.py hostile` sharded per row (32 seeded variants, own seed per row), resumable via a JSONL
-  state file (default WORK/hostile-state.jsonl); a shard is keyed by image and bcw.exe hashes (7aa89ce).
-- 3bdf6de item 2: `cargo xtask drift` (in `ci`, and in build.yml after apply), nightly canary.yml +
-  scripts/canary.sh + `cargo xtask canary-record`, rows TOOL-12 and CANARY-1. Canary tried only
-  against a local copy of the pin, never against master or on GitHub.
+## Done (committed)
+- 4ab419d item 1a: ROADMAP W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
+- 7aa89ce item 1b: `corpus.py hostile` sharded per row (32 seeded variants, seed per row), resumable
+  via a JSONL state file; a shard keyed by image and bcw.exe hashes.
+- 3bdf6de item 2: `cargo xtask drift` (step of `cargo xtask ci`; build.yml port-windows after apply),
+  nightly `.github/workflows/canary.yml` + `scripts/canary.sh` + `cargo xtask canary-record`, rows
+  TOOL-12 and CANARY-1, `APPLY_UPSTREAM_REF` in apply-patches.sh. actionlint ok. Canary tried only
+  against a local copy of the pin (apply/check/drift ok), never against master or on GitHub.
+- f7a586d item 3 (code part): series is now 0001 upstream edits only, 0002 new files only, 0003-0009
+  the old 0004-0010 minus Cargo hunks, 0010 Cargo tables + Cargo.lock; `scripts/regen-lock-patch.sh`.
+  Fresh apply at the pin gives tree de112194e3ed85c332b6a7581de77a656d4d8aad = old series' tree.
+  The clone keeps the old branch as `windows-user-v1`.
 
 ## State
-- Full hostile run in the background (own bcw.exe copy and Wine prefix):
-  log /var/tmp/bcw/hostile3.log, state /var/tmp/bcw/hostile3/state.jsonl.
+- Hostile run still going in the background (if the process survived): log /var/tmp/bcw/hostile3.log,
+  state /var/tmp/bcw/hostile3/state.jsonl (4 of 15 rows done at 20:54, all clean so far).
+- Uncommitted: nothing.
+- Note: Windows builds of intermediate patches 0001-0009 lack the Cargo tables (all in 0010); Linux
+  builds are unaffected.
 
 ## Next step
-- If the hostile run was stopped, resume it (finished rows are skipped):
-  `cd /workspace/bcachefs-windows && WINEPREFIX=/var/tmp/bcw/hostile3/wineprefix WINEDEBUG=-all
-  python3 -I -u scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify
-  /var/tmp/bcw/hostile3/bcw.exe /var/tmp/bcw/hostile3/hostile-results.toml /var/tmp/bcw/hostile3/state.jsonl
-  >> /var/tmp/bcw/hostile3.log 2>&1`; at 0 crash / 0 hang copy the results to
-  scorecard/hostile-results.toml, flip SAFE-2 and W7, raise the hostile floors.
-- Then item 3 (series restructure).
+1. Hostile run: if the process is gone, resume (finished rows are skipped):
+   `cd /workspace/bcachefs-windows && WINEPREFIX=/var/tmp/bcw/hostile3/wineprefix WINEDEBUG=-all
+   python3 -I -u scripts/corpus/corpus.py hostile /var/tmp/bcw/images/corpus-verify
+   /var/tmp/bcw/hostile3/bcw.exe /var/tmp/bcw/hostile3/hostile-results.toml /var/tmp/bcw/hostile3/state.jsonl
+   >> /var/tmp/bcw/hostile3.log 2>&1`. At 480 variants, 0 crash / 0 hang: copy the results file to
+   scorecard/hostile-results.toml, flip SAFE-2 and W7, raise floors hostile_variants/hostile_clean, commit.
+2. Finish item 3's docs: docs/agents/layout.md and docs/development.md describe the three-kind series
+   and regen-lock-patch.sh; scorecard/port.toml PORT note (still says "+11 Cargo.lock" under 0001).
+3. Then items 4-8 of the brief (percpu commit charge first). The percpu change must add its allowed
+   edits to the table in xtask/src/drift.rs.
 
 ---
+
 
 # HANDOFF: phase 1 slice 2, stopped by the usage watchdog (2026-12-06, 13:24 UTC)
 
