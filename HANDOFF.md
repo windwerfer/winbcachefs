@@ -5,17 +5,21 @@ Brief: prompts/ (phase 1 slice 2, commit e101f5b). lz4/gzip rows, the missing co
 hostile rerun, floors and stage-gate rows.
 
 ## Done
-- Step 1 (76d96bc): lz4 and gzip rows. Cause of the oracle panic found (0-byte lz4/deflate workspaces
-  make a mempool that never counts as made, G6); `scripts/corpus/build-writer.sh` builds the pin plus
-  `scripts/corpus/writer-fix.patch` to /var/tmp/bcw/writer-target and writes only those rows; the pure
-  oracle reads them. Manifests committed under `scripts/corpus/manifests/`. Differential: 5 images,
-  260/260 checks (bcw.exe under Wine 10, this box).
+- Step 1 (76d96bc): lz4 and gzip rows via `scripts/corpus/build-writer.sh` (pin + writer-fix.patch).
+- bcw (65e6b52): opens with `norecovery` like upstream's `list` (an unclean open with an empty journal hung
+  in the allocator before), takes several member files (PATH-style list), caps symlinks at 4096 bytes.
+- Step 2 (fe3835e): rows v1.0/1.1/1.9/1.24/1.33/1.37-empty, unclean (oracle killed mid-format), casefold,
+  big-dir (10 dirent nodes), multi-2dev; refusal rows future-incompat, future-major, unknown-incompat(-hi),
+  clean-bit-cleared; future-minor-ok reads. 15 images, 12646/12646 checks (bcw.exe under Wine 10, this box).
+- Snapshots row: blocked (subvolumes need a mounted bcachefs: `subvolume create` fails "error reading
+  superblock: EINVAL at sb/io.rs:1445"; no kernel module, fusemount is subvolume 1 only).
 
-## Open
-- Floors not raised yet (step 5).
+## In progress (uncommitted)
+- `fuzz/` crate (SAFE-4): five targets, seeds from `fuzz/seed.py`; builds with cargo-fuzz on stable
+  (`--sanitizer none`) and as plain replay binaries.
 
 ## Next step
-Step 2: corpus rows old-version, unclean, casefold, big-dir, multi-device, snapshots.
+Time-limited cargo-fuzz run per target, commit fuzz/; SAFE-7 workflow; hostile rerun; docs and floors.
 
 ---
 
