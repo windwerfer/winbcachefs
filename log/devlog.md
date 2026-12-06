@@ -11,6 +11,8 @@
 
 - 2026-12-06: Watchdog defaults lowered: FIVE_STOP 0.80 (FIVE_STOP=0.85 only for sessions the manager knows will be small), FIVE_WRAPUP_STOP 0.90.
 
+- 2026-12-06: Phase 1 slice 2 (one gated session, 12:46-13:24 UTC, stopped by the usage watchdog). lz4/gzip rows via a patched writer build (upstream format panic traced to 0-byte mempools); rows for old milestones (empty), unclean, casefold, big-dir, two members; bcw opens with norecovery (fixes an unclean-open hang), takes several member files, caps symlinks; SAFE-5 refusal rows; five fuzz targets (61 s each, no finding) and a fuzz workflow. verify.sh 1: 15 images, 10466/10466 checks. Open: hostile rerun cut at 190/480 (all clean), ROADMAP edit uncommitted, snapshots blocked (no mounted bcachefs to make subvolumes).
+
 ## Phase 0 spike report (2026-12-06)
 
 Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo check --keep-going --message-format short`, target `x86_64-pc-windows-gnu`, mingw-w64 gcc, Wine 10. Raw logs were in /var/tmp/bcw (not kept).
