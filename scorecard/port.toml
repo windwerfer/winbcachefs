@@ -5,7 +5,7 @@ order = 2
 
 [[item]]
 id = "PORT-0-1"
-target = "bcachefs-tools added as a submodule at a pinned upstream SHA"
+target = "UPSTREAM pins an upstream SHA and patches/ (git format-patch series) applies cleanly on it"
 status = "missing"
 phase = 0
 gap = "G1"

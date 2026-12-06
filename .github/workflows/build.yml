@@ -108,7 +108,7 @@ jobs:
     steps:
       - name: Say why no port artifacts were built
         run: |
-          msg="Port artifacts skipped: bcachefs-tools/ is not present (docs/agents/layout.md). Not built: native Linux bcachefs, Windows bcachefs.exe, Wine smoke test. No artifacts are faked."
+          msg="Port artifacts skipped: UPSTREAM or patches/ is missing (docs/agents/layout.md). Not built: native Linux bcachefs, Windows bcachefs.exe, Wine smoke test. No artifacts are faked."
           echo "::notice title=Port artifacts skipped::$msg"
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
@@ -119,8 +119,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -156,8 +156,8 @@ jobs:
       WINEDEBUG: -all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
       - name: Install MinGW and Wine
         run: |
           sudo apt-get update

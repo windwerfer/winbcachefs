@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, structured like PhotoCraft's architecture document: current state first, then rules) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (port is a patch series, not a submodule) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -12,8 +12,8 @@ What exists on `main` today.
 
 - **No port code yet.** The repository is the control plane only: agent rules ([AGENTS.md](../AGENTS.md)),
   decisions, glossary, run scripts, an `xtask` crate (CI gate, hygiene checks, unsafe report,
-  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04), not
-  a submodule, so CI's port jobs skip with a stated reason.
+  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04); the port will be a patch series
+  (`patches/`) on the pin in `UPSTREAM`, and CI's port jobs skip with a stated reason until it exists.
 - **Upstream shape** (read at the pin): `fs/` ~192k lines of Rust, `os/` ~169k lines across the
   kernel and userspace ports and vendored code, `src/` ~28k lines of the `bcachefs` command line.
   The OS port is selected in `fs/mod.rs`; `os/linux_user` declares 41 modules
@@ -89,3 +89,4 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: current state, parts, design rules, oracle, open decisions |
+| 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |

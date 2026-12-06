@@ -19,8 +19,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: |
+          if ls patches/*.patch >/dev/null 2>&1; then scripts/apply-patches.sh; else echo "::notice title=No patch series::patches/ is empty; the port is not checked, nothing is faked."; fi
       # cargo-audit refreshes the crates.io index when checking yanked crates.
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -37,7 +38,7 @@ jobs:
           if [ -f bcachefs-tools/Cargo.lock ]; then
             cargo audit -f bcachefs-tools/Cargo.lock
           else
-            echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (submodule not added yet); skipping, nothing is faked."
+            echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (no patch series applied); skipping, nothing is faked."
           fi
 
   # Root workspace only: upstream pins git dependencies on purpose, which the

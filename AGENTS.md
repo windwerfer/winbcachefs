@@ -122,7 +122,7 @@ README "How this code is checked") re-runs these and adds cargo audit,
 cargo deny, CodeQL, dependency review, the unsafe report, SonarCloud,
 and the port jobs. Port jobs (native build, `x86_64-pc-windows-gnu`
 cross build, Wine tests, Windows MSVC build) skip with a stated reason
-until `bcachefs-tools/` is present as a submodule.
+until `UPSTREAM` and `patches/` exist (the port is a patch series on a pinned upstream; no fork, no submodule).
 
 A red `main` is fixed before anything else.
 
