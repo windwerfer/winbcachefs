@@ -8,6 +8,31 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-06 (adopted): upstream diff, compression and RCU route, CLI shape
+
+Thomas's answers to the three phase 0 questions (HANDOFF 2026-12-06), recorded by the manager.
+
+1. **Upstream diff.** The spike's 12-file diff (+57/-20: the hook, the Cargo tables and the
+   `cfg(windows)` fixes listed in docs/gaps.md G1) is accepted as is. Further edits outside
+   `os/windows_user` are allowed only if they are small and cfg-only, and each is listed in G1 and
+   here. Anything bigger is a `NEED_MANAGER` question.
+2. **Compression and RCU.** Pure-Rust *decompressors* for lz4, zlib (deflate) and zstd, and a small
+   Rust RCU of our own. A new crate is allowed when its licence is permissive (MIT, Apache-2.0,
+   BSD, Zlib, ISC or similar) and it is maintained (a release within about the last 18 months, no
+   unmaintained advisory); each is checked with `cargo deny` and listed below with name, version,
+   licence, last release and reason. A copyleft licence, a build script that downloads, C code built
+   with a compiler we do not have, or `unsafe`-heavy code from an unknown author is a `NEED_MANAGER`
+   question and the crate is not added. Compression itself stays a loud stub until phase 5.
+3. **CLI.** A small front end of our own in this repository (a workspace crate under `crates/`)
+   with `show-super`, `list`, `cat` and `export` over `fs/`; upstream `src/` stays untouched. It
+   builds for `x86_64-pc-windows-gnu` and for Linux (development convenience).
+
+Crates added under this decision (updated in the commit that adds each):
+
+| Crate | Version | Licence | Last release | Where | Why |
+|---|---|---|---|---|---|
+| (none yet) | | | | | |
+
 ## 2026-12-05 (adopted): Claude Code does the programming; the manager pushes to main
 
 Claude Code writes the code in headless sessions (see
