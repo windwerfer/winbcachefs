@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (phase 1 slice 2: allocation and ratio review, refusal rows, fuzz targets and workflow, findings) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. PhotoCraft's rule applies: parser
@@ -95,10 +95,3 @@ backend, name mapping) is held to the checklist and to the lint set in the works
   parser is secure. Fuzzing runs on demand first, scheduled later.
 - **Limits.** The front end sets maximum values for open handles, directory entries returned per
   call, path length and read size, and tests the boundaries.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-12-05 | major | First version: the review checklist applied to bcachefs, corpus and fuzz plan |
-| 2026-12-06 | minor | Status; SAFE-3 review (symlink cap fixed, sparse-file bomb open); fuzz targets and workflow |

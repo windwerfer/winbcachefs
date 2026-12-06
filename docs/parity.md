@@ -1,6 +1,6 @@
 # bcachefs feature parity
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version, adapted from PhotoCraft's per-dimension parity documents) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 Every bcachefs capability a Windows user could expect, what upstream's Linux userspace does today,
 how we mean to get there, and which scorecard rows measure it. The reference is **upstream's Linux
@@ -98,9 +98,3 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 
 A Windows kernel driver, Disk Management or IFS integration with driver signing, 32-bit Windows, big-endian hosts, and
 rewriting `fs/`. See [AGENTS.md](../AGENTS.md) non-goals.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-12-05 | major | First version: parity map against upstream Linux userspace at 11c35f7, statuses delegated to the generated scorecard |

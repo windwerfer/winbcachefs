@@ -1,12 +1,12 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G6 new corpus rows, snapshots blocked; G7 safety slice) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G7: the slice 3 hang settled; revision table dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
 highest-ranked entry that nobody is working on. When you close part of one, update its evidence and
 estimate here, flip the matching rows in `scorecard/*.toml` (and regenerate
-[scorecard.md](scorecard.md)), and add a revision-history row. `cargo xtask verify` checks that the
+[scorecard.md](scorecard.md)), and bump the status line. `cargo xtask verify` checks that the
 table and the entries agree and that every scorecard row names a gap that exists here.
 
 Estimates are agent wall-clock hours for one agent working sequentially, including tests. They are
@@ -326,21 +326,3 @@ them after every upstream rebase and drop the ones that no longer apply.
   number may appear.
 - **Impact:** a read-only mount that stalls Explorer on a large directory is a failed mount even if
   every byte is correct.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-12-05 | major | First version: 16 gaps, ranked by the phase they block, with upstream facts read at 11c35f7 |
-| 2026-12-05 | minor | G7: fuzz CI workflow follow-up, deferred until parsing code exists |
-| 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
-| 2026-12-06 | major | Phase 0 spike results: G1 closed for `fs/`, G2–G4 evidence from the skeleton, CLI blockers counted |
-| 2026-12-06 | minor | G17: known CI exceptions (upstream advisories, upstream backtrace test bug, Wine stub skips, no bcachefs.exe); G1 actual corrected to ≈20 min |
-| 2026-12-06 | minor | G3: Rust RCU landed (urcu.rs), G17: the two call_rcu Wine skips dropped |
-| 2026-12-06 | minor | G2: futex, clocks, sysinfo, mmap, gettid over windows-sys; module constructor |
-| 2026-12-06 | minor | G4: read-only image backend done; raw devices refused until phase 3 |
-| 2026-12-06 | minor | G3: lz4, zlib, zstd decompression done; compression stays a stub |
-| 2026-12-06 | minor | G5: bcw front end (show-super, list, cat, export); G17: no-bcachefs.exe exception gone |
-| 2026-12-06 | minor | G6: corpus generator, differential test (3 images, 195/195), floors; lz4/gzip rows blocked by upstream |
-| 2026-12-06 | minor | G6: lz4/gzip rows written by a patched writer build (cause found), 5 images 260/260, manifests committed |
-| 2026-12-06 | minor | G6: old-version, unclean, casefold, big-dir, multi-device rows (15 images), snapshots blocked; G7: refusal rows, review, fuzz targets and workflow, hang fixed, sparse bomb open |

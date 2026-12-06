@@ -1,6 +1,6 @@
 //! `cargo xtask verify`: repository hygiene gates run after every session.
 
-use crate::{floors, git, hygiene, port, progress, scorecard};
+use crate::{floors, git, hygiene, port, progress, roadmap, scorecard};
 use std::fs;
 use std::path::Path;
 
@@ -58,11 +58,11 @@ fn check_docs(root: &Path, report: &mut Report) {
 
 /// Progress docs carry a dated status line; the gap list is consistent; the
 /// scorecard checklists are valid, refer only to real gaps, and the generated
-/// `docs/scorecard.md` is current.
+/// `docs/scorecard.md` and ROADMAP stage-gate table are current.
 fn check_progress(root: &Path, report: &mut Report) {
     for f in progress::PROGRESS_DOCS {
         if let Some(text) = read(root, f) {
-            for p in progress::progress_doc_problems(&text) {
+            for p in progress::progress_doc_problems(&text, progress::keeps_history(f)) {
                 report.fail(format!("{f}: {p}"));
             }
         } else {
@@ -89,6 +89,9 @@ fn check_progress(root: &Path, report: &mut Report) {
     }
     if let Err(e) = scorecard::run(root, true) {
         report.fail(format!("scorecard: {e}"));
+    }
+    if let Err(e) = roadmap::run(root, true) {
+        report.fail(format!("roadmap: {e}"));
     }
 }
 

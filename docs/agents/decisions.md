@@ -8,6 +8,14 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-06 (adopted): doc bookkeeping cut
+
+Review finding 9 (brief phase1-slice3, item 7). Revision tables are dropped from every progress
+document except the contracts (and this file's dated entries); a status line stays on each. The
+ROADMAP stage-gate table is generated from `scorecard/stage-gates.toml` by `cargo xtask roadmap`
+(checked by `cargo xtask verify`). Bookkeeping per session is capped at one HANDOFF section and one
+devlog entry. Partly supersedes "progress-documents standard" (2026-12-05) below.
+
 ## 2026-12-06 (adopted): the `sys` shim replaces the copied linux_user modules
 
 A better-design exception under the code-quality contract (rule 2). `os/windows_user` carried

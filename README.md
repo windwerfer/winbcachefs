@@ -78,9 +78,9 @@ Every push to `main` runs these checks, and anyone can read the results in the
 - **Repository hygiene** (`cargo xtask verify`): required files exist, documentation
   links resolve, no disk images or large files are committed, no token or private
   key is committed, every commit carries the project identity and no AI
-  attribution trailer, every progress document has a dated status line and a
-  revision history, the gap list is consistent, and the generated scorecard is
-  current.
+  attribution trailer, every progress document has a dated status line (a
+  contract also a revision history), the gap list is consistent, and the generated
+  scorecard and ROADMAP stage-gate table are current.
 - **Workflow lint.** `actionlint` over all GitHub Actions files; third-party actions
   are pinned to full commit SHAs and kept current by Dependabot.
 - **Supply chain.** `cargo audit` (RustSec advisories) and `cargo deny`

@@ -244,8 +244,11 @@ goes in `docs/agents/`.
 
 `ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`, `docs/architecture.md`, `docs/performance.md`,
 `docs/hardening.md` and `docs/contracts/*` each carry a status line
-(`> **Last reviewed:** D · **Last updated:** D · **Change:** major|minor (summary)`) and a
-`## Revision history` table with a row for every change. Touch one, bump both. `cargo xtask verify`
-fails on a missing or stale status line, an inconsistent gap list, a scorecard row naming a gap
-that does not exist, or a stale `docs/scorecard.md`. A contract changes only with a dated entry in
+(`> **Last reviewed:** D · **Last updated:** D · **Change:** major|minor (summary)`); touch one,
+bump it. Only contracts (and `docs/agents/decisions.md`, by its dated entries) keep a
+`## Revision history`; git history is the record for the rest. The ROADMAP stage-gate table is
+generated from `scorecard/stage-gates.toml` (`cargo xtask roadmap`). **Doc bookkeeping per session
+is capped at one HANDOFF section and one devlog entry.** `cargo xtask verify` fails on a missing
+status line, a contract without its history row, an inconsistent gap list, a scorecard row naming a
+gap that does not exist, a stale `docs/scorecard.md` or a stale stage-gate table. A contract changes only with a dated entry in
 `docs/agents/decisions.md` (see [docs/contracts](docs/contracts/README.md)).

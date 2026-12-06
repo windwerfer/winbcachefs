@@ -45,6 +45,24 @@ fn scorecard_command_writes_checks_and_rejects_bad_flags() {
 }
 
 #[test]
+fn roadmap_command_writes_checks_and_rejects_bad_flags() {
+    let t = common::good_repo("cli-roadmap");
+    cli::run_in(t.path(), &s(&["roadmap", "--check"])).unwrap();
+    std::fs::write(
+        t.path().join("ROADMAP.md"),
+        format!(
+            "{}\nstale\n",
+            common::ROADMAP_MARKERS.replace("\n", "\nold row\n")
+        ),
+    )
+    .unwrap();
+    assert!(cli::run_in(t.path(), &s(&["roadmap", "--check"])).is_err());
+    cli::run_in(t.path(), &s(&["roadmap"])).unwrap();
+    cli::run_in(t.path(), &s(&["roadmap", "--check"])).unwrap();
+    assert!(cli::run_in(t.path(), &s(&["roadmap", "--bad"])).is_err());
+}
+
+#[test]
 fn unsafe_options_parse() {
     let o = cli::parse_unsafe(&s(&["--base", "main", "--dir", "a", "--dir", "b"])).unwrap();
     assert_eq!(o.base.as_deref(), Some("main"));

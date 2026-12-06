@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (open decisions 1-3 answered; image reader crates) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -91,13 +91,3 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
    The owner decides.
 5. **Snapshots on Windows.** How subvolumes and snapshots appear in a drive letter (G8).
 6. **Corpus repository.** Its name and home (test-images contract); the owner creates it.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-12-05 | major | First version: current state, parts, design rules, oracle, open decisions |
-| 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
-| 2026-12-06 | major | Phase 0 spike: compression and RCU open decisions informed; current state updated |
-| 2026-12-06 | minor | Open decisions 1-3 (reader shape, compression, RCU) answered by the owner; see decisions.md |
-| 2026-12-06 | minor | Current state and parts: the bcw image reader crates |

@@ -1,6 +1,6 @@
 # Performance
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version: the measurement rules, no measurements) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 **No performance number exists for this project yet, and none may be written down until it is
 measured under the rules below.** PhotoCraft's performance documents are the model: one document
@@ -45,9 +45,3 @@ One file per change, `docs/perf/<topic>.md`, with: what changed and why it was s
 evidence: profile, assembly, or counters); a note on public API and contracts untouched; the output
 equivalence table (fixtures, hashes, maximum difference); the timing table (machine, method, every
 run, median, speedup). Link it from the gap it affects.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-12-05 | major | First version: scenarios with no numbers, and the measurement method adapted from PhotoCraft |
