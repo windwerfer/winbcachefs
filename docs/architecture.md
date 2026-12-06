@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (open decisions 1-3 answered by the owner) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (open decisions 1-3 answered; image reader crates) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -20,8 +20,11 @@ What exists on `main` today.
   kernel and userspace ports and vendored code, `src/` ~28k lines of the `bcachefs` command line.
   The OS port is selected in `fs/mod.rs`; `os/linux_user` declares 41 modules
   ([os-backend](contracts/os-backend.md)).
-- **Measured results: none.** Every capability row in [scorecard.md](scorecard.md) is `missing`
-  except the tooling rows.
+- **Image reader (2026-12-06):** `crates/bcw` (`bcw`, `bcw.exe`) over `fs/`, with the
+  filesystem-free logic in `crates/bcw-core` (root workspace). `bcw` is its own cargo workspace so
+  the root workspace and its CI jobs never need `bcachefs-tools/`; the port jobs apply the patches
+  first and build, lint and test it. Measured results: the scorecard rows and the corpus result
+  file (G6).
 
 ## Parts
 
@@ -34,7 +37,8 @@ bcachefs-tools/            upstream, rebased; our changes are a branch (docs/age
 winbcachefs/               this repository
   xtask/                   our tooling (forbid(unsafe_code))
   scorecard/, docs/        checklists and contracts
-  (later) crates/          image reader, WinFsp front end, name mapping
+  crates/bcw-core/         image reader logic without fs/ (root workspace)
+  crates/bcw/              image reader over fs/ (own workspace; needs bcachefs-tools/)
 ```
 
 Dependency direction, enforced later by the upstream-diff gate (TOOL-10):
@@ -96,3 +100,4 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
 | 2026-12-06 | major | Phase 0 spike: compression and RCU open decisions informed; current state updated |
 | 2026-12-06 | minor | Open decisions 1-3 (reader shape, compression, RCU) answered by the owner; see decisions.md |
+| 2026-12-06 | minor | Current state and parts: the bcw image reader crates |

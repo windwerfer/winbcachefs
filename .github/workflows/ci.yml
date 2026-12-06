@@ -155,7 +155,9 @@ jobs:
           toolchain: 1.100.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: bcachefs-tools
+          workspaces: |
+            bcachefs-tools
+            crates/bcw
           key: port-native
       # Skipped, not fixed: upstream's backtrace tests panic with "attempt to
       # subtract with overflow" (os/linux_user/stacktrace.rs:182) in a debug
@@ -168,6 +170,13 @@ jobs:
           cargo test --locked -- --exact \
             --skip backtrace_test::backtrace_current \
             --skip backtrace_test::backtrace_other_thread
+      # The image reader (crates/bcw, its own workspace over bcachefs-tools/fs):
+      # the Linux build is the oracle the Windows build is compared with.
+      - name: Front end (crates/bcw), clippy and tests
+        working-directory: crates/bcw
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   # Cross build of the engine for Windows. Only `cargo check`: clippy on
   # upstream code would report upstream's own warnings, not ours.
@@ -190,11 +199,16 @@ jobs:
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: bcachefs-tools
+          workspaces: |
+            bcachefs-tools
+            crates/bcw
           key: port-windows-gnu
       - name: Cross check
         working-directory: bcachefs-tools
         run: cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
+      - name: Front end (crates/bcw), clippy for Windows
+        working-directory: crates/bcw
+        run: cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings
 
   # Windows binaries run under Wine: image reader tests only (phase 1). Wine has
   # no Windows kernel, so this says nothing about WinFsp or raw disks.
@@ -229,7 +243,9 @@ jobs:
           targets: x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: bcachefs-tools
+          workspaces: |
+            bcachefs-tools
+            crates/bcw
           key: port-wine
       # Skipped, not fixed (docs/gaps.md G17), matched --exact so any other
       # failing test still fails the job: no_torn_reads, a 400k-iteration
@@ -240,6 +256,9 @@ jobs:
           cargo test --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel -- \
             --test-threads=1 --exact \
             --skip locking::seqlock::tests::no_torn_reads
+      - name: Front end (crates/bcw), tests under Wine
+        working-directory: crates/bcw
+        run: cargo test --locked --target x86_64-pc-windows-gnu
 
   port-windows-msvc:
     name: Port, windows-latest MSVC check

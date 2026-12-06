@@ -56,6 +56,15 @@ jobs:
           else
             echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (no patch series applied); skipping, nothing is faked."
           fi
+      # The image reader's own lockfile (crates/bcw): fs/ and its pins, so the
+      # same two upstream ignores, and nothing else.
+      - name: cargo audit (crates/bcw lockfile)
+        env:
+          UPSTREAM_IGNORES: RUSTSEC-2026-0385 RUSTSEC-2026-0486
+        run: |
+          args=()
+          for id in $UPSTREAM_IGNORES; do args+=(--ignore "$id"); done
+          cargo audit -f crates/bcw/Cargo.lock "${args[@]}"
 
   # Root workspace only: upstream pins git dependencies on purpose, which the
   # `sources` check rejects. The port's lockfile is covered by cargo audit above.
@@ -71,4 +80,12 @@ jobs:
         with:
           tool: cargo-deny
       - name: cargo deny
+        run: cargo deny --all-features --locked check advisories bans licenses sources
+      # The image reader links bcachefs-tools/fs, so its graph exists only once
+      # the patch series is applied. Its policy is crates/bcw/deny.toml: the
+      # root one plus upstream's unlicensed-in-manifest path crates and git pins.
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
+      - name: cargo deny (crates/bcw, over the port)
+        working-directory: crates/bcw
         run: cargo deny --all-features --locked check advisories bans licenses sources

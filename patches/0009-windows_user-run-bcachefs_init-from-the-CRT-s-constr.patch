@@ -1,0 +1,57 @@
+From 6310fe49cb8dce26de4bce0946b253e71d32bceb Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 09:15:24 +0000
+Subject: [PATCH] windows_user: run bcachefs_init() from the CRT's constructor
+ section
+
+linux_user runs it from .init_array, which PE does not have; a section of
+that name is plain data on Windows and the module was never initialised.
+The CRT (mingw's and MSVC's) runs .CRT$XCU before main().
+---
+ os/windows_user/mod.rs    |  1 -
+ os/windows_user/module.rs | 24 ++++++++++++++++++++++++
+ 2 files changed, 24 insertions(+), 1 deletion(-)
+ create mode 100644 os/windows_user/module.rs
+
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index 0dc9e93..68d33d8 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -38,7 +38,6 @@ pub mod kobject;
+ pub mod kthread;
+ #[path = "../linux_user/lockdep.rs"]
+ pub mod lockdep;
+-#[path = "../linux_user/module.rs"]
+ pub mod module;
+ #[path = "../module_param.rs"]
+ pub mod module_param;
+diff --git a/os/windows_user/module.rs b/os/windows_user/module.rs
+new file mode 100644
+index 0000000..0814058
+--- /dev/null
++++ b/os/windows_user/module.rs
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! The module, in a process: init/module.rs's bcachefs_init() run as a
++//! constructor, as linux_user's is. PE has no .init_array: the CRT runs what
++//! is in .CRT$XCU before main(), mingw's as MSVC's, so a section of that name
++//! is the constructor here.
++
++#[path = "../module.rs"]
++mod common;
++pub use common::*;
++
++use crate::init::module::{bcachefs_exit, bcachefs_init};
++
++#[used]
++#[unsafe(link_section = ".CRT$XCU")]
++static INIT: extern "C" fn() = {
++    extern "C" fn init() {
++        if let Err(e) = bcachefs_init(&ThisModule::new()) {
++            bcachefs_exit(&ModuleExit::new());
++            panic!("bcachefs_init: {e}");
++        }
++    }
++    init
++};

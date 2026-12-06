@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["xtask"]
+members = ["xtask", "crates/bcw-core"]
+exclude = ["crates/bcw"]
 
 [workspace.package]
 edition = "2024"
