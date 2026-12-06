@@ -1,0 +1,550 @@
+From 9bd1f0f0fa7fe279a4e26bfb154a4dec72ef72ee Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 6 Dec 2026 09:03:58 +0000
+Subject: [PATCH] windows_user: lz4, zlib and zstd decompression in Rust
+
+lz4 by a small block decoder of our own, which stops at its target as
+LZ4_decompress_safe_partial() does, so an extent's sector padding is
+never parsed; zlib by miniz_oxide, zstd by ruzstd with its window capped
+at 8 MiB. Tested against data Linux's liblz4, zlib and libzstd made, and
+against those truncated and bit-flipped. Compressing stays a loud stub:
+it is write support.
+---
+ Cargo.lock                              |  22 +++-
+ fs/Cargo.toml                           |   3 +
+ os/windows_user/compress.rs             | 163 ++++++++++++++++++++----
+ os/windows_user/compress_tests.rs       | 113 ++++++++++++++++
+ os/windows_user/testdata/seeded.deflate | Bin 0 -> 1132 bytes
+ os/windows_user/testdata/seeded.lz4     | Bin 0 -> 1086 bytes
+ os/windows_user/testdata/seeded.zst     | Bin 0 -> 1081 bytes
+ 7 files changed, 276 insertions(+), 25 deletions(-)
+ create mode 100644 os/windows_user/compress_tests.rs
+ create mode 100644 os/windows_user/testdata/seeded.deflate
+ create mode 100644 os/windows_user/testdata/seeded.lz4
+ create mode 100644 os/windows_user/testdata/seeded.zst
+
+diff --git a/Cargo.lock b/Cargo.lock
+index eadd548..4f71759 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -112,7 +112,7 @@ dependencies = [
+  "addr2line",
+  "cfg-if",
+  "libc",
+- "miniz_oxide",
++ "miniz_oxide 0.8.9",
+  "object",
+  "rustc-demangle",
+  "windows-link",
+@@ -181,6 +181,7 @@ dependencies = [
+  "linux-keyutils",
+  "linux-raw-sys 0.12.1",
+  "log",
++ "miniz_oxide 0.9.1",
+  "nestify",
+  "num-traits",
+  "owo-colors",
+@@ -190,6 +191,7 @@ dependencies = [
+  "poly1305",
+  "rustc-demangle",
+  "rustix 1.1.4",
++ "ruzstd",
+  "scrypt",
+  "sha2",
+  "sum-refinements",
+@@ -966,6 +968,15 @@ dependencies = [
+  "adler2",
+ ]
+ 
++[[package]]
++name = "miniz_oxide"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
++dependencies = [
++ "adler2",
++]
++
+ [[package]]
+ name = "mio"
+ version = "1.2.1"
+@@ -1396,6 +1407,15 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "ruzstd"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
++dependencies = [
++ "twox-hash",
++]
++
+ [[package]]
+ name = "salsa20"
+ version = "0.11.0"
+diff --git a/fs/Cargo.toml b/fs/Cargo.toml
+index a6db000..2517790 100644
+--- a/fs/Cargo.toml
++++ b/fs/Cargo.toml
+@@ -97,4 +97,7 @@ io-uring = "0.7"
+ linux-keyutils = { version = "0.2", features = ["std"] }
+ 
+ [target.'cfg(windows)'.dependencies]
++# os/windows_user/compress.rs's decompressors: zlib's and zstd's, in Rust.
++miniz_oxide = { version = "0.9", default-features = false }
++ruzstd      = "0.9"
+ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+diff --git a/os/windows_user/compress.rs b/os/windows_user/compress.rs
+index 16e1496..27ecdbf 100644
+--- a/os/windows_user/compress.rs
++++ b/os/windows_user/compress.rs
+@@ -1,9 +1,11 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! The kernel's lz4, zlib and zstd APIs. Linux binds liblz4, libz and
+-//! libzstd; none is bound here yet, so every codec fails loudly - a read of a
+-//! compressed extent must not return garbage. Pure-Rust codecs or the C
+-//! libraries built for mingw are the open decision (docs/architecture.md).
++//! The kernel's lz4, zlib and zstd APIs, decompression only: lz4 by the
++//! decoder below, zlib by miniz_oxide, zstd by ruzstd, all Rust - there is no
++//! liblz4, libz or libzstd for Windows here. Compressing is write support,
++//! which this port hasn't got: it fails loudly. A codec reads its input out
++//! of the volatile buffer first, so it never reads bytes that change under
++//! it, and writes its output in with one copy.
+ 
+ pub mod lz4 {
+     use crate::util::volatile::{Out, VolatileSlice};
+@@ -16,25 +18,84 @@ pub mod lz4 {
+     pub fn compress_dest_size<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>])
+         -> (Option<VolatileSlice<'a>>, usize)
+     {
+-        unimplemented!("windows_user: lz4 compression is not bound")
++        unimplemented!("windows_user: lz4 compression is write support, not in this port")
+     }
+ 
+     pub fn compress_hc<'a>(_src: &[u8], _dst: Out<'a>, _level: u32, _ws: &mut [MaybeUninit<u8>])
+         -> Option<VolatileSlice<'a>>
+     {
+-        unimplemented!("windows_user: lz4 compression is not bound")
++        unimplemented!("windows_user: lz4 compression is write support, not in this port")
+     }
+ 
+-    pub fn decompress_safe_partial<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _target: usize)
++    fn length(src: &[u8], pos: &mut usize, mut n: usize) -> Option<usize> {
++        if n == 15 {
++            loop {
++                let b = *src.get(*pos)?;
++                *pos += 1;
++                n = n.checked_add(b as usize)?;
++                if b != 255 {
++                    break;
++                }
++            }
++        }
++        Some(n)
++    }
++
++    /// An lz4 block into @out, as LZ4_decompress_safe_partial(): it stops
++    /// once @target bytes are out, so the sector padding after the block -
++    /// bcachefs doesn't record where it ends - is never parsed. None if @src
++    /// is malformed or ends first.
++    pub(crate) fn decode(src: &[u8], out: &mut [u8], target: usize) -> Option<usize> {
++        let target = target.min(out.len());
++        let (mut i, mut o) = (0, 0);
++
++        while o < target {
++            let token = *src.get(i)?;
++            i += 1;
++
++            let lit = length(src, &mut i, (token >> 4) as usize)?;
++            let lit_src = src.get(i..i.checked_add(lit)?)?;
++            let n = lit.min(out.len() - o);
++            out[o..o + n].copy_from_slice(&lit_src[..n]);
++            (i, o) = (i + lit, o + n);
++            if o >= target || i == src.len() {
++                break;
++            }
++
++            let offset = u16::from_le_bytes([*src.get(i)?, *src.get(i + 1)?]) as usize;
++            i += 2;
++            if offset == 0 || offset > o {
++                return None;
++            }
++            let len = length(src, &mut i, (token & 15) as usize)?.checked_add(4)?;
++            let end = o.saturating_add(len).min(out.len());
++            // byte by byte: a match may overlap what it's copying
++            for j in o..end {
++                out[j] = out[j - offset];
++            }
++            o = end;
++        }
++        (o >= target).then_some(o)
++    }
++
++    /// At least @target bytes of @src, decompressed in @dst - or None if @src
++    /// is malformed.
++    pub fn decompress_safe_partial<'a>(src: VolatileSlice<'_>, dst: Out<'a>, target: usize)
+         -> Option<VolatileSlice<'a>>
+     {
+-        unimplemented!("windows_user: lz4 decompression is not bound")
++        let mut input = vec![0u8; src.len()];
++        src.copy_to_slice(&mut input);
++        let mut out = vec![0u8; dst.len()];
++        let n = decode(&input, &mut out, target)?;
++        Some(dst.sub(0..n).copy_from_slice(&out[..n]))
+     }
+ }
+ 
+ pub mod zlib {
+     use crate::util::volatile::{Out, VolatileSlice};
+     use core::mem::MaybeUninit;
++    use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
++    use miniz_oxide::inflate::TINFLStatus;
+ 
+     pub const DEF_MEM_LEVEL: i32 = 8;
+ 
+@@ -48,61 +109,115 @@ pub mod zlib {
+ 
+     pub fn deflate<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>], _level: i32,
+                        _window_bits: i32, _mem_level: i32, _strategy: i32) -> Option<VolatileSlice<'a>> {
+-        unimplemented!("windows_user: zlib compression is not bound")
++        unimplemented!("windows_user: zlib compression is write support, not in this port")
+     }
+ 
+-    pub fn inflate<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
+-                       _window_bits: i32) -> Option<VolatileSlice<'a>> {
+-        unimplemented!("windows_user: zlib decompression is not bound")
++    /// A whole stream into @out: raw deflate for negative @window_bits, as
++    /// zlib's, else with zlib's header and checksum. None unless it ended.
++    pub(crate) fn decode(src: &[u8], out: &mut [u8], window_bits: i32) -> Option<usize> {
++        let mut flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
++        if window_bits > 0 {
++            flags |= inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER | inflate_flags::TINFL_FLAG_COMPUTE_ADLER32;
++        }
++        let mut r = Box::new(DecompressorOxide::new());
++        let (status, _, written) = decompress(&mut r, src, out, 0, flags);
++        (status == TINFLStatus::Done).then_some(written)
++    }
++
++    /// @src inflated in @dst - or None if @src is malformed or didn't end.
++    pub fn inflate<'a>(src: VolatileSlice<'_>, dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
++                       window_bits: i32) -> Option<VolatileSlice<'a>> {
++        let mut input = vec![0u8; src.len()];
++        src.copy_to_slice(&mut input);
++        let mut out = vec![0u8; dst.len()];
++        let n = decode(&input, &mut out, window_bits)?;
++        Some(dst.sub(0..n).copy_from_slice(&out[..n]))
+     }
+ }
+ 
+ pub mod zstd {
++    use crate::c;
+     use crate::util::volatile::{Out, VolatileSlice};
+     use core::marker::PhantomData;
+     use core::mem::MaybeUninit;
++    use ruzstd::decoding::errors::FrameDecoderError;
++    use ruzstd::decoding::FrameDecoder;
++
++    /// What a frame may ask for: bcachefs's extents are at most 2 MiB
++    /// (encoded_extent_max), so a bigger window is a hostile image's
++    /// allocation, refused.
++    const MAX_WINDOW: u64 = 8 << 20;
+ 
+-    pub struct Params;
++    /// A level, which compression would take its parameters from.
++    pub struct Params(#[allow(dead_code)] i32);
+ 
++    /// libzstd's, which the level option is checked against.
+     pub fn max_clevel() -> i32 {
+-        unimplemented!("windows_user: zstd is not bound")
++        22
+     }
+ 
+-    pub fn get_params(_level: i32, _estimated_src_size: u64) -> Params {
+-        unimplemented!("windows_user: zstd is not bound")
++    pub fn get_params(level: i32, _estimated_src_size: u64) -> Params {
++        Params(level)
+     }
+ 
++    /// No compression context, so none to size.
+     pub fn cctx_workspace_bound(_params: &Params) -> usize {
+-        unimplemented!("windows_user: zstd is not bound")
++        0
+     }
+ 
++    /// ruzstd allocates its own, as lz4 and zlib do on Linux: the caller's
++    /// workspace is 0 bytes and goes unused.
+     pub fn dctx_workspace_bound() -> usize {
+-        unimplemented!("windows_user: zstd is not bound")
++        0
+     }
+ 
+     pub struct Cctx<'ws>(PhantomData<&'ws mut [MaybeUninit<u8>]>);
+ 
+     impl<'ws> Cctx<'ws> {
+         pub fn new(_ws: &'ws mut [MaybeUninit<u8>]) -> Option<Self> {
+-            unimplemented!("windows_user: zstd is not bound")
++            unimplemented!("windows_user: zstd compression is write support, not in this port")
+         }
+ 
+         pub fn compress<'a>(&mut self, _dst: Out<'a>, _src: &[u8], _params: &Params)
+             -> Result<VolatileSlice<'a>, u32> {
+-            unimplemented!("windows_user: zstd is not bound")
++            unimplemented!("windows_user: zstd compression is write support, not in this port")
+         }
+     }
+ 
+     pub struct Dctx<'ws>(PhantomData<&'ws mut [MaybeUninit<u8>]>);
+ 
++    /// ruzstd's error as libzstd's code, which fs/ maps to its errcodes.
++    fn code(e: &FrameDecoderError) -> u32 {
++        match e {
++            FrameDecoderError::TargetTooSmall => c::ZSTD_ErrorCode_ZSTD_error_dstSize_tooSmall,
++            FrameDecoderError::WindowSizeTooBig { .. } =>
++                c::ZSTD_ErrorCode_ZSTD_error_frameParameter_windowTooLarge,
++            _ => c::ZSTD_ErrorCode_ZSTD_error_corruption_detected,
++        }
++    }
++
++    pub(crate) fn decode(src: &[u8], out: &mut [u8]) -> Result<usize, u32> {
++        let mut d = FrameDecoder::new();
++        d.set_max_window_size(MAX_WINDOW);
++        d.decode_all(src, out).map_err(|e| code(&e))
++    }
++
+     impl<'ws> Dctx<'ws> {
+         pub fn new(_ws: &'ws mut [MaybeUninit<u8>]) -> Option<Self> {
+-            unimplemented!("windows_user: zstd is not bound")
++            Some(Dctx(PhantomData))
+         }
+ 
+-        pub fn decompress<'a>(&mut self, _dst: Out<'a>, _src: VolatileSlice<'_>)
+-            -> Result<VolatileSlice<'a>, u32> {
+-            unimplemented!("windows_user: zstd is not bound")
++        /// @src, decompressed in @dst.
++        pub fn decompress<'a>(&mut self, dst: Out<'a>, src: VolatileSlice<'_>) -> Result<VolatileSlice<'a>, u32> {
++            let mut input = vec![0u8; src.len()];
++            src.copy_to_slice(&mut input);
++            let mut out = vec![0u8; dst.len()];
++            let n = decode(&input, &mut out)?;
++            Ok(dst.sub(0..n).copy_from_slice(&out[..n]))
+         }
+     }
+ }
++
++#[cfg(test)]
++#[path = "compress_tests.rs"]
++mod tests;
+diff --git a/os/windows_user/compress_tests.rs b/os/windows_user/compress_tests.rs
+new file mode 100644
+index 0000000..0f925bd
+--- /dev/null
++++ b/os/windows_user/compress_tests.rs
+@@ -0,0 +1,113 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! The decompressors against data Linux's own liblz4, zlib and libzstd
++//! compressed (testdata/, from the seeded input below; how it was made is in
++//! winbcachefs's docs/contracts/test-images.md), and against those streams
++//! truncated and bit-flipped: an error, never a panic.
++
++use super::{lz4, zlib, zstd};
++use crate::util::volatile::{Out, VolatileSlice};
++
++const LZ4: &[u8] = include_bytes!("testdata/seeded.lz4");
++const DEFLATE: &[u8] = include_bytes!("testdata/seeded.deflate");
++const ZSTD: &[u8] = include_bytes!("testdata/seeded.zst");
++
++/// 4 KiB: text, with every fourth 256 bytes from a 64-bit LCG.
++fn seeded() -> Vec<u8> {
++    let text = b"bcachefs-windows ";
++    let mut x: u64 = 0x5EED;
++    (0..4096usize).map(|i| {
++        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
++        if (i / 256) % 4 != 3 { text[i % text.len()] } else { (x >> 56) as u8 }
++    }).collect()
++}
++
++#[test]
++fn decodes_what_linux_compressed() {
++    let want = seeded();
++    let mut out = vec![0u8; want.len()];
++
++    assert_eq!(lz4::decode(LZ4, &mut out, want.len()), Some(want.len()));
++    assert_eq!(out, want);
++
++    out.fill(0);
++    assert_eq!(zlib::decode(DEFLATE, &mut out, -15), Some(want.len()));
++    assert_eq!(out, want);
++
++    out.fill(0);
++    assert_eq!(zstd::decode(ZSTD, &mut out), Ok(want.len()));
++    assert_eq!(out, want);
++}
++
++#[test]
++fn through_the_volatile_buffers_fs_passes() {
++    let want = seeded();
++    for (codec, src) in [("lz4", LZ4), ("gzip", DEFLATE), ("zstd", ZSTD)] {
++        // padded to sectors, as an extent is on disk
++        let mut padded = src.to_vec();
++        padded.resize(src.len().next_multiple_of(512), 0);
++        let mut out = vec![0u8; want.len()];
++        let (s, d) = (VolatileSlice::from(&mut padded[..]), Out::from(VolatileSlice::from(&mut out[..])));
++        let n = match codec {
++            "lz4"  => lz4::decompress_safe_partial(s, d, want.len()).map(|v| v.len()),
++            "gzip" => zlib::inflate(s, d, &mut [], -15).map(|v| v.len()),
++            // fs/ strips the padding by the length it stores ahead of a frame
++            _      => zstd::Dctx::new(&mut []).unwrap()
++                .decompress(d, s.sub(0..src.len())).ok().map(|v| v.len()),
++        };
++        assert_eq!(n, Some(want.len()), "{codec}");
++        assert_eq!(out, want, "{codec}");
++    }
++}
++
++#[test]
++fn too_small_an_output_is_an_error() {
++    let mut out = vec![0u8; 1000];
++    // lz4 is partial by design: it stops at the target, which is what's asked
++    assert_eq!(lz4::decode(LZ4, &mut out, 1000), Some(1000));
++    assert_eq!(&out[..], &seeded()[..1000]);
++    assert_eq!(zlib::decode(DEFLATE, &mut out, -15), None);
++    assert!(zstd::decode(ZSTD, &mut out).is_err());
++}
++
++#[test]
++fn hostile_streams_fail_cleanly() {
++    let want = seeded();
++    let mut out = vec![0u8; want.len()];
++    let mut x: u64 = 0xBAD5EED;
++    for src in [LZ4, DEFLATE, ZSTD] {
++        let mut cases: Vec<Vec<u8>> = (0..src.len()).step_by(7).map(|n| src[..n].to_vec()).collect();
++        for _ in 0..1500 {
++            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
++            let mut m = src.to_vec();
++            let bit = (x >> 33) as usize % (m.len() * 8);
++            m[bit / 8] ^= 1 << (bit % 8);
++            cases.push(m);
++        }
++        cases.push(vec![0xff; 64]);
++        cases.push(Vec::new());
++        for c in &cases {
++            let _ = lz4::decode(c, &mut out, want.len());
++            let _ = zlib::decode(c, &mut out, -15);
++            let _ = zlib::decode(c, &mut out, 15);
++            let _ = zstd::decode(c, &mut out);
++        }
++    }
++    // a match before the start of the output
++    assert_eq!(lz4::decode(&[0x10, b'a', 0x05, 0x00], &mut out, 100), None);
++    // a zero offset
++    assert_eq!(lz4::decode(&[0x10, b'a', 0x00, 0x00], &mut out, 100), None);
++    // literals past the input's end
++    assert_eq!(lz4::decode(&[0xf0, 0xff], &mut out, 100), None);
++}
++
++#[test]
++fn zstd_refuses_a_huge_window() {
++    // a frame header asking for a 2 GiB window: magic, descriptor with no
++    // single-segment flag, window descriptor exponent 21 (2^31)
++    let frame = [0x28, 0xb5, 0x2f, 0xfd, 0x00, 21 << 3, 0, 0, 0];
++    let mut out = vec![0u8; 4096];
++    assert!(zstd::decode(&frame, &mut out).is_err());
++    assert_eq!(zstd::max_clevel(), 22);
++    assert_eq!(zstd::dctx_workspace_bound(), 0);
++}
+diff --git a/os/windows_user/testdata/seeded.deflate b/os/windows_user/testdata/seeded.deflate
+new file mode 100644
+index 0000000000000000000000000000000000000000..0e580a3d5050583b9f8633a4c0bf902cf02cb682
+GIT binary patch
+literal 1132
+zcmV-y1e5#i(dRcC2mk=^R2n1k(2|t9s?geXXB06m!Wps7IIoRSM@hwqa7G-BsC}`n
+z4<}Wmxf-p*Q(LQu6(gueYL*%?>sbk{824xBdzY`jufGR=zJ56D!w4;6V5mQV7y*AE
+z00I1ept%{FwR@&9WnP@k9oT&hm87PQCY87U-k^>%4o$ydLJxT)?J;j+pr(qfioYjL
+zj*YQ9CeBRC#T@iijgptI@RK9NIPQHcEw`(V9+wKI9rNt@(21wWg->mBsfAYzyHT5Y
+zn_a!C%$tT#1l<JoPI(^zC2}1u)06L_D-!ujWJaKxHMOn<Ad*Xn#sW6jXkgsxr&xQ7
+z{HGM^OBh6<X!<BkzfN(KwMwEnv7iCRAgP`c!sG6_dp24-I-#t0OR_!R3H!qvJFKG<
+zX47A!;F$&Pa}hEr<0_?*dE>Fdc${y^E>VTNXNrlHFL35%^5rD_7$h+cot0$yjWh^A
+z02czD59fuq*u%}CUeB31K%vdVb}(5RZuR7*;@9DhvVK6YK{~Cqyyk-*E0V6)C*om<
+z18Gnn(KybW#>Md4U|O)KzOExdt!y>Ct;j(Gq+9B4>UVxiST8H;$BbuTs>4Yu@l>i|
+zY4w`1vMaW1on#x$*n3Ng0-g2WV)os(dYkd3Md{ADgaep8*wLy~53(;Zfr1YXjY<+u
+z`K&WXHv^BK0w5H5U3~0X)TD^YpoLj^?sPVpi!75WxaRH!nAckSq9v}B@UiknpL9#}
+zN&=c_;6pOU{9@dO@Lr%;b!OTzPka>{nih*SIi(EEk2oWt3~^VVHc)FqpyG?nZ=^v0
+z0=N+9*}kKOL0jNEQOGXg8cW~(u{GB>li5x+vUIq}fLTxzDDhf2WotBq^Mf`D$Oz`L
+z_T|&3^j>+pKB)s5x%`1j-j4USfH<uWj-2mAuVC`y;&OTAA=;l$1G(Qjq{te%5uiW2
+zRx@NR2gR4J+sW8dit9PmdANxt5K_-EO21c5H3@iBy=<rqIiW+aK9Rv>TIxRx5gt>0
+zJWP>?v;nZ)g44ByRb?b40$@iHB*3s0yEn)>0}BNA$_6Gs8;Kp42_cB{1}x#1g2sn(
+z3P<2q2Nsy_X77pMyYaC7Ez_@3Z55DXCroJrcVk7A!QT5&OAG4;SGB9m9;AIE4FV9r
+zg}@1727T1EOzTQ?$zreW&!W6{{~SB4pE}-5J*?LUo*CFqXl6+4V-MAxSMI-I_0Rm>
+zO%LZO;Hel-`2DPnS{+(zNm=0nAwNeHu$SE$I)s&8sIB*Y$wOO#U(Xa&!j5takn3Cw
+zWWN62wCZJLzL#a;bIxBVG%g>34T3wt8m}9g^gwhjOXBeSk<>~BIU(QeJSb%g+%+qv
+zGy=_Z-3?Hvav7Uoj#d>V7w=fA;Z=Gai_BtBVVxBv=G`*qeF%v;xXb%RTMPC{XHl~a
+y43SI!?G<HUwhCbNc@0a9Up$f9KK)fsrE;>vpC!{~7vXKxMA00=crFQzt^NlQP9~uM
+
+literal 0
+HcmV?d00001
+
+diff --git a/os/windows_user/testdata/seeded.lz4 b/os/windows_user/testdata/seeded.lz4
+new file mode 100644
+index 0000000000000000000000000000000000000000..7486564819468403fe3609e8b2de8c3afe07df7c
+GIT binary patch
+literal 1086
+zcmV-E1i}0N0%BufV`yb&b1ipiZe(wFb084_|Nq|q@wc~Sjqv^|*g>6+^vUqC6%Uw(
+z&x5AEa<nOEI&O#_JE3fR6I$LoHYg`PtbSJve|mUI`ghvb8F=%?tj~Yr5&ML53FTSF
+z%q>(BO<Dn(*-ey7`xVrgKHuQH+=iMFH^V^cl<LC8C&wc<6*!?g7QH3%I2CvFOa!5X
+zR!FCU`{IAWX(&dRvbX>TlW%rq0O{381AFG+dP_o;nTnXG77HJo+4qMvvLVmR=6#<}
+z%oS()1rWsiZ-K+yS4S=HF>cJg;uypl24o<$zeaX|+lZruZO4~c+;bF#(<Y>Jl+$_!
+zZD?Vh@OLJE@jO_19hXq`jQbf5W5In1<)O@jMEnE)|LXwx2LJI}X5I$t)y=nVT%gB~
+z0|M%Tz6yUZAVrZQA^FX}rN{tlHi)0OrmogA%ygkM#s^wAXay>me4ph|<+b5)EDE1%
+z2sJWIZz!eaalD*NDg`p6Sv+I^BnC5$buWvXa3{@!<bIf#H>9oSIwewNrRaT0cERzx
+zeRT!?$Rx+cEJeGE__!i8{|-zF)yluQBC`ccoI4c?^Y%HOfc^W-{!LUiT0LhAiXAd-
+zdgpc52PVowKc<t}j(_w%r4W}FSzG|#E$8?x3?hKtsvgD@xVPkhNOv}1eL+}GI=nbu
+z--<=Rj7rD+VIj1(;hihxq`@oQXgLCl3{qgc1-XD}A)}1=2mk-)0Q>_0^$P#-#O*XF
+zSV%%`z(7922ChV5^3mr~y4Q|Rt{9;p2gyHbwgrM0af<8DY~?O6Km);R^vv=dh}bi!
+zUQ&^=136K7K!ojnUP22`=*rIj?{?%^m3w=W^`>kv?EPu<8%%{5IaF^ILsG557(~hp
+z;v7m8ONyPd<*k%x)V2jaGfj0h#Th4q1NW`tHzf=Fp$lbTbZdW~hN8g-^~WjGa3S?R
+zM*!7SYltugCln73XBPJkeE`ix)x~N?i)8}}#TaRXo6dUE6l`w{^~ppa0cz9BkDAUP
+z63O4kSwGNs3RZp=^6NbL5WJ@g`cGJ-wDjrZ2*K6y*07&&!wRgvCfoCe^b7z0;{^Nz
+z0Pzm+@%%X2NcY0ypTdGsjn(Gz+dy9MiP846*!t>*_Omqu{x(U}D~k^DW%emh<XyVV
+z$l8{}p>g#eZJ1bFAYF~=urZ&xo~4@KZ<UV-0P&8wZp&p8->|b@sP#xi3bERksuuT?
+zmp<t9SPR~>tB0-QCHq`NnxN&7KuBnnIAv-ePZqTtH#@`&F$522ZTrrKsvj8wVeOO^
+zit7r(+X*7h6^v5wXCJIl(bUJ!tek|M??fnVCdEyhKX^cJz^9%;!xaC<I1bz(QPAN@
+zLe>1hoVQ07IFq4Ysfx+ltN=yq=Vf<(;rtox{Zlh0s@K0{%oMyzb6z>NiYv=lTjB!I
+E=J`e-&;S4c
+
+literal 0
+HcmV?d00001
+
+diff --git a/os/windows_user/testdata/seeded.zst b/os/windows_user/testdata/seeded.zst
+new file mode 100644
+index 0000000000000000000000000000000000000000..63d68e415d3150c3f468029a9c7d9a579b1c286b
+GIT binary patch
+literal 1081
+zcmV-91jhR)wJ-f(01tg302D!DV_{=xWoC0NcWG{9Z+CMbx3^`D@ct^;L7k5D$?&li
+z5159}gQmW6v?*vhZipT`p=^8;THZT0C?`Iwepd{CdU#6uciPt(c=N`r&wt|)`-F1|
+z<ypqeEmRUsS^=8bO_WRf71WtN-{8F5hMEyK!$9hk>cYh*$0IitIH5Zhy(RKE6?gPZ
+z1fhghNT-7P;(x(uC`OpFxBv%}Z+2w>>D5RBd*<MJOG1^IikPSt3m=@>_lGsIA<xX_
+zeV<Rv6=(Vd5XAg%fy3NaM=kF$Zp^*n7{nR|WFWP_Ms|SPh@*vV$Cp{$a}<TsCZu$f
+z(|QJNXkni4cP4-FJXm@imr(VL`xy>n!F>tkq0ECsTV~z{>($M-Zd{<pj{^egg1!oW
+zFd#*dBO&?Czop0kYc`0Vxu&kxGt6|MGsXv6H)sVan0%k*Q02AZaV!d-YX~(mO>Zcr
+z=5f57OezI3q***;|0D)8jdd@Jn{X%1gXDggm^Y-Y=Q<@)Wu@qSNp`{UyM1*9{>UW9
+z#w<m<i}<)AH2)4v3f0QLxgxU#OPo6u3iI|ko`C)P%>GSOHd;Mr3yK{wZF=W**9Rub
+zLO-UH*^YnoKBW+s7g<~Y-Yw_&Ees-n-KrkO6S%kJfJk>XV0}SYPCC3eUf+sEz>G@A
+z{9z%qw&9&C<)pzY-Do)iiwsg=yal;{X(6MG#O*XFSV%%`z(7922ChV5^3mr~y4Q|R
+zt{9;p2gyHbwgrM0af<8DY~?O6Km);R^vv=dh}bi!UQ&^=136K7K!ojnUP22`=*rIj
+z?{?%^m3w=W^`>kv?EPu<8%%{5IaF^ILsG557(~hp;v7m8ONyPd<*k%x)V2jaGfj0h
+z#Th4q1NW`tHzf=Fp$lbTbZdW~hN8g-^~WjGa3S?RM*!7SYltugCln73XBPJkeE`ix
+z)x~N?i)8}}#TaRXo6dUE6l`w{^~ppa0cz9BkDAUP63O4kSwGNs3RZp=^6NbL5WJ@g
+z`cGJ-wDjrZ2*K6y*07&&!wRgvCfoCe{5aZ3_rl|!!h%ta)#mcsKwj{P(e|_0`s#-E
+zvo!<$Hc8Ygiw^Q-_9;;0UAoN3+LptiarGZ<m{?mNU5)9mF`v1frJCPwm5&Gj@s7D}
+z%ViVau(MvM^+-huvD%la7Wb2vKIrsV3*NJ<hppo!`&>ktpyiN2NNANfWojT#7PTBV
+zJH!hy1P^F!`_6`{9~lB+?UWUY>k7i#2_nuFj8gDtAFNT))W^@PoP?e4L?~@0#Z8<)
+zctCK#r=CH>6#vFJ4%{G7(BVl!)%?Jmw?`H@lc8U!ipkro07dNQWp{qz{2A^2Q!^&2
+z*S}=U6ue4vUOBdkE6Z40;sVj;2LONr0OH*b)&WESP;dWS1FQfb-+xif?5LVcm>m;B
+
+literal 0
+HcmV?d00001
+
