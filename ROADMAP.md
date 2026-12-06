@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · phase 0 (the cross-compile spike) is done: `bcachefs-kernel` checks for windows-gnu with stubs, the CLI does not build · alpha is ~150–415 agent-hours away, a read-only beta ~320–855 h (estimated, uncalibrated)
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (phase 0 done; spike results) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (phase 1 first slice: image reader under Wine) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -23,7 +23,7 @@ hand-maintained status in this repository; everything finer is in the scorecard.
 | Phase | Name | Status | Where it runs | DoD |
 |---|---|---|---|---|
 | 0 | Spike | ✅ done (2026-12-06) | cloud box | `UPSTREAM` pins a SHA and `patches/` applies cleanly on it; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
-| 1 | Image reader | ⬜ not started | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
+| 1 | Image reader | 🟡 first slice done (2026-12-06) | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | WinFsp licence decision recorded; names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
 | 3 | Real devices and hard features | ⬜ not started | Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
 | 4 | Upstream | ⬜ not started | owner-led | small diff offered on [#983](https://github.com/koverstreet/bcachefs-tools/issues/983) with results; feedback incorporated |
@@ -91,6 +91,7 @@ repository, any real-device test, and contact with upstream.
 
 | Date | Entry |
 |---|---|
+| 2026-12-06 | Phase 1 first slice: Rust RCU, Win32 layer, read-only backend, Rust decompressors, `bcw` front end; bcw.exe under Wine equals the Linux oracle 1.39.7 and the generator on 3 images (195/195 checks), 96 hostile variants clean; lz4/gzip rows blocked by an oracle panic, snapshots, old versions, unclean still to do |
 | 2026-12-06 | Phase 0 spike: patch series on 11c35f7; `bcachefs-kernel` passes `cargo check` for windows-gnu; 131 of 134 engine tests run under Wine (2 fail on the RCU stub, 1 skipped); Linux oracle 1.39.7 built |
 | 2026-12-05 | Progress documents adopted from PhotoCraft: ROADMAP, gaps, parity, contracts, performance method, hardening, generated scorecard checked in CI |
 | 2026-12-05 | CI on `main`: tooling gate, hygiene verify, unsafe report, audit and deny, CodeQL, dependency review, SonarCloud wiring, Dependabot |
@@ -104,3 +105,4 @@ repository, any real-device test, and contact with upstream.
 | 2026-12-05 | minor | Current focus: fuzz CI workflow item, deferred until parsing code exists |
 | 2026-12-06 | minor | Port is a patch series, not a submodule (decision 2026-12-05) |
 | 2026-12-06 | major | Phase 0 done: status, current focus, progress log, phase 0 estimate replaced by the measured hours |
+| 2026-12-06 | minor | Phase 1 first slice: status, progress log |

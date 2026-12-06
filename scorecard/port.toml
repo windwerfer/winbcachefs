@@ -38,42 +38,42 @@ note = "cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel passes at 
 [[item]]
 id = "PORT-1-1"
 target = "Sync primitives: mutex, rwsem, spinlock, percpu_rwsem, rcu, srcu"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G3"
-note = "upstream uses pthread, futex and liburcu (os/linux_user/{mutex,rwsem,spinlock,rcu,srcu}.rs)"
+note = "Rust RCU (os/windows_user/urcu.rs) behind liburcu entry points; mutex/rwsem/percpu_rwsem reused; engine tests under Wine 150 passed, incl. the two former call_rcu failures (2026-12-06)"
 
 [[item]]
 id = "PORT-1-2"
 target = "Threads and time: sched, kthread, workqueue, timer, kernel"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G2"
-note = "upstream uses futex, gettid, signals and rustix (os/linux_user/{sched,kthread,workqueue,timer,kernel}.rs)"
+note = "futex, clocks, sysinfo, gettid over windows-sys (sys.rs); module constructor from .CRT$XCU; sys::tests under Wine (2026-12-06)"
 
 [[item]]
 id = "PORT-1-3"
 target = "Memory: alloc, slab, percpu, shrinker"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G2"
-note = "percpu upstream reads /proc and uses mmap and urcu (os/linux_user/percpu.rs)"
+note = "percpu chunks on VirtualAlloc, alloc/slab/shrinker reused; known limit: no overcommit on Windows (gaps G2)"
 
 [[item]]
 id = "PORT-1-4"
 target = "Block device and bio: read-only image file backend"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G4"
-note = "upstream blkdev uses io_uring, ioctl and rustix (os/linux_user/blkdev.rs)"
+note = "os/windows_user/blkdev.rs: image file by positional reads, writes and discards refused; raw devices refused until phase 3"
 
 [[item]]
 id = "PORT-1-5"
 target = "Checksum, compression and crypto glue (crc32c, lz4, zlib, zstd, chacha20-poly1305)"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G3"
-note = "upstream binds lz4, zlib, zstd and urcu through os/linux_user/shim (bindgen on wrapper.h)"
+note = "lz4 (own safe decoder), zlib (miniz_oxide) and zstd (ruzstd) decompression, verified on the zstd row only: the oracle cannot format lz4 or gzip images at 11c35f7 (gaps G6); crc/xxhash/chacha reused"
 
 [[item]]
 id = "PORT-1-6"
@@ -86,15 +86,15 @@ note = "not started"
 [[item]]
 id = "PORT-1-7"
 target = "Image reader binary builds for x86_64-pc-windows-gnu"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G5"
-note = "not started"
+note = "crates/bcw builds for x86_64-pc-windows-gnu (release) and Linux; Build workflow builds bcw.exe"
 
 [[item]]
 id = "PORT-1-8"
 target = "Image reader binary runs under Wine and matches the Linux oracle on the corpus"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G5"
-note = "not started; Wine runs prove nothing about WinFsp or raw disks"
+note = "bcw.exe under Wine matches the oracle and the generator on 3 corpus images (195 of 195 checks); lz4, gzip, snapshots, old versions, unclean images not yet covered"
