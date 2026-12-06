@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-2.0
+//! What every target shares: a seed image whose one on-disk structure (the
+//! target's region) is overwritten with the input, then read whole through
+//! bcw as a user would - `list -R` and `export` - and put back. fs/ parses
+//! the region on its own path: the superblock at open, a btree node when its
+//! btree is walked, the journal when an unclean image is opened, extents and
+//! dirents as files and directories are read.
+//!
+//! The seeds are made by `fuzz/seed.py` (with the Linux oracle) into
+//! `$BCW_FUZZ_SEEDS` (default /var/tmp/bcw/fuzz-seeds): `<target>.img` and
+//! `<target>.region` ("offset length", bytes). Only bcw's own error exits
+//! are clean; a panic aborts, which is the finding.
+
+// each target uses one() or replay(), not both
+#![allow(dead_code)]
+
+use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+
+/// bcw's exit codes, bcw_core::error::Class::CODES and success.
+const CLEAN: [i32; 7] = [0, 2, 3, 4, 5, 6, 7];
+
+struct Seed {
+    image: PathBuf,
+    out: PathBuf,
+    offset: u64,
+    original: Vec<u8>,
+    file: File,
+}
+
+fn seeds_dir() -> PathBuf {
+    std::env::var_os("BCW_FUZZ_SEEDS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/tmp/bcw/fuzz-seeds"))
+}
+
+fn fail(what: String) -> ! {
+    eprintln!("bcw-fuzz: {what}; make the seeds with fuzz/seed.py");
+    std::process::exit(2)
+}
+
+fn load(target: &str) -> Seed {
+    let dir = seeds_dir();
+    let region = std::fs::read_to_string(dir.join(format!("{target}.region")))
+        .unwrap_or_else(|e| fail(format!("{target}.region: {e}")));
+    let mut it = region.split_whitespace().map(str::parse::<u64>);
+    let (Some(Ok(offset)), Some(Ok(len))) = (it.next(), it.next()) else {
+        fail(format!("{target}.region: not \"offset length\""))
+    };
+    // a private copy: the seed itself is never written
+    let work = std::env::temp_dir().join(format!("bcw-fuzz-{target}-{}", std::process::id()));
+    std::fs::create_dir_all(&work).unwrap_or_else(|e| fail(format!("{}: {e}", work.display())));
+    let image = work.join("image.img");
+    std::fs::copy(dir.join(format!("{target}.img")), &image)
+        .unwrap_or_else(|e| fail(format!("{target}.img: {e}")));
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&image)
+        .unwrap_or_else(|e| fail(format!("{}: {e}", image.display())));
+    let mut original = vec![0u8; len as usize];
+    file.seek(SeekFrom::Start(offset))
+        .and_then(|_| file.read_exact(&mut original))
+        .unwrap_or_else(|e| fail(format!("{target}: region {offset}+{len}: {e}")));
+    Seed {
+        out: work.join("export"),
+        image,
+        offset,
+        original,
+        file,
+    }
+}
+
+fn seed(target: &'static str) -> &'static Mutex<Seed> {
+    static SEED: OnceLock<Mutex<Seed>> = OnceLock::new();
+    SEED.get_or_init(|| Mutex::new(load(target)))
+}
+
+fn put(s: &mut Seed, bytes: &[u8]) {
+    s.file
+        .seek(SeekFrom::Start(s.offset))
+        .and_then(|_| s.file.write_all(bytes))
+        .and_then(|_| s.file.flush())
+        .unwrap_or_else(|e| fail(format!("{}: {e}", s.image.display())));
+}
+
+fn bcw(args: &[&std::ffi::OsStr]) -> i32 {
+    let args: Vec<OsString> = args.iter().map(|a| a.to_os_string()).collect();
+    bcw::run(&args, &mut std::io::sink(), &mut std::io::sink())
+}
+
+fn crc32c(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0x82F6_3B78
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// A superblock's crc32c_nonzero checksum made again (scripts/corpus/superblock.py's
+/// layout), so a mutation is judged by validate() and not only by the
+/// checksum - which would send every read to the backup copy. Left alone if
+/// its checksum type isn't crc32c_nonzero or its length runs past @sb.
+fn fix_sb_checksum(sb: &mut [u8]) {
+    let field = |at: usize, n: usize| sb.get(at..at + n).map(|b| b.to_vec());
+    let (Some(flags0), Some(u64s)) = (field(144, 8), field(124, 4)) else {
+        return;
+    };
+    let csum_type = (flags0[0] >> 2) & 0x3f;
+    let end = 752 + u32::from_le_bytes([u64s[0], u64s[1], u64s[2], u64s[3]]) as usize * 8;
+    if csum_type != 1 || end > sb.len() {
+        return;
+    }
+    let c = crc32c(&sb[16..end]);
+    sb[..16].fill(0);
+    sb[..4].copy_from_slice(&c.to_le_bytes());
+}
+
+/// @data over the start of @target's region (the rest as it was), the image
+/// read through bcw, the region put back.
+pub fn one(target: &'static str, data: &[u8]) {
+    let mut s = seed(target).lock().unwrap_or_else(|p| p.into_inner());
+    let n = data.len().min(s.original.len());
+    let mut region = s.original.clone();
+    region[..n].copy_from_slice(&data[..n]);
+    if target == "superblock" {
+        fix_sb_checksum(&mut region);
+    }
+    put(&mut s, &region);
+    let _ = std::fs::remove_dir_all(&s.out);
+    let image = s.image.clone().into_os_string();
+    let out = s.out.clone().into_os_string();
+    for args in [
+        vec!["list".as_ref(), "-R".as_ref(), image.as_os_str()],
+        vec!["export".as_ref(), image.as_os_str(), out.as_os_str()],
+    ] {
+        let code = bcw(&args);
+        assert!(CLEAN.contains(&code), "bcw {args:?}: exit {code}");
+    }
+    let original = std::mem::take(&mut s.original);
+    put(&mut s, &original);
+    s.original = original;
+}
+
+/// The seed's own region bytes: libFuzzer's first input, and replay()'s.
+pub fn original(target: &'static str) -> Vec<u8> {
+    let s = seed(target).lock().unwrap_or_else(|p| p.into_inner());
+    s.original.clone()
+}
+
+/// Without libFuzzer: @iterations seeded mutations of the region (bit flips,
+/// overwritten bytes, zeroed tails), each read as one() reads it.
+pub fn replay(target: &'static str) {
+    let iterations: u64 = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(100);
+    let base = original(target);
+    let mut x: u64 = 0x5EED_F022 ^ target.len() as u64;
+    let mut next = |m: u64| {
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (x >> 33) % m.max(1)
+    };
+    let len = base.len() as u64;
+    one(target, &base);
+    for i in 0..iterations {
+        let mut d = base.clone();
+        match next(4) {
+            0 => {
+                for _ in 0..=next(32) {
+                    let bit = next(len * 8);
+                    d[(bit / 8) as usize] ^= 1 << (bit % 8);
+                }
+            }
+            1 => {
+                let at = next(len) as usize;
+                let n = (next(64) as usize + 1).min(d.len() - at);
+                for b in &mut d[at..at + n] {
+                    *b = next(256) as u8;
+                }
+            }
+            2 => {
+                let at = next(len) as usize;
+                d[at..].fill(0);
+            }
+            _ => {
+                let at = next(len) as usize;
+                d[at] = [0x00, 0xff, 0x7f, 0x80][next(4) as usize];
+            }
+        }
+        one(target, &d);
+        if (i + 1) % 25 == 0 {
+            eprintln!("bcw-fuzz {target}: {} of {iterations}", i + 1);
+        }
+    }
+    println!("bcw-fuzz {target}: {iterations} seeded mutations, every one a clean exit");
+}
