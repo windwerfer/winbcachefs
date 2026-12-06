@@ -122,3 +122,16 @@ bcachefs-tools/target/release/bcachefs format --source=./some-dir images/scratch
 
 (Image files only; never a real device: AGENTS.md §1.1.) The corpus design is in
 [test-images](contracts/test-images.md).
+
+**The corpus subset in CI.** The `port-corpus` job of `.github/workflows/ci.yml` runs
+`corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on
+Linux and the series' Linux `bcachefs` (as format and show-super oracle: the series leaves Linux
+behaviour unchanged, so a second, pure upstream build would cost a build for nothing), on the rows
+in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`)
+plus every refusal row and the output-limit check. Left out, each for a reason: `compress-lz4` and
+`compress-gzip` need the corpus writer (a second upstream build with a patch, G6); `unclean` kills
+the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000
+files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
+thing it adds; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
+its root made in memory). The full corpus and the hostile run stay with `scripts/verify.sh 1`.
+Locally: `python3 -I scripts/corpus/corpus.py check --subset WORK ORACLE BCW BCW.EXE RESULTS`.

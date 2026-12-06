@@ -76,6 +76,14 @@ gap = "G6"
 note = "scripts/corpus/corpus.py check: bcw.exe (Wine), bcw native, the oracle and the manifest on 15 images plus 6 refusal rows (2026-12-06); snapshots row blocked (G6)"
 
 [[item]]
+id = "TEST-4"
+target = "A deterministic subset of the corpus differential runs in CI on every push"
+status = "partial"
+phase = 1
+gap = "G6"
+note = "ci.yml job port-corpus: corpus.py check --subset (6 rows, the refusal rows and the output limit; docs/development.md says which and why); never run on GitHub yet; locally 6 rows, 347 of 347 checks in about 3 min under Wine (2026-12-06)"
+
+[[item]]
 id = "TEST-3"
 target = "Corpus floors recorded and only ever raised"
 status = "done"
