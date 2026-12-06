@@ -9,7 +9,7 @@ license = "GPL-2.0-only"
 repository = "https://github.com/windwerfer/winbcachefs"
 
 # Our own Rust never panics and never uses unsafe (AGENTS.md §1.9).
-# The bcachefs-tools submodule (when present) is its own workspace.
+# The bcachefs-tools clone (scripts/apply-patches.sh) is its own workspace.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

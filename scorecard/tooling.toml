@@ -77,6 +77,6 @@ note = "needs the patch series (PORT-0-1) and a recorded hook shape; see docs/ag
 [[item]]
 id = "TOOL-11"
 target = "Headless Claude loop with usage gating run end to end"
-status = "partial"
+status = "done"
 phase = 0
-note = "scripts/run-gated.sh written; the first session was blocked by usage caps, so the loop is not yet exercised"
+note = "scripts/run-gated.sh; the first gated session (phase 0 spike, 2026-12-06 06:25-06:45 UTC, ~20 min, commits 5345111..76146d0) ran end to end, not blocked by the usage cap"
