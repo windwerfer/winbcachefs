@@ -53,6 +53,10 @@ cargo test  --target x86_64-pc-windows-gnu -p bcachefs-kernel --no-run   # print
 wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine: image-reader tier only
 ```
 
+CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
+`WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
+two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
+
 The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/bcw/upstream-pin
 <pinned sha>`, then `RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/bcw/oracle-target cargo
 build --release` in it (about 1.5 minutes); the worktree has no `rust-toolchain.toml` of ours, hence
