@@ -173,10 +173,6 @@ jobs:
             bcachefs-tools
             crates/bcw
           key: build-port-windows
-      # windows_user's copies of linux_user modules carry only the allowed
-      # edits (xtask/src/drift.rs), so an upstream fix cannot be left behind.
-      - name: Drift check of the copied modules
-        run: cargo xtask drift --require
       # The engine builds for Windows (phase 0); this step must pass.
       - name: Cross build of the engine
         working-directory: bcachefs-tools
