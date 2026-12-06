@@ -1,3 +1,24 @@
+# HANDOFF: phase 1, second slice: corpus rows, safety items, floors (2026-12-06, in progress)
+
+## Goal
+Brief: prompts/ (phase 1 slice 2, commit e101f5b). lz4/gzip rows, the missing corpus rows, SAFE-3/4/5/7,
+hostile rerun, floors and stage-gate rows.
+
+## Done
+- Step 1 (76d96bc): lz4 and gzip rows. Cause of the oracle panic found (0-byte lz4/deflate workspaces
+  make a mempool that never counts as made, G6); `scripts/corpus/build-writer.sh` builds the pin plus
+  `scripts/corpus/writer-fix.patch` to /var/tmp/bcw/writer-target and writes only those rows; the pure
+  oracle reads them. Manifests committed under `scripts/corpus/manifests/`. Differential: 5 images,
+  260/260 checks (bcw.exe under Wine 10, this box).
+
+## Open
+- Floors not raised yet (step 5).
+
+## Next step
+Step 2: corpus rows old-version, unclean, casefold, big-dir, multi-device, snapshots.
+
+---
+
 # HANDOFF: phase 1, first slice: the image reader under Wine (2026-12-06)
 
 ## Goal
