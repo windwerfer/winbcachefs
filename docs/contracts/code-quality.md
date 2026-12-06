@@ -44,7 +44,7 @@ This is the bar for every change, and the bar for judging what is already there.
    [decisions.md](../agents/decisions.md) saying what it costs upstream and why it is better.
 3. **Rewrite rather than keep messy code.** When a change finds messy code it depends on, it fixes
    or rewrites it in its own commit, or records it in
-   [shortcut-audit.md](../agents/shortcut-audit.md) with a proposed fix.
+   `docs/agents/shortcut-audit.md` with a proposed fix.
 4. **Comments.** No comments in code unless truly necessary or clearly helpful: a non-obvious
    invariant, the safety argument for an `unsafe` block, or a link to the upstream behaviour being
    mirrored. A comment never restates the code, narrates history ("used to", "now", "slice 3") or
@@ -55,8 +55,8 @@ This is the bar for every change, and the bar for judging what is already there.
 5. **Errors are handled where they mean something.** Our crates return `Result` with a message
    that says what to do next (AGENTS.md 9); the port maps Windows errors to errnos in one function.
 6. **Gates enforce what they can** (rustfmt, clippy with the workspace lints, the unsafe report);
-   the rest is review: the [shortcut audit](../agents/shortcut-audit.md) and the
-   [quality review](../agents/quality-review.md).
+   the rest is review: the shortcut audit (`docs/agents/shortcut-audit.md`) and the
+   quality review (`docs/agents/quality-review.md`).
 
 ## How a change is judged
 
