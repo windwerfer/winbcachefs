@@ -11,11 +11,12 @@
         the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
         without it they are BLOCKED, never passes.
-  corpus.py hostile WORK EXE RESULTS [STATE]   truncated and bit-flipped copies of every built image:
+  corpus.py hostile WORK EXE RESULTS [STATE] [--rerun ROW]...   truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
-        WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row. RESULTS merges
-        every shard of the current images and EXE.
+        WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row; --rerun ROW
+        runs that row again. RESULTS merges every shard of the current images and EXE. A hang
+        records the last lines bcw wrote.
 
 Stdlib only. Images live under WORK (never in the repository); every run rebuilds them from the
 seed, so they are reproducible without a corpus repository (the unclean row excepted: where the
@@ -469,14 +470,19 @@ def hostile_one(exe, imgs, scratch, timeout):
         shutil.rmtree(out, ignore_errors=True)
         try:
             r = run(["wine", exe] + cmd, timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as e:
             subprocess.run(["wineserver", "-k"], capture_output=True)
-            return "hang", "%s: no exit within %ds" % (cmd[0], timeout)
+            return "hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr))
         if r.returncode not in CLEAN_CODES:
             return "crash", "%s: exit %d: %s" % (cmd[0], r.returncode, r.stderr.decode(errors="replace")[-300:])
         if r.returncode == 4:
             break  # refused at open: export opens the same way, so it would be refused the same
     return "clean", None
+
+
+def tail(err, lines=8):
+    """The last lines a hung run wrote: bcw logs each recovery step, so they show where it sits."""
+    return " | ".join((err or b"").decode(errors="replace").splitlines()[-lines:])
 
 
 def shard_key(row, imgs, exe):
@@ -515,11 +521,12 @@ def hostile_shard(row, imgs, exe, scratch, timeout):
     return s
 
 
-def cmd_hostile(work, exe, results, state=None, timeout=120):
+def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120):
     """Sharded by row and resumable: each finished row is appended to STATE (default
-    WORK/hostile-state.jsonl), a rerun skips the rows already there, so a stop loses one row."""
+    WORK/hostile-state.jsonl), a rerun skips the rows already there, so a stop loses one row.
+    The rows in RERUN run again; their new line comes later in STATE, so it is the one read."""
     state = state or os.path.join(work, "hostile-state.jsonl")
-    done = load_shards(state)
+    done = {k: s for k, s in load_shards(state).items() if s["row"] not in rerun}
     shards = []
     with tempfile.TemporaryDirectory(dir=work) as scratch:
         for row, spec in ROWS.items():
@@ -558,8 +565,12 @@ def main(argv):
         return 0
     if len(argv) in (6, 7) and argv[0] == "check":
         return cmd_check(*argv[1:])
-    if len(argv) in (4, 5) and argv[0] == "hostile":
-        return cmd_hostile(*argv[1:])
+    if argv[:1] == ["hostile"]:
+        rest, rerun, args = [], [], iter(argv)
+        for a in args:
+            (rerun if a == "--rerun" else rest).append(next(args, "") if a == "--rerun" else a)
+        if len(rest) in (4, 5) and all(r in ROWS for r in rerun):
+            return cmd_hostile(*rest[1:], rerun=rerun)
     print(__doc__)
     return 2
 

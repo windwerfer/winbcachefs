@@ -22,3 +22,6 @@ multi_device_rows = 1
 refused_future = 4
 future_compatible_read = 1
 refused_damaged = 1
+# Raised 2026-12-06 (slice 3b): the first complete hostile run, 480 variants over 15 rows, all clean.
+hostile_variants = 480
+hostile_clean = 480

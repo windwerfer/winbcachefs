@@ -23,7 +23,7 @@ hand-maintained status in this repository; everything finer is in the scorecard.
 | Phase | Name | Status | Where it runs | DoD |
 |---|---|---|---|---|
 | 0 | Spike | ✅ done (2026-12-06) | cloud box | `UPSTREAM` pins a SHA and `patches/` applies cleanly on it; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
-| 1 | Image reader | 🟡 slice 2 done (2026-12-06): W1–W5, W8 under Wine; W6 blocked; W7 pending the full hostile run | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
+| 1 | Image reader | 🟡 slice 2 done (2026-12-06): W1–W5, W7, W8 under Wine; W6 blocked | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | WinFsp licence decision recorded; names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
 | 3 | Real devices and hard features | ⬜ not started | Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
 | 4 | Upstream | ⬜ not started | owner-led | small diff offered on [#983](https://github.com/koverstreet/bcachefs-tools/issues/983) with results; feedback incorporated |
@@ -44,7 +44,7 @@ stage cannot be claimed on breadth alone. Any **no** keeps the project at the lo
 | W4 Export a whole tree; every file equals the oracle | alpha | yes (Wine) | `export` of every exportable row equals the generator (and bcw on Linux for the unclean row); the names row refused as designed (2026-12-06) |
 | W5 Read compressed files (lz4, gzip, zstd) | alpha | yes (Wine) | compress-lz4/gzip/zstd rows: extents of each codec present, every file equal; lz4 and gzip written by the corpus writer, as upstream's format panics on them (G6) |
 | W6 Read subvolumes and snapshots | alpha | no | blocked: no way to make subvolumes without a mounted bcachefs on the box, and bcw follows subvolume 1 only ([G6](docs/gaps.md#g6-image-corpus-and-the-linux-oracle)) |
-| W7 Refuse a future-version or hostile image cleanly | alpha | no | none yet |
+| W7 Refuse a future-version or hostile image cleanly | alpha | yes (Wine) | refusal rows (future versions, unknown features) refused with exit 4; hostile run of 480 variants over 15 rows: 480 clean, one first-pass hang under load unreproduced and its row rerun clean (SAFE-2, G7) (2026-12-06) |
 | W8 Open an unclean image read-only | alpha | yes (Wine) | unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06) |
 | W9 Mount in a real Windows VM; Explorer lists it; copy a file out | beta | no | none yet |
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |
