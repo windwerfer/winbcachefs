@@ -3,6 +3,13 @@
 *.img
 /prompts/*.json
 /prompts/*.err
+/prompts/*.stream.jsonl
+/prompts/*.wrapup.json
+/prompts/*.wrapup.err
+/prompts/*.session-id
+/prompts/*.usage
+/prompts/*.offset
+/prompts/*.stop-reason
 /.claude/*
 !/.claude/settings.json
 /images/

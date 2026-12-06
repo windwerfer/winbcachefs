@@ -108,8 +108,13 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
   SonarCloud gate wants 80% coverage on new code. Golden outputs pin
   CLI contracts; bless them only with a written reason.
 - **Keep docs in sync** in the same commit. Append a terse line to
-  `log/devlog.md` (what landed, what is open). Sessions end abruptly;
-  the devlog plus a green tree is how the next agent picks up.
+  `log/devlog.md` (what landed, what is open).
+- **Commit after each finished step** and keep the newest section of
+  `HANDOFF.md` current as you go (state and exact next step), not only
+  at the end. A usage watchdog may stop the session at 85% of the
+  5-hour window (see [claude-loop](docs/agents/claude-loop.md)). Leave
+  half-done work uncommitted and list it in HANDOFF; do not stash it.
+  The next session continues from the handoff and the working tree.
 - **File-size discipline applies to our new code**, not to upstream.
 - **Report only what ran.**
 
@@ -165,12 +170,15 @@ Everything else: decide, record the choice in HANDOFF, keep going.
 
 ## 6. Definition of done (one session)
 
-- [ ] One briefed step, then stop.
+- [ ] One briefed step, then stop. After every finished step, make a
+      commit (small, focused, identity in §4) so a usage stop loses at
+      most the current step.
 - [ ] Gates for this phase passed, or the failure is documented with
       exact commands.
-- [ ] `HANDOFF.md` has a new top section: goal, done, decisions, open
-      questions, verify commands, commit SHAs, what was tested and where,
-      next step. Older sections stay.
+- [ ] `HANDOFF.md` is kept current as you go, and ends with a new top
+      section: goal, done, decisions, open questions, verify commands,
+      commit SHAs, uncommitted half-done files (if any; not stashed),
+      what was tested and where, exact next step. Older sections stay.
 - [ ] `log/devlog.md` has a terse append-only line.
 - [ ] No `git push`.
 - [ ] If blocked, the final message ends with `NEED_MANAGER`.
