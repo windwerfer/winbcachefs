@@ -232,19 +232,14 @@ jobs:
           workspaces: bcachefs-tools
           key: port-wine
       # Skipped, not fixed (docs/gaps.md G17), matched --exact so any other
-      # failing test still fails the job:
-      # - no_torn_reads: 400k-iteration stress test, minutes under Wine in a
-      #   debug build.
-      # - the two bio::iter tests reach call_rcu, a stub until the Rust RCU
-      #   lands (G3).
+      # failing test still fails the job: no_torn_reads, a 400k-iteration
+      # stress test, minutes under Wine in a debug build.
       - name: Test the Windows build under Wine
         working-directory: bcachefs-tools
         run: |
           cargo test --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel -- \
             --test-threads=1 --exact \
-            --skip locking::seqlock::tests::no_torn_reads \
-            --skip os::bio::iter::tests::ranges_and_chunks \
-            --skip os::bio::iter::tests::remapping_ends_with_its_borrow
+            --skip locking::seqlock::tests::no_torn_reads
 
   port-windows-msvc:
     name: Port, windows-latest MSVC check
