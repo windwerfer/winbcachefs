@@ -6,8 +6,7 @@ system packages. No web tool.
 
 An interactive `claude rc` session may use this same folder. If you find uncommitted changes you
 did not make, leave them alone and mention them in HANDOFF. Do not kill other processes or tmux
-sessions (the hostile-run process from slice 3 may still be running or finished: see below; do not
-kill it).
+sessions (the hostile run of slice 3 has finished).
 
 **This session runs under a usage watchdog and may be stopped at any moment** (a SIGINT, then a
 short wrap-up resume). So: commit after every finished step, in small logical commits; keep the
@@ -32,6 +31,32 @@ watch, take the better design. Rewriting something beats keeping messy code."
 This is the bar for every step below, and a bar for judging what you find.
 
 ## Scope: in this order, one commit per finished step
+0. **The hostile hang of slice 3, first.** The sharded hostile run finished all 15 rows (state file
+   /var/tmp/bcw/hostile3/state.jsonl, binary /var/tmp/bcw/hostile3/bcw.exe, wineprefix
+   /var/tmp/bcw/hostile3/wineprefix, log /var/tmp/bcw/hostile3.log): 480 variants, 479 clean, 0 crash,
+   **1 hang**: `v1.33-empty/flip-18-block257`, `export` (no exit within 120 s, while a verify run
+   was loading the box). The manager reran it: the variant is regenerated deterministically with
+   `corpus.variants()`/`corpus.mutate()` (seed row `v1.33-empty`, image
+   /var/tmp/bcw/images/corpus-verify/v1.33-empty/v1.33-empty.img; a copy of the damaged image is at
+   /var/tmp/bcw/repro/v.img), and `wine bcw.exe export v.img out` exited 0 in about 1 s in 60 serial
+   runs, 24 parallel runs and 60 `list -R` + `export` pairs under 16 busy loops: 0 hangs of ~144.
+   Note the run is not fully deterministic (the log says "journal seq 5 rewind_seq 6" in one run and
+   "seq 4 rewind_seq 5" in another), which hints at a race or a timing-dependent path in the
+   open/recovery or the allocator of this nochanges open. Your job, bounded (about the effort of
+   one small step): (a) decide whether it is a real bug or a load flake: read the code path of
+   `export` on this image (what the image looks like: it is an "empty" v1.33 image with one flipped
+   bit in an area that makes the filesystem initialize new), run the rerun loop yourself a few
+   hundred times in a scripted loop with stress (not at the same time as other heavy steps), and if
+   you can see a plausible race (a lock, a waiting thread, a wait for the allocator or journal that
+   can miss a wakeup) look at it; (b) if you find a real hang, fix it properly under the quality
+   contract with a regression test; (c) if you cannot reproduce it and see no cause, record exactly
+   that (counts, conditions) in docs/gaps.md G7 as "one unreproduced hang under load", add a
+   timeout-with-stack-dump aid to the hostile run if it is small (so a future hang shows where it
+   sits: for instance on timeout run the wineserver debug or write the last log lines), and rerun
+   that one shard with the same bcw.exe to complete the scorecard run: append it to the state
+   file (the later line for the same key wins), regenerate `scorecard/hostile-results.toml`.
+   Flip SAFE-2 and W7 only if the final tally is 480 clean with the hang recorded in G7 and the
+   row notes saying how it was settled (do not hide it). Commit.
 A. **New contract.** `docs/contracts/code-quality.md` with the paragraph above (verbatim) and the
    concrete rules that follow from it (what "shortcut" means here: copy-paste of upstream files,
    hacks and workarounds without a recorded reason, TODO-papering, overly broad `unsafe`, ignored
@@ -61,11 +86,10 @@ B. **Replace the copied modules instead of drift-checking them (supersedes slice
    and update the docs and the scorecard rows that mention drift (docs/parity.md,
    docs/development.md, docs/scorecard.md, scorecard/tooling.toml).
 C. **Slice 3 items still open, in the order of the slice 3 brief, skipping item 2's drift check:**
-   1. the hostile run result: check /var/tmp/bcw/hostile3/state.jsonl and the exact resume command
-      in HANDOFF; if the process is gone and rows are missing, resume it (in the background to
-      /var/tmp/bcw/hostile3.log, finished rows are skipped). At 480 variants, 0 crash / 0 hang:
-      copy to scorecard/hostile-results.toml, flip SAFE-2 and W7, raise the hostile floors, commit.
-      Do the other steps meanwhile on a copy of bcw.exe, not the one the run uses.
+   1. the hostile result: done in step 0. At the very end, if budget allows and the code changed,
+      rerun the hostile run on the final bcw.exe (the shard key includes the exe hash, so all rows
+      run again, about 50 min, in the background to /var/tmp/bcw/hostile4.log with its own state
+      file); if the session stops first, leave the exact command in HANDOFF.
    2. slice 3 item 3's remaining docs (layout.md, development.md, the PORT note in scorecard/port.toml);
    3. item 4 percpu commit-on-demand and the commit-charge measurement hook;
    4. item 5 the deterministic corpus differential subset in CI;
