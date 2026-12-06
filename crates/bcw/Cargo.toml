@@ -1,0 +1,42 @@
+# The winbcachefs image reader. Not a member of the root workspace: it links
+# bcachefs's fs/ from bcachefs-tools/, which exists only after
+# scripts/apply-patches.sh, so the root workspace (xtask, bcw-core) builds and
+# tests without it. Its logic that needs no filesystem is bcw-core's.
+[package]
+name = "bcw"
+version = "0.1.0"
+description = "winbcachefs image reader: show-super, list, cat and export on a bcachefs image file, read-only"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-2.0-only"
+repository = "https://github.com/windwerfer/winbcachefs"
+publish = false
+
+[workspace]
+
+[dependencies]
+bcachefs-kernel = { path = "../../bcachefs-tools/fs" }
+bcw-core = { path = "../bcw-core" }
+
+# As bcachefs-tools' own workspace has it: fs/'s fork of num-traits.
+[patch.crates-io]
+num-traits = { git = "https://github.com/koverstreet/num-traits.git", rev = "34eeca40d5e25d564244cb43c0d32753422d3520" }
+
+# As bcachefs-tools': a panic in fs/ is not to be caught and carried on from.
+[profile.release]
+panic = "abort"
+
+# The root workspace's lints (Cargo.toml there), which a crate outside it
+# cannot inherit.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+too_many_lines = "warn"
+too_many_arguments = "deny"

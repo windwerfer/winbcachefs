@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (Windows status table) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -62,6 +62,30 @@ Windows port includes them the same way. Linux dependencies were read from each 
 Most of the table is portable already or a no-op; the real work is blocking I/O, threads and time,
 RCU, the C compression libraries, and the keyring. The spike should measure that, not assume it.
 
+## Windows status
+
+What `os/windows_user` does at the pin plus `patches/` (2026-12-06), by what a read-only open and
+read reach. Real: implemented and tested under Wine. Loud: fails with a message naming itself.
+
+| Area | Status | Where |
+|---|---|---|
+| futex wait/wake (words and bytes) | real: `WaitOnAddress`, `WakeByAddress*` | `futex.rs`, `sys.rs` |
+| clocks, jiffies | real: `QueryPerformanceCounter`; realtime from std | `sys.rs`, `futex.rs` |
+| `sysinfo`, `mmap_anonymous`, `gettid` | real: `GlobalMemoryStatusEx`, `VirtualAlloc` (committed: no overcommit on Windows), `GetCurrentThreadId` | `sys.rs` |
+| RCU (`rcu_read_lock` ... `call_rcu`, polling) | real: our own | `urcu.rs` via `shim_bindings.rs` |
+| module init (`bcachefs_init`) | real: `.CRT$XCU` constructor | `module.rs` |
+| block devices: image files | real, read-only by construction | `blkdev.rs` |
+| block devices: raw `\\.\` devices | refused with `EOPNOTSUPP` and a message (phase 3) | `blkdev.rs` |
+| decompression (lz4, zlib, zstd) | real | `compress.rs` |
+| compression | loud stub (write support, phase 5) | `compress.rs` |
+| write and discard bios | fail (`BLK_STS_IOERR`, `EROFS`) | `blkdev.rs` |
+| stack traces (`save_tsk`) | loud stub; symbols print as addresses | `stacktrace.rs` |
+| passphrase prompt | none on Windows yet (`detect()` is `None`) | `prompt.rs` |
+| keyring | never finds a key (encryption, G11, phase 3) | `keyring.rs` |
+
+Not reached by the image reader's read path (checked by running the corpus, G6): compression,
+writes, discards, stack traces, prompts, the keyring.
+
 ## Not part of the contract
 
 Everything in upstream `src/` (the `bcachefs` command line: udev, FUSE through `fuser`, `rsblkid`,
@@ -83,3 +107,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: module table read from `os/linux_user` at 11c35f7 |
+| 2026-12-06 | minor | Windows status: which entry points are real, which stay loud (decision 2026-12-06) |

@@ -6,3 +6,4 @@
 /.claude/*
 !/.claude/settings.json
 /images/
+/crates/*/target/

@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-2.0
+//! bcw, the winbcachefs image reader: `show-super`, `list`, `cat` and
+//! `export` on a bcachefs image file, read-only, through bcachefs's own
+//! `fs/`. Every failure is an error with a stable exit code
+//! (`bcw_core::error::Class`), never a panic of ours.
+
+pub mod engine;
+
+use bcachefs_kernel::posix::inode::InodeUnpacked;
+use bcachefs_kernel::snapshots::subvolume::SubvolInum;
+use bcw_core::cli::{self, Command};
+use bcw_core::error::{Class, Error, Result};
+use bcw_core::listing::{Entry, Kind, join};
+use bcw_core::names::escape;
+use bcw_core::winname;
+use engine::{Image, ROOT};
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+const UPSTREAM: &str = include_str!("../../../UPSTREAM");
+
+fn upstream_short() -> &'static str {
+    UPSTREAM
+        .lines()
+        .find_map(|l| l.strip_prefix("short="))
+        .unwrap_or("unknown")
+}
+
+fn host(what: impl std::fmt::Display, e: std::io::Error) -> Error {
+    Error::new(Class::HostIo, format!("{what}: {e}"))
+}
+
+fn write_out(out: &mut dyn Write, bytes: &[u8]) -> Result<()> {
+    out.write_all(bytes).map_err(|e| host("standard output", e))
+}
+
+/// Runs @args (without the program name); the exit code.
+pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+    let r = cli::parse(args).and_then(|c| dispatch(c, out, err));
+    let flushed = out.flush();
+    match r.and_then(|()| flushed.map_err(|e| host("standard output", e))) {
+        Ok(()) => 0,
+        Err(e) => {
+            let _ = writeln!(err, "bcw: {e}");
+            e.class.exit_code()
+        }
+    }
+}
+
+fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> {
+    match c {
+        Command::Help => write_out(out, format!("{}\n", cli::USAGE).as_bytes()),
+        Command::Version => write_out(
+            out,
+            format!(
+                "bcw {} (bcachefs-tools {} with the winbcachefs patches)\n",
+                env!("CARGO_PKG_VERSION"),
+                upstream_short()
+            )
+            .as_bytes(),
+        ),
+        Command::ShowSuper { image } => {
+            let img = Image::open_super(&image)?;
+            write_out(out, img.super_text()?.as_bytes())
+        }
+        Command::List {
+            image,
+            path,
+            recursive,
+        } => list(&Image::open(&image)?, &path, recursive, out),
+        Command::Cat { image, path } => cat(&Image::open(&image)?, &path, out),
+        Command::Export { image, dir, path } => export(&Image::open(&image)?, &path, &dir, err),
+    }
+}
+
+fn shown(path: &[Vec<u8>]) -> String {
+    format!("/{}", escape(&path.join(&b'/')))
+}
+
+/// The inode @path names, from the root.
+fn resolve(img: &Image, path: &[Vec<u8>]) -> Result<(SubvolInum, InodeUnpacked)> {
+    let mut inum = ROOT;
+    let mut bi = img.inode(inum)?;
+    for (i, name) in path.iter().enumerate() {
+        if Kind::from_mode(bi.bi_mode.0 as u32) != Some(Kind::Dir) {
+            return Err(Error::new(
+                Class::NotFound,
+                format!("{}: not a directory", shown(&path[..i])),
+            ));
+        }
+        inum = img.lookup(inum, &bi, name)?.ok_or_else(|| {
+            Error::new(
+                Class::NotFound,
+                format!("{}: no such file or directory", shown(&path[..=i])),
+            )
+        })?;
+        bi = img.inode(inum)?;
+    }
+    Ok((inum, bi))
+}
+
+fn kind(bi: &InodeUnpacked, path: &[u8]) -> Result<Kind> {
+    Kind::from_mode(bi.bi_mode.0 as u32).ok_or_else(|| {
+        Error::new(
+            Class::Read,
+            format!(
+                "{}: unknown file type, mode {:o}",
+                escape(path),
+                bi.bi_mode.0
+            ),
+        )
+    })
+}
+
+fn entry(img: &Image, path: Vec<u8>, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Entry> {
+    let kind = kind(bi, &path)?;
+    let (mtime_sec, mtime_nsec) = img.time(bi.bi_mtime);
+    let target = match kind {
+        Kind::Symlink => Some(img.readlink(inum, bi)?),
+        _ => None,
+    };
+    Ok(Entry {
+        path,
+        kind,
+        perm: bi.bi_mode.0 as u32 & 0o7777,
+        size: bi.bi_size,
+        mtime_sec,
+        mtime_nsec,
+        target,
+    })
+}
+
+/// A directory's children: name, inode number, inode.
+fn children(
+    img: &Image,
+    dir: SubvolInum,
+    dir_u: &InodeUnpacked,
+) -> Result<Vec<(Vec<u8>, SubvolInum, InodeUnpacked)>> {
+    let mut out = Vec::new();
+    for name in img.readdir(dir, dir_u)? {
+        let Some(inum) = img.lookup(dir, dir_u, &name)? else {
+            return Err(Error::new(
+                Class::Read,
+                format!("{}: listed but not found", escape(&name)),
+            ));
+        };
+        let bi = img.inode(inum)?;
+        out.push((name, inum, bi));
+    }
+    Ok(out)
+}
+
+/// What walk() calls for each entry: its path, inode number and inode.
+type Visit<'a> = dyn FnMut(&[u8], SubvolInum, &InodeUnpacked) -> Result<()> + 'a;
+
+/// Every entry below @top, depth first in byte order, each directory once:
+/// a directory reached twice is a damaged image, not a reason to loop.
+fn walk(
+    img: &Image,
+    top: SubvolInum,
+    top_u: InodeUnpacked,
+    recursive: bool,
+    visit: &mut Visit<'_>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    seen.insert((top.subvol, top.inum));
+    let mut stack = vec![(Vec::new(), top, top_u)];
+    while let Some((path, dir, dir_u)) = stack.pop() {
+        let mut subdirs = Vec::new();
+        for (name, inum, bi) in children(img, dir, &dir_u)? {
+            let p = join(&path, &name);
+            visit(&p, inum, &bi)?;
+            if recursive && kind(&bi, &p)? == Kind::Dir {
+                if !seen.insert((inum.subvol, inum.inum)) {
+                    return Err(Error::new(
+                        Class::Read,
+                        format!(
+                            "{}: a directory reached twice: the image is damaged",
+                            escape(&p)
+                        ),
+                    ));
+                }
+                subdirs.push((p, inum, bi));
+            }
+        }
+        stack.extend(subdirs.into_iter().rev());
+    }
+    Ok(())
+}
+
+fn list(img: &Image, path: &[Vec<u8>], recursive: bool, out: &mut dyn Write) -> Result<()> {
+    let (inum, bi) = resolve(img, path)?;
+    let name = path.last().cloned().unwrap_or_default();
+    if kind(&bi, &name)? != Kind::Dir {
+        let line = entry(img, name, inum, &bi)?.line();
+        return write_out(out, format!("{line}\n").as_bytes());
+    }
+    walk(img, inum, bi, recursive, &mut |p, inum, bi| {
+        let line = entry(img, p.to_vec(), inum, bi)?.line();
+        write_out(out, format!("{line}\n").as_bytes())
+    })
+}
+
+fn cat(img: &Image, path: &[Vec<u8>], out: &mut dyn Write) -> Result<()> {
+    let (inum, bi) = resolve(img, path)?;
+    let name = path.last().cloned().unwrap_or_default();
+    match kind(&bi, &name)? {
+        Kind::File => img.read_file(inum, &bi, &mut |d| write_out(out, d)),
+        k => Err(Error::new(
+            Class::Usage,
+            format!("{}: not a regular file (type {})", shown(path), k.letter()),
+        )),
+    }
+}
+
+/// A name the host can hold: checked by winname first, so it is UTF-8.
+fn host_name(name: &[u8]) -> Result<&str> {
+    std::str::from_utf8(name)
+        .map_err(|_| Error::new(Class::Name, format!("{}: not UTF-8", escape(name))))
+}
+
+fn host_path(root: &Path, rel: &[u8]) -> Result<PathBuf> {
+    let mut p = root.to_path_buf();
+    for c in rel.split(|&b| b == b'/') {
+        p.push(host_name(c)?);
+    }
+    Ok(p)
+}
+
+/// The tree below @path, into @dir. Every name is checked before anything is
+/// written: a name Windows cannot hold stops the export whole, unmangled.
+/// Symlinks and special files are not written yet (phase 2), and each one
+/// skipped is said.
+fn export(img: &Image, path: &[Vec<u8>], dir: &Path, err: &mut dyn Write) -> Result<()> {
+    let (top, top_u) = resolve(img, path)?;
+    if kind(&top_u, &path.last().cloned().unwrap_or_default())? != Kind::Dir {
+        return Err(Error::new(
+            Class::Usage,
+            format!("{}: not a directory", shown(path)),
+        ));
+    }
+
+    let mut plan: Vec<(Vec<u8>, SubvolInum, InodeUnpacked)> = Vec::new();
+    let mut dir_names: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
+    walk(img, top, top_u, true, &mut |p, inum, bi| {
+        let (parent, name) = match p.iter().rposition(|&b| b == b'/') {
+            Some(i) => (&p[..i], &p[i + 1..]),
+            None => (&p[..0], p),
+        };
+        match dir_names.iter_mut().find(|(d, _)| d == parent) {
+            Some((_, names)) => names.push(name.to_vec()),
+            None => dir_names.push((parent.to_vec(), vec![name.to_vec()])),
+        }
+        plan.push((p.to_vec(), inum, *bi));
+        Ok(())
+    })?;
+    for (parent, names) in &dir_names {
+        if let Some((name, problem)) = winname::first_problem(names.iter().map(Vec::as_slice)) {
+            return Err(Error::new(
+                Class::Name,
+                format!(
+                    "{}: {problem}; nothing was exported (Windows names are phase 2)",
+                    shown(&[join(parent, &name)])
+                ),
+            ));
+        }
+    }
+
+    std::fs::create_dir_all(dir).map_err(|e| host(dir.display(), e))?;
+    let (mut files, mut dirs, mut skipped) = (0u64, 0u64, 0u64);
+    for (p, inum, bi) in &plan {
+        let to = host_path(dir, p)?;
+        match kind(bi, p)? {
+            Kind::Dir => {
+                std::fs::create_dir(&to).map_err(|e| host(to.display(), e))?;
+                dirs += 1;
+            }
+            Kind::File => {
+                export_file(img, *inum, bi, &to)?;
+                files += 1;
+            }
+            k => {
+                let _ = writeln!(
+                    err,
+                    "bcw: {}: skipped, a {} is not exported yet",
+                    escape(p),
+                    match k {
+                        Kind::Symlink => "symlink",
+                        _ => "special file",
+                    }
+                );
+                skipped += 1;
+            }
+        }
+    }
+    let _ = writeln!(
+        err,
+        "bcw: exported {files} files and {dirs} directories; skipped {skipped}"
+    );
+    Ok(())
+}
+
+fn export_file(img: &Image, inum: SubvolInum, bi: &InodeUnpacked, to: &Path) -> Result<()> {
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(to)
+        .map_err(|e| host(to.display(), e))?;
+    img.read_file(inum, bi, &mut |d| {
+        f.write_all(d).map_err(|e| host(to.display(), e))
+    })?;
+    let (sec, nsec) = img.time(bi.bi_mtime);
+    let mtime = match u64::try_from(sec) {
+        Ok(s) => std::time::UNIX_EPOCH + std::time::Duration::new(s, nsec),
+        Err(_) => std::time::UNIX_EPOCH,
+    };
+    f.set_modified(mtime).map_err(|e| host(to.display(), e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_args(a: &[&str]) -> (i32, String, String) {
+        let args: Vec<OsString> = a.iter().map(OsString::from).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run(&args, &mut out, &mut err);
+        (
+            code,
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+        )
+    }
+
+    #[test]
+    fn help_and_version() {
+        let (code, out, _) = run_args(&[]);
+        assert_eq!(code, 0);
+        assert!(out.starts_with("usage: bcw"));
+        let (code, out, _) = run_args(&["version"]);
+        assert_eq!(code, 0);
+        assert!(out.starts_with("bcw ") && out.contains(upstream_short()));
+        assert_ne!(upstream_short(), "unknown");
+    }
+
+    #[test]
+    fn usage_errors_exit_2() {
+        let (code, out, err) = run_args(&["frobnicate"]);
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert!(err.starts_with("bcw: unknown command"));
+    }
+
+    #[test]
+    fn a_missing_image_is_a_host_error() {
+        let missing = std::env::temp_dir().join("bcw-test-no-such-image.img");
+        let p = missing.to_str().unwrap_or("bcw-test-no-such-image.img");
+        for cmd in [&["list", p][..], &["cat", p, "a"], &["show-super", p]] {
+            let (code, _, err) = run_args(cmd);
+            assert_eq!(code, Class::HostIo.exit_code(), "{cmd:?}: {err}");
+            assert!(err.contains("bcw-test-no-such-image.img"));
+        }
+    }
+
+    #[test]
+    fn host_paths_follow_the_image_path() {
+        let p = host_path(Path::new("out"), b"a/b c").unwrap_or_default();
+        assert_eq!(p, Path::new("out").join("a").join("b c"));
+        assert_eq!(
+            host_path(Path::new("out"), b"a/\xff").map_err(|e| e.class),
+            Err(Class::Name)
+        );
+    }
+}

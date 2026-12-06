@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU and codecs; G4 image backend; G17 call_rcu skips dropped) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU and codecs; G4 image backend; G5 bcw; G17 two exceptions gone) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -137,14 +137,21 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Impact:** phase 3 (devices) only.
 
 ### G5. Image reader
-- **Missing:** the first user-visible program: `show-super`, list, stat, cat, export a tree, on an
-  image file, under Wine.
-- **Evidence:** upstream already has the commands this is modelled on in `src/commands/`
-  (`list.rs`, `data_read.rs`, `image.rs`, `fusemount.rs`, `copy_fs.rs`); `src/` pulls in
-  `libc`, `rustix`, `linux-keyutils`, `fuser` and `rsblkid`, so reuse of the upstream binary as is
-  is unlikely. Whether to carve out a subset or write a small front end is an open decision in
-  [architecture](architecture.md#open-decisions).
-- **Impact:** the phase 1 gate. Everything after builds on it.
+- **Status (2026-12-06):** `bcw`, a front end of our own (decision 2026-12-06), works end to end on
+  Linux and, as `bcw.exe`, under Wine: `show-super`, `list [-R]`, `cat`, `export`, `version`, on an
+  image file, through `fs/` opened `read_only`, `nochanges`, `noexcl` (the journal replays in
+  memory; no write is issued). Two crates: `crates/bcw-core` (names escaped losslessly as `\xHH`,
+  which names Windows cannot hold, the command line, exit codes, the listing format; in the root
+  workspace, 16 unit tests) and `crates/bcw` (its own workspace, linking `bcachefs-tools/fs`, so the
+  root workspace builds without the port tree; 4 unit tests; built, linted and tested by the port
+  jobs). Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error, 7 name
+  Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
+  (no mangling until the phase 2 mapping, G8); symlinks and special files are skipped, each said
+  on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
+- **Not done:** `show-super` prints the superblock above the member list (upstream's member list
+  needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; snapshots
+  by path (G6 `snapshots` row); speed (G16).
+- **Impact:** the alpha gate's W1–W5 can now be measured.
 
 ### G6. Image corpus and the Linux oracle
 - **Missing:** no images, no generator, no oracle hashes, no differential test.
@@ -241,10 +248,9 @@ them after every upstream rebase and drop the ones that no longer apply.
   under Wine in a debug build (skipped since the spike; could return in a release-mode run). The
   two `os::bio::iter` tests that reached the `call_rcu` stub run again since the Rust RCU landed
   (2026-12-06, G3).
-- **No `bcachefs.exe` yet** (`.github/workflows/build.yml`, job `port-windows`): the CLI build step
-  is `continue-on-error` because `src/` does not build for Windows (G1, 286 errors; G5). The engine
-  cross build in the same job must pass. The Wine smoke test and the artifact run only when the exe
-  builds, and the job prints a warning when it does not. Goes away with G5.
+- **No `bcachefs.exe`** (gone 2026-12-06): Build's `port-windows` job now builds `bcw.exe` (must
+  pass), smoke-tests it under Wine and uploads it. Upstream's `src/` is not built for Windows (owner
+  decision 2026-12-06).
 - **Not an exception:** the windows-latest MSVC check (`port-windows-msvc`) is strict. It never ran
   before (the patch step ran under pwsh and did nothing); a local `cargo check --target
   x86_64-pc-windows-msvc -p bcachefs-kernel` from Linux passes, which does not prove the Windows
@@ -278,3 +284,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G2: futex, clocks, sysinfo, mmap, gettid over windows-sys; module constructor |
 | 2026-12-06 | minor | G4: read-only image backend done; raw devices refused until phase 3 |
 | 2026-12-06 | minor | G3: lz4, zlib, zstd decompression done; compression stays a stub |
+| 2026-12-06 | minor | G5: bcw front end (show-super, list, cat, export); G17: no-bcachefs.exe exception gone |
