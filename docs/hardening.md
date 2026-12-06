@@ -72,6 +72,10 @@ cargo-fuzz 0.13.2 builds them on stable Rust 1.100 with `--sanitizer none` (no A
 needs nightly). `.github/workflows/fuzz.yml` (SAFE-7) runs each for 60 s, scheduled and on demand, and
 uploads findings as artifacts.
 
+First run (2026-12-06, this box, 61 s per target, no finding; evidence of that run only): superblock
+381 inputs, btree_node 363, journal 137, extent 363, dirent 360; about 6 inputs a second, as every
+input opens the whole filesystem. The replay mode ran 40 seeded mutations per target, all clean.
+
 ## What we do and do not change
 
 `fs/` is upstream's, so **fixes for upstream code go upstream**, as small separate patches with a

@@ -22,26 +22,26 @@ note = "scripts/corpus/corpus.py hostile: 96 truncated and bit-flipped variants 
 [[item]]
 id = "SAFE-3"
 target = "Input-sized allocations capped; decompression ratio bounded"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G7"
-note = "checklist in docs/hardening.md"
+note = "reviewed 2026-12-06 (docs/hardening.md, review table): reads capped at 1 MiB, symlinks at 4096 bytes (fixed, unit test), lz4/zlib/zstd outputs bounded by the caller's buffer, zstd window 8 MiB, ratio bounded by upstream's encoded_extent_max check; open: a sparse file claiming exabytes is streamed/exported as zeroes (G7)"
 
 [[item]]
 id = "SAFE-4"
 target = "Fuzz targets: superblock, btree node, journal entry, extent, dirent"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G7"
-note = "not started; a time-limited fuzz run is evidence of that run only"
+note = "fuzz/: superblock, btree_node (inodes root), journal (unclean image), extent, dirent targets over bcw's read path; cargo-fuzz 0.13.2 on stable 1.100 with --sanitizer none, 61 s per target on 2026-12-06, no finding: superblock 381 runs, btree_node 363, journal 137, extent 363, dirent 360 (evidence of that run only); seeded replay mode without libFuzzer (40 mutations per target, clean)"
 
 [[item]]
 id = "SAFE-5"
 target = "Future-version and unknown-incompat-feature images refused with a clear message"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G7"
-note = "upstream already refuses them (sb_compatible and the features check in fs/sb/io.rs); ours to prove on corpus images, not to reimplement"
+note = "scripts/corpus/corpus.py refusal rows: future-incompat, future-major, unknown-incompat (bit 62), unknown-incompat-hi (bit 64) refused with exit 4 and upstream's message by bcw.exe under Wine and bcw on Linux, image unchanged; future-minor-ok (1.99) read as upstream allows (2026-12-06)"
 
 [[item]]
 id = "SAFE-6"
@@ -53,7 +53,7 @@ note = "unsafe report in CI exists (TOOL-3); the port has no unsafe yet"
 [[item]]
 id = "SAFE-7"
 target = "Fuzz CI workflow (cargo-fuzz), modelled on MirrorWire's fuzz workflow, once on-disk parsing code exists to fuzz"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G7"
-note = "do not build before SAFE-4 targets exist; start as a time-limited PR and scheduled run, findings as artifacts"
+note = ".github/workflows/fuzz.yml: the five SAFE-4 targets, 60 s each, scheduled and on demand, findings uploaded as artifacts; actionlint clean; not yet run on a GitHub runner"
