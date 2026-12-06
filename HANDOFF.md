@@ -1,25 +1,58 @@
-# HANDOFF: phase 1, second slice: corpus rows, safety items, floors (2026-12-06, in progress)
+# HANDOFF: phase 1, second slice: corpus rows, safety items, floors (2026-12-06)
 
 ## Goal
-Brief: prompts/ (phase 1 slice 2, commit e101f5b). lz4/gzip rows, the missing corpus rows, SAFE-3/4/5/7,
-hostile rerun, floors and stage-gate rows.
+Brief: the phase 1 slice 2 prompt (commit e101f5b): lz4/gzip rows, the missing corpus rows, SAFE-3/4/5/7,
+a hostile rerun over every row, floors and the W1-W8 rows.
 
 ## Done
-- Step 1 (76d96bc): lz4 and gzip rows via `scripts/corpus/build-writer.sh` (pin + writer-fix.patch).
-- bcw (65e6b52): opens with `norecovery` like upstream's `list` (an unclean open with an empty journal hung
-  in the allocator before), takes several member files (PATH-style list), caps symlinks at 4096 bytes.
-- Step 2 (fe3835e): rows v1.0/1.1/1.9/1.24/1.33/1.37-empty, unclean (oracle killed mid-format), casefold,
-  big-dir (10 dirent nodes), multi-2dev; refusal rows future-incompat, future-major, unknown-incompat(-hi),
-  clean-bit-cleared; future-minor-ok reads. 15 images, 12646/12646 checks (bcw.exe under Wine 10, this box).
-- Snapshots row: blocked (subvolumes need a mounted bcachefs: `subvolume create` fails "error reading
-  superblock: EINVAL at sb/io.rs:1445"; no kernel module, fusemount is subvolume 1 only).
+- **lz4 and gzip** (76d96bc, W5): the oracle's panic is upstream's: in userspace lz4 and deflate need no
+  workspace, `Mempool::with_size(1, 0)` never counts as made (`is_made()` is `size != 0`), the first
+  compressed write derefs it. `scripts/corpus/build-writer.sh` builds the pin plus
+  `scripts/corpus/writer-fix.patch` (`size.max(1)`) to /var/tmp/bcw/writer-target and writes only those
+  rows; the pure oracle reads them (19 lz4, 16 gzip extents plus incompressible ones).
+- **bcw** (65e6b52): opens with `norecovery` as upstream's `list`/`dump` (an unclean open whose journal is
+  empty hung for ever in the allocator; journal keys are still overlaid); several member files as one
+  PATH-style argument (`a.img;b.img` on Windows); symlinks over 4096 bytes refused. 4 new unit tests.
+- **Corpus rows** (fe3835e): six old milestones (empty: upstream refuses `--version` with `--source`),
+  `unclean` (oracle SIGKILLed 0.4 s into format), `casefold`, `big-dir` (5000 entries, 10 dirent nodes),
+  `multi-2dev`; refusal rows (SAFE-5). Manifests committed (big ones as sha256). Every image hashed before
+  and after the reads. Corpus modules split: `trees.py`, `superblock.py` (crc32c, patching), `corpus.py`.
+- **Fuzz** (224b951, SAFE-4/7): `fuzz/` crate, five targets, `fuzz/seed.py`, `.github/workflows/fuzz.yml`.
+- **Docs** (3e30eb3): test-images rows, G6/G7, hardening review (SAFE-3).
+- Differential (bcw.exe under Wine 10 against bcw on Linux, the pure oracle 1.39.7 and the generator, this
+  box): **15 images, 12646/12646 checks**; refusal rows 6/6 as expected.
 
-## In progress (uncommitted)
-- `fuzz/` crate (SAFE-4): five targets, seeds from `fuzz/seed.py`; builds with cargo-fuzz on stable
-  (`--sanitizer none`) and as plain replay binaries.
+## Decisions (mine)
+- lz4/gzip images come from a second build (pin + 2-line patch) used only as a *writer*; the pure oracle
+  stays the reference reader. Not an upstream edit: the patch never enters `patches/`.
+- `future-minor-ok`: a newer minor version (1.99) is *read*, as upstream allows (minor versions are
+  compatible unless version_incompat is newer); the refused rows are version_incompat 1.99, major 2.0 and
+  unknown feature bits 62 and 64.
+- Fuzz on stable with `--sanitizer none` (cargo-fuzz 0.13.2 builds that way; no nightly here or in CI).
+  `libfuzzer-sys` 0.4.13 ((MIT OR Apache-2.0) AND NCSA, NCSA being libFuzzer's BSD-style licence) is a
+  fuzz-only dependency, never linked into bcw; `fuzz/deny.toml` allows NCSA. Its release date could not be
+  checked offline: the manager may want to add it to the crate table in decisions.md.
+- The unclean row is judged against bcw on Linux, not the generator (what was written varies with the
+  kill); its per-path checks count as one so totals stay deterministic.
+
+## Open
+- **Snapshots (W6) blocked**: subvolumes need a mounted bcachefs (`subvolume create`: "error reading
+  superblock: EINVAL at sb/io.rs:1445"); bcw does not follow `DT_SUBVOL` yet. Plan in G6 (6-15 h).
+- Sparse-file bomb (G7): `cat`/`export` stream holes as zeroes, so a file claiming exabytes fills the disk.
+- Fuzz targets for btree nodes and the journal do not remake checksums; no ASan run.
+- Old-version rows are empty images only.
+- Not run here: anything on GitHub runners (the fuzz workflow has never run there) or real Windows.
+
+## Verify
+`cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && scripts/verify.sh 1`;
+`actionlint`; fuzz: `python3 -I fuzz/seed.py /var/tmp/bcw/oracle-target/release/bcachefs`, then
+`cd fuzz && cargo fuzz run --sanitizer none --features libfuzzer <target> -- -max_total_time=60`.
+
+## Commits
+76d96bc, 47c69c1, 65e6b52, fe3835e, cb80beb, 224b951, 3e30eb3, and the scorecard/floors/handoff commits after.
 
 ## Next step
-Time-limited cargo-fuzz run per target, commit fuzz/; SAFE-7 workflow; hostile rerun; docs and floors.
+Hostile rerun and floors (in progress at the time of writing).
 
 ---
 
