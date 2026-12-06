@@ -1,6 +1,6 @@
 //! `cargo xtask verify`: repository hygiene gates run after every session.
 
-use crate::{git, hygiene, port, progress, scorecard};
+use crate::{floors, git, hygiene, port, progress, scorecard};
 use std::fs;
 use std::path::Path;
 
@@ -144,6 +144,21 @@ fn check_commits(root: &Path, range: Option<&str>, report: &mut Report) {
     }
 }
 
+/// Corpus results meet their floors, and no floor went down since the commit
+/// before the checked range (or the previous commit, without one).
+fn check_floors(root: &Path, range: Option<&str>, report: &mut Report) {
+    let base = match range.and_then(|r| r.split_once("..")) {
+        Some((a, _)) => a.to_string(),
+        None => "HEAD~1".to_string(),
+    };
+    let base = git::rev_exists(root, &base).then_some(base);
+    let (failures, note) = floors::check(root, base.as_deref());
+    for f in failures {
+        report.fail(format!("floors: {f}"));
+    }
+    report.note(format!("floors: {note}"));
+}
+
 /// Run all hygiene gates.
 ///
 /// # Errors
@@ -155,6 +170,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
     check_progress(root, &mut report);
     check_tracked(root, &tracked, &mut report);
     check_commits(root, opts.range.as_deref(), &mut report);
+    check_floors(root, opts.range.as_deref(), &mut report);
     let (present, reason) = port::status(root);
     report.note(format!(
         "phase {}: port present = {present} ({reason})",

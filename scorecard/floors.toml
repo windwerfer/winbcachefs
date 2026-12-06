@@ -1,0 +1,13 @@
+# Corpus floors (docs/contracts/test-images.md): the least each count in the
+# recorded results (scorecard/corpus-results.toml, scorecard/hostile-results.toml,
+# written by scripts/corpus/corpus.py) may be. `cargo xtask verify` fails when a
+# result is below its floor or a floor went down. Floors only go up; lowering
+# one is an owner decision (AGENTS.md section 8).
+# Set 2026-12-06 from the first differential run (bcw.exe under Wine 10).
+images = 3
+list_match = 3
+hash_match = 3
+show_super_match = 3
+refused_correctly = 1
+compressed_rows_verified = 1
+passes = 195

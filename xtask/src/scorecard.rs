@@ -69,7 +69,23 @@ pub fn parse(name: &str, text: &str) -> Result<Checklist, String> {
     toml::from_str(text).map_err(|e| format!("{name}: {e}"))
 }
 
+/// The corpus floors and recorded results (crate::floors) live beside the
+/// checklists but are counts, not checklists.
+fn is_counts_file(name: &str) -> bool {
+    crate::floors::FLOORS
+        .rsplit('/')
+        .next()
+        .into_iter()
+        .chain(
+            crate::floors::RESULTS
+                .iter()
+                .filter_map(|r| r.rsplit('/').next()),
+        )
+        .any(|f| f == name)
+}
+
 /// Read every `scorecard/*.toml` under `root`, sorted by `order` then area.
+/// The floors and results files are skipped.
 ///
 /// # Errors
 /// When the directory is unreadable or a file does not parse.
@@ -87,6 +103,9 @@ pub fn load(root: &Path) -> Result<Vec<Checklist>, String> {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        if is_counts_file(&name) {
+            continue;
+        }
         lists.push(parse(&name, &text)?);
     }
     lists.sort_by(|a, b| (a.order, &a.area).cmp(&(b.order, &b.area)));
@@ -265,4 +284,15 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         };
     }
     std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn counts_files_are_not_checklists() {
+        assert!(super::is_counts_file("floors.toml"));
+        assert!(super::is_counts_file("corpus-results.toml"));
+        assert!(super::is_counts_file("hostile-results.toml"));
+        assert!(!super::is_counts_file("port.toml"));
+    }
 }

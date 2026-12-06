@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2 Win32 layer; G3 RCU and codecs; G4 image backend; G5 bcw; G17 two exceptions gone) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G2-G6 phase 1 first slice; G17 two exceptions gone) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -154,13 +154,24 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Impact:** the alpha gate's W1–W5 can now be measured.
 
 ### G6. Image corpus and the Linux oracle
-- **Missing:** no images, no generator, no oracle hashes, no differential test.
-- **Evidence:** upstream can format with a chosen on-disk version (`bcachefs format --version`,
-  `src/commands/format.rs`), which makes an old-version corpus possible. The design is in
-  [test-images](contracts/test-images.md).
-- **Impact:** without a corpus, "works" cannot be measured. This is PhotoCraft's PSD-oracle idea
-  applied here: the Linux build of the same engine is the oracle, and the Windows build must agree
-  with it byte for byte.
+- **Status (2026-12-06):** first rows done. `scripts/corpus/corpus.py` generates seeded trees and
+  manifests, builds images with the oracle's `format --source` under `/var/tmp` (never committed;
+  the corpus repository is still the owner's decision, so the generator is the corpus for now),
+  and compares `bcw.exe` under Wine with the generator, native `bcw` and the oracle's
+  `show-super` ([test-images](contracts/test-images.md#the-corpus-today-2026-12-06)). First run:
+  **3 images, 195 checks, 195 passes** (`v1.40-plain`, `compress-zstd`, `names`); floors set to
+  those numbers (`scorecard/floors.toml`, checked by `cargo xtask verify`).
+- **Blocked by upstream:** `compress-lz4` and `compress-gzip`. At 11c35f7 the oracle's `format
+  --source` and `image create` panic with those codecs ("Mempool<Compress> used before it was
+  made", `fs/data/compress.rs:506`; `zstd` works). An upstream-issue candidate, to raise with
+  results when the owner opens contact (AGENTS.md §7). Our lz4 and deflate decoders are tested
+  against Linux-made fixtures meanwhile (G3).
+- **Oracle note:** the pure upstream binary cannot read file data offline (`data read` is an ioctl
+  on a mount, and FUSE is not available here), so the data oracle is `bcw` built natively on
+  upstream's unchanged `os/linux_user`; `show-super` is compared with the pure binary.
+- **Next rows:** `snapshots` (subvolumes; `bcw` has no snapshot paths yet), an old format version
+  (`--version`), `unclean` (W8), `big-dir`, `csum-*`; CI running the differential test.
+- **Estimate:** 15–40 h left (of 20–50 h).
 
 ### G7. Hostile images
 - **Missing:** every control in [hardening](hardening.md) is a plan: size and count limits, checked
@@ -285,3 +296,4 @@ them after every upstream rebase and drop the ones that no longer apply.
 | 2026-12-06 | minor | G4: read-only image backend done; raw devices refused until phase 3 |
 | 2026-12-06 | minor | G3: lz4, zlib, zstd decompression done; compression stays a stub |
 | 2026-12-06 | minor | G5: bcw front end (show-super, list, cat, export); G17: no-bcachefs.exe exception gone |
+| 2026-12-06 | minor | G6: corpus generator, differential test (3 images, 195/195), floors; lz4/gzip rows blocked by upstream |
