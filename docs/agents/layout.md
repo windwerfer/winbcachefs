@@ -23,7 +23,7 @@ Three kinds of patch, in this order, so a rebase conflicts in as few places as p
 1. `0001`: every edit to an existing upstream file (the `fs/mod.rs` hook, the `cfg(unix)` gates,
    the `sys` module in `os/linux_user/mod.rs` and the six linux_user files that name it), no new
    files, no Cargo changes. The one patch upstream has to read closely.
-2. `0002`..`0009`: new files only, all under `os/windows_user/`.
+2. `0002`..`0008`: new files only, all under `os/windows_user/`.
 3. The last patch: the Cargo tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`) and
    `Cargo.lock`. It is regenerated, not rebased: on a rebase, apply every patch but the last, run
    `scripts/regen-lock-patch.sh` (it re-applies the Cargo.toml hunks, keeps the lockfile hunks if
