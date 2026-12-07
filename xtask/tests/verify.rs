@@ -149,16 +149,48 @@ fn a_range_checks_every_commit_in_it() {
             .iter()
             .any(|n| n.contains("checked 2 commit(s)"))
     );
+}
+
+#[test]
+fn a_range_git_cannot_read_fails_the_commit_and_floor_checks() {
+    let t = common::good_repo("badrange");
+    common::write(t.path(), "scorecard/floors.toml", "\n");
+    common::commit_all(t.path(), "Floors");
     let bad = Opts {
         phase: 0,
         range: Some("no-such-rev..HEAD".to_owned()),
     };
+    let f = run(t.path(), &bad).unwrap().failures;
+    assert!(f.iter().any(|m| m.starts_with("commit check: ")), "{f:?}");
     assert!(
-        run(t.path(), &bad)
-            .unwrap()
-            .notes
-            .iter()
-            .any(|n| n.contains("commit check skipped"))
+        f.iter()
+            .any(|m| m.contains("scorecard/floors.toml at no-such-rev")),
+        "{f:?}"
+    );
+    let none = run(t.path(), &Opts::default()).unwrap();
+    assert!(none.failures.is_empty(), "{:?}", none.failures);
+}
+
+#[test]
+fn floors_absent_at_the_base_are_skipped_and_unreadable_ones_fail() {
+    let t = common::good_repo("floorbase");
+    common::write(t.path(), "scorecard/floors.toml", "\n");
+    common::commit_all(t.path(), "Floors");
+    let since_first = Opts {
+        phase: 0,
+        range: Some("HEAD~1..HEAD".to_owned()),
+    };
+    let f = run(t.path(), &since_first).unwrap().failures;
+    assert!(f.is_empty(), "{f:?}");
+    common::write(t.path(), "scorecard/floors.toml", "a = x\n");
+    common::commit_all(t.path(), "Bad floors");
+    common::write(t.path(), "scorecard/floors.toml", "\n");
+    common::commit_all(t.path(), "Good floors");
+    let f = run(t.path(), &Opts::default()).unwrap().failures;
+    assert!(
+        f.iter()
+            .any(|m| m.contains("scorecard/floors.toml at HEAD~1")),
+        "{f:?}"
     );
 }
 

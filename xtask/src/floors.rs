@@ -91,12 +91,10 @@ pub fn check(root: &Path, base: Option<&str>) -> (Vec<String>, String) {
     }
     failures.extend(unmet(&floors, &results));
     if let Some(base) = base {
-        let old = crate::git::git(root, &["show", &format!("{base}:{FLOORS}")]);
-        if let Ok(text) = old {
-            match parse(&text) {
-                Ok(old) => failures.extend(lowered(&old, &floors)),
-                Err(e) => failures.push(format!("{FLOORS} at {base}: {e}")),
-            }
+        match at_base(root, base) {
+            Ok(Some(old)) => failures.extend(lowered(&old, &floors)),
+            Ok(None) => {}
+            Err(e) => failures.push(format!("{FLOORS} at {base}: {e}")),
         }
     }
     let note = format!(
@@ -105,6 +103,16 @@ pub fn check(root: &Path, base: Option<&str>) -> (Vec<String>, String) {
         results.len()
     );
     (failures, note)
+}
+
+/// The floors at `base`: `None` only when the file is not there.
+fn at_base(root: &Path, base: &str) -> Result<Option<Counts>, String> {
+    let listed = crate::git::git(root, &["ls-tree", "--name-only", base, "--", FLOORS])?;
+    if listed.trim().is_empty() {
+        return Ok(None);
+    }
+    let text = crate::git::git(root, &["show", &format!("{base}:{FLOORS}")])?;
+    parse(&text).map(Some)
 }
 
 #[cfg(test)]
