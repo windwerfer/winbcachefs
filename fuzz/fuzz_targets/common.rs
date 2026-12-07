@@ -135,7 +135,10 @@ pub fn one(target: &'static str, data: &[u8]) {
         fix_sb_checksum(&mut region);
     }
     put(&mut s, &region);
-    let _ = std::fs::remove_dir_all(&s.out);
+    match std::fs::remove_dir_all(&s.out) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", s.out.display()),
+        _ => {}
+    }
     let image = s.image.clone().into_os_string();
     let out = s.out.clone().into_os_string();
     for args in [
@@ -162,10 +165,13 @@ pub fn original(target: &'static str) -> Vec<u8> {
 /// Without libFuzzer: @iterations seeded mutations of the region (bit flips,
 /// overwritten bytes, zeroed tails), each read as one() reads it.
 pub fn replay(target: &'static str) {
-    let iterations: u64 = std::env::args()
-        .nth(1)
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(100);
+    let iterations: u64 = match std::env::args().nth(1) {
+        None => 100,
+        Some(a) => a.parse().unwrap_or_else(|_| {
+            eprintln!("usage: {target} [iterations]: {a:?} is not a count");
+            std::process::exit(2)
+        }),
+    };
     let base = original(target);
     let mut x: u64 = 0x5EED_F022 ^ target.len() as u64;
     let mut next = |m: u64| {
