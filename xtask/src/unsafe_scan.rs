@@ -2,7 +2,6 @@
 //! A site runs from the `unsafe` keyword to the end of its block or
 //! statement; an `unsafe fn` counts whole. Report-only: nothing here fails CI.
 
-use crate::git;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -206,7 +205,7 @@ pub fn scan_source(file: &str, src: &str) -> Vec<Site> {
     sites
 }
 
-/// Rust files under `dir` (recursive, `target` skipped), sorted.
+/// Rust files under `dir` (recursive, `target` and `.git` skipped), sorted.
 ///
 /// # Errors
 /// When a directory cannot be read.
@@ -246,55 +245,17 @@ pub fn scan_dir(root: &Path, dir: &str) -> Result<Vec<Site>, String> {
     Ok(sites)
 }
 
-/// Where `dir` lives at `base`: the repository to read from, the revision and
-/// the path inside it. A directory below a gitlink reads from the submodule.
-fn resolve_base(
-    root: &Path,
-    base: &str,
-    dir: &str,
-) -> Option<(std::path::PathBuf, String, String)> {
-    let parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
-    for n in 1..=parts.len() {
-        let prefix = parts[..n].join("/");
-        let line = git::git(root, &["ls-tree", base, "--", &prefix]).ok()?;
-        if let Some(rest) = line.strip_prefix("160000 commit ") {
-            let sha = rest.split_whitespace().next()?.to_owned();
-            let sub = root.join(&prefix);
-            return git::rev_exists(&sub, &sha).then(|| (sub, sha, parts[n..].join("/")));
-        }
+/// Unsafe sites of `dir` in the checkout at `base_root`, the baseline; none
+/// when `dir` is not there, so every site of a new directory is new.
+///
+/// # Errors
+/// When the directory or a file cannot be read.
+pub fn scan_base(base_root: &Path, dir: &str) -> Result<Vec<Site>, String> {
+    if base_root.join(dir).is_dir() {
+        scan_dir(base_root, dir)
+    } else {
+        Ok(Vec::new())
     }
-    Some((root.to_path_buf(), base.to_owned(), dir.to_owned()))
-}
-
-/// Unsafe sites of `dir` as of `base`; `None` when there is no baseline.
-#[must_use]
-pub fn scan_base(root: &Path, base: &str, dir: &str) -> Option<Vec<Site>> {
-    if !git::rev_exists(root, base) {
-        return None;
-    }
-    let (repo, rev, inner) = resolve_base(root, base, dir)?;
-    let mut args = vec!["ls-tree", "-r", "--name-only", rev.as_str()];
-    if !inner.is_empty() {
-        args.extend(["--", inner.as_str()]);
-    }
-    let listing = git::git(&repo, &args).ok()?;
-    let display_prefix = dir.trim_end_matches('/');
-    let strip = if inner.is_empty() { "" } else { inner.as_str() };
-    let mut sites = Vec::new();
-    for path in listing.lines().filter(|p| p.ends_with(".rs")) {
-        let text = git::git(&repo, &["show", &format!("{rev}:{path}")]).ok()?;
-        let tail = path
-            .strip_prefix(strip)
-            .unwrap_or(path)
-            .trim_start_matches('/');
-        let name = if tail.is_empty() {
-            display_prefix.to_owned()
-        } else {
-            format!("{display_prefix}/{tail}")
-        };
-        sites.extend(scan_source(&name, &text));
-    }
-    Some(sites)
 }
 
 /// Sites in `head` that `base` does not have (matched by file and snippet,
@@ -347,7 +308,7 @@ pub fn render_summary(head: &[Site], base: Option<&[Site]>, scanned: &[String]) 
         head.len()
     );
     let Some(base) = base else {
-        s.push_str("No baseline revision available: only the current count is reported.\n");
+        s.push_str("No baseline checkout given: only the current count is reported.\n");
         return s;
     };
     let added = new_sites(head, base);
