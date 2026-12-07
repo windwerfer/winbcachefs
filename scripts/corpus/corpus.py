@@ -49,6 +49,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFESTS = os.path.join(HERE, "manifests")
 # A manifest of more entries is committed as its sha256 only (scripts/corpus/manifests/ROW.sha256).
 MANIFEST_INLINE_MAX = 500
+MIN_SUPER_LINES = 20  # an oracle show-super shorter than this printed an error, not a superblock
+# upstream src/bcachefs.rs warns about the host kernel (no CONFIG_RUST), not about the image
+ORACLE_HOST_WARNING = ("WARNING:", "         please")
 KILL_AFTER = 0.4  # seconds into the unclean row's format, about a third of its run here
 
 
@@ -241,10 +244,10 @@ def check_super(t, row, imgs, oracle, exe):
     want = []
     for img in imgs:
         o = run([oracle, "show-super", img]).stdout.decode().splitlines()
-        o = [line for line in o if not line.startswith("WARNING:") and not line.startswith("         please")]
+        o = [line for line in o if not line.startswith(ORACLE_HOST_WARNING)]
         k = next((i for i, line in enumerate(o) if re.match(r"Device \d+:", line)), len(o))
         want += o[:k]
-    return t.check(ws.returncode == 0 and len(want) > 20 and ws.stdout.decode().splitlines() == want,
+    return t.check(ws.returncode == 0 and len(want) >= MIN_SUPER_LINES and ws.stdout.decode().splitlines() == want,
                    "%s: show-super differs from the oracle's" % row)
 
 
@@ -352,7 +355,7 @@ def manifest_matches(row, d):
         try:
             with open(os.path.join(MANIFESTS, name), "rb") as f:
                 return f.read() == want
-        except OSError:
+        except FileNotFoundError:
             continue
     return False
 
@@ -533,7 +536,7 @@ def load_shards(state):
                 except ValueError:
                     continue  # a line cut off by a stop: that shard runs again
                 done[s["key"]] = s
-    except OSError:
+    except FileNotFoundError:
         pass
     return done
 

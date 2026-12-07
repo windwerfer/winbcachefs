@@ -274,7 +274,11 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let text = generate(root)?;
     let out = root.join(OUT);
     if check {
-        let have = std::fs::read_to_string(&out).unwrap_or_default();
+        let have = match std::fs::read_to_string(&out) {
+            Ok(have) => have,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", out.display())),
+        };
         return if have == text {
             Ok(())
         } else {

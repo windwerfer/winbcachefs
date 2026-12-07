@@ -1,7 +1,7 @@
 #!/bin/bash
 # Supervisor gate after a Claude session. Never touches real devices.
 # usage: scripts/verify.sh [phase]
-#   phase 0: hygiene + our tooling gate; port spike check is informational
+#   phase 0: hygiene + our tooling gate, and the port's windows-gnu check
 #   phase 1: phase 0 plus engine tests (native, Wine), the bcw front end, the
 #            corpus differential test and the hostile corpus (needs the port
 #            and the Linux oracle; images under /var/tmp, never the repository)
@@ -21,11 +21,9 @@ cargo xtask ci
 case "$PHASE" in
   0)
     if [ -f bcachefs-tools/Cargo.toml ]; then
-      if (cd bcachefs-tools && cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel); then
-        echo "verify: windows-gnu bcachefs-kernel check passed"
-      else
-        echo "verify: windows-gnu check failed (expected during the spike; record it in HANDOFF)"
-      fi
+      (cd bcachefs-tools && cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel) \
+        || fail "windows-gnu check of bcachefs-kernel failed"
+      echo "verify: windows-gnu bcachefs-kernel check passed"
     else
       echo "verify: bcachefs-tools/ not present; port checks skipped (not faked)"
     fi
@@ -49,7 +47,7 @@ case "$PHASE" in
       || fail "front end (crates/bcw) failed"
     mkdir -p "$CORPUS"
     # the lz4 and gzip rows' writer: the pin plus scripts/corpus/writer-fix.patch (G6)
-    WRITER=$(scripts/corpus/build-writer.sh 2>/dev/null) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"
+    WRITER=$(scripts/corpus/build-writer.sh) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"
     python3 -I scripts/corpus/corpus.py check "$CORPUS" "$ORACLE" "$CARGO_TARGET_DIR/debug/bcw" \
         "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/corpus-results.toml "$WRITER" \
       || fail "differential test failed (scripts/corpus/corpus.py check)"
