@@ -20,9 +20,9 @@ note = "xtask/src/verify.rs and xtask/tests/; runs in CI and scripts/verify.sh"
 [[item]]
 id = "TOOL-3"
 target = "Unsafe report on the port tree (new sites annotated)"
-status = "partial"
+status = "done"
 phase = 0
-note = "xtask/src/unsafe_scan.rs; CI job 'Unsafe' never applies the series, so it scans xtask only (docs/agents/shortcut-audit.md U1)"
+note = "scripts/unsafe-report.sh (CI job 'Unsafe'): applies the series at HEAD and in a worktree of the base, then xtask/src/unsafe_scan.rs compares xtask and os/windows_user; run locally 2026-12-07 (43 port sites, a site removed at the base reported as new), first CI run follows the push"
 
 [[item]]
 id = "TOOL-4"

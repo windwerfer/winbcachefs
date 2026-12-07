@@ -31,7 +31,8 @@ cargo xtask verify             # hygiene: files, commit identity, secrets, disk 
                                # progress docs, gap list, scorecard is current
 cargo xtask scorecard          # regenerate docs/scorecard.md after editing scorecard/*.toml
 cargo xtask scorecard --check  # what CI runs
-cargo xtask unsafe-report      # list unsafe sites; --base REF marks the new ones
+cargo xtask unsafe-report      # list unsafe sites; --base-dir DIR (a checkout) marks the new ones
+scripts/unsafe-report.sh BASE  # CI's report: the series applied at HEAD and at BASE (fetches upstream)
 cargo xtask port-status        # is bcachefs-tools/ present?
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks

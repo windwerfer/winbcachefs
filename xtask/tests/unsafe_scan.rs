@@ -94,7 +94,7 @@ fn summary_renders_each_case() {
     };
     let scanned = vec!["xtask".to_owned()];
     let none = render_summary(&[], None, &scanned);
-    assert!(none.contains("No baseline revision available"));
+    assert!(none.contains("No baseline checkout given"));
     let same = render_summary(
         std::slice::from_ref(&site),
         Some(std::slice::from_ref(&site)),
@@ -120,60 +120,21 @@ fn scan_dir_reads_nested_files_and_skips_target() {
 }
 
 #[test]
-fn baseline_comes_from_git_history() {
-    let t = common::TempDir::new("base");
+fn baseline_comes_from_a_base_checkout() {
+    let base = common::TempDir::new("basedir");
+    common::write(base.path(), "port/a.rs", "unsafe fn old() {}\n");
+    let t = common::TempDir::new("headdir");
     let r = t.path();
-    common::init_repo(r);
     common::write(r, "port/a.rs", "unsafe fn old() {}\n");
-    common::commit_all(r, "first");
     common::write(r, "port/b.rs", "fn n() { unsafe { call() } }\n");
-    common::commit_all(r, "second");
-    let base = scan_base(r, "HEAD~1", "port").unwrap();
-    assert_eq!(base.len(), 1);
+    common::write(r, "new/c.rs", "unsafe fn c() {}\n");
+    let b = scan_base(base.path(), "port").unwrap();
+    assert_eq!(b.len(), 1);
     let head = scan_dir(r, "port").unwrap();
-    let added = new_sites(&head, &base);
+    let added = new_sites(&head, &b);
     assert_eq!(added.len(), 1);
     assert_eq!(added[0].file, "port/b.rs");
-    assert!(scan_base(r, "no-such-rev", "port").is_none());
-    assert_eq!(scan_base(r, "HEAD~1", "port/").unwrap().len(), 1);
-    assert!(scan_base(r, "HEAD~1", "elsewhere").unwrap().is_empty());
-}
-
-#[test]
-fn baseline_inside_a_submodule_reads_the_recorded_commit() {
-    let sub = common::TempDir::new("sub");
-    common::init_repo(sub.path());
-    common::write(sub.path(), "os/windows_user/a.rs", "unsafe fn one() {}\n");
-    common::commit_all(sub.path(), "sub first");
-
-    let t = common::TempDir::new("super");
-    let r = t.path();
-    common::init_repo(r);
-    common::write(r, "README.md", "# x\n");
-    common::commit_all(r, "super first");
-    common::git(
-        r,
-        &[
-            "submodule",
-            "add",
-            "-q",
-            &sub.path().to_string_lossy(),
-            "bcachefs-tools",
-        ],
-    );
-    common::commit_all(r, "add submodule");
-
-    let port = r.join("bcachefs-tools");
-    common::write(&port, "os/windows_user/b.rs", "unsafe fn two() {}\n");
-    let dir = "bcachefs-tools/os/windows_user";
-    let base = scan_base(r, "HEAD", dir).unwrap();
-    assert_eq!(base.len(), 1);
-    assert_eq!(base[0].file, "bcachefs-tools/os/windows_user/a.rs");
-    let head = scan_dir(r, dir).unwrap();
-    assert_eq!(head.len(), 2);
-    assert_eq!(new_sites(&head, &base).len(), 1);
-    // the whole submodule as the scanned directory
-    assert_eq!(scan_base(r, "HEAD", "bcachefs-tools").unwrap().len(), 1);
+    assert!(scan_base(base.path(), "new").unwrap().is_empty());
 }
 
 #[test]

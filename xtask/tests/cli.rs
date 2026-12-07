@@ -64,10 +64,15 @@ fn roadmap_command_writes_checks_and_rejects_bad_flags() {
 
 #[test]
 fn unsafe_options_parse() {
-    let o = cli::parse_unsafe(&s(&["--base", "main", "--dir", "a", "--dir", "b"])).unwrap();
-    assert_eq!(o.base.as_deref(), Some("main"));
+    let o = cli::parse_unsafe(&s(&["--base-dir", "/b", "--dir", "a", "--dir", "b"])).unwrap();
+    assert_eq!(o.base.as_deref(), Some(std::path::Path::new("/b")));
     assert_eq!(o.dirs, s(&["a", "b"]));
-    for bad in [s(&["--base"]), s(&["--dir"]), s(&["--what"])] {
+    for bad in [
+        s(&["--base-dir"]),
+        s(&["--base", "main"]),
+        s(&["--dir"]),
+        s(&["--what"]),
+    ] {
         assert!(cli::parse_unsafe(&bad).is_err(), "{bad:?}");
     }
 }
@@ -84,16 +89,17 @@ fn verify_command_succeeds_on_a_clean_repo_and_fails_on_a_dirty_one() {
 
 #[test]
 fn unsafe_report_writes_a_summary_and_never_fails_on_findings() {
+    let base = common::TempDir::new("cmdunsafebase");
+    common::write(base.path(), "port/a.rs", "unsafe fn a() {}\n");
     let t = common::TempDir::new("cmdunsafe");
     let r = t.path();
-    common::init_repo(r);
     common::write(r, "port/a.rs", "unsafe fn a() {}\n");
-    common::commit_all(r, "first");
     common::write(r, "port/b.rs", "unsafe fn b() {}\n");
     let summary = r.join("summary.md");
+    let base_dir = base.path().to_string_lossy().into_owned();
     let text = cli::unsafe_report(
         r,
-        &s(&["--dir", "port", "--dir", "absent", "--base", "HEAD"]),
+        &s(&["--dir", "port", "--dir", "absent", "--base-dir", &base_dir]),
         Some(&summary),
     )
     .unwrap();
@@ -103,10 +109,16 @@ fn unsafe_report_writes_a_summary_and_never_fails_on_findings() {
             .unwrap()
             .contains("## Unsafe report")
     );
-    let nobase =
-        cli::unsafe_report(r, &s(&["--dir", "port", "--base", "no-such-rev"]), None).unwrap();
-    assert!(nobase.contains("No baseline revision available"));
+    assert!(
+        cli::unsafe_report(
+            r,
+            &s(&["--dir", "port", "--base-dir", "/no/such/dir"]),
+            None
+        )
+        .is_err()
+    );
     let plain = cli::unsafe_report(r, &s(&["--dir", "port"]), None).unwrap();
+    assert!(plain.contains("No baseline checkout given"));
     assert!(plain.contains("Unsafe lines now: **2**"));
     cli::run_in(r, &s(&["unsafe-report", "--dir", "port"])).unwrap();
     assert!(cli::unsafe_report(r, &s(&["--bogus"]), None).is_err());

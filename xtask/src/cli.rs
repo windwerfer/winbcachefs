@@ -11,7 +11,7 @@ canary-record FILE                  write a canary run's result (artifact) into 
 verify [--phase N] [--range A..B]   repository hygiene gates\n  \
 scorecard [--check]                 regenerate docs/scorecard.md (or check it is current)\n  \
 roadmap [--check]                   regenerate ROADMAP.md's stage-gate table (or check it)\n  \
-unsafe-report [--base REF] [--dir DIR]...  report unsafe sites (never fails)\n  \
+unsafe-report [--base-dir DIR] [--dir DIR]...  report unsafe sites (never fails)\n  \
 port-status                         is bcachefs-tools/ present? (writes $GITHUB_OUTPUT)";
 
 /// Run the command in `args` against the real repository root.
@@ -126,7 +126,7 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<(), String> {
 /// Options of `unsafe-report`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct UnsafeOpts {
-    pub base: Option<String>,
+    pub base: Option<PathBuf>,
     pub dirs: Vec<String>,
 }
 
@@ -139,7 +139,7 @@ pub fn parse_unsafe(args: &[String]) -> Result<UnsafeOpts, String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--base" => opts.base = Some(flag_value(args, i, "--base")?.to_owned()),
+            "--base-dir" => opts.base = Some(flag_value(args, i, "--base-dir")?.into()),
             "--dir" => opts.dirs.push(flag_value(args, i, "--dir")?.to_owned()),
             other => return Err(format!("unknown option '{other}'\n{USAGE}")),
         }
@@ -164,6 +164,12 @@ fn collect(root: &Path, opts: &UnsafeOpts) -> Result<Scan, String> {
     } else {
         opts.dirs.clone()
     };
+    if let Some(b) = opts.base.as_deref().filter(|b| !b.is_dir()) {
+        return Err(format!(
+            "unsafe-report: --base-dir {} is not a directory (a checkout of the base, scripts/unsafe-report.sh)",
+            b.display()
+        ));
+    }
     let (mut head, mut base, mut scanned) = (
         Vec::new(),
         opts.base.as_ref().map(|_| Vec::new()),
@@ -175,16 +181,10 @@ fn collect(root: &Path, opts: &UnsafeOpts) -> Result<Scan, String> {
             continue;
         }
         head.extend(unsafe_scan::scan_dir(root, &dir)?);
-        scanned.push(dir.clone());
-        if let (Some(rev), Some(acc)) = (opts.base.as_deref(), base.as_mut()) {
-            match unsafe_scan::scan_base(root, rev, &dir) {
-                Some(sites) => acc.extend(sites),
-                None => {
-                    println!("unsafe-report: no baseline for {dir} at {rev}");
-                    base = None;
-                }
-            }
+        if let (Some(base_root), Some(acc)) = (opts.base.as_deref(), base.as_mut()) {
+            acc.extend(unsafe_scan::scan_base(base_root, &dir)?);
         }
+        scanned.push(dir);
     }
     Ok((head, base, scanned))
 }

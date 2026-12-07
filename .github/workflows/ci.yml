@@ -62,9 +62,10 @@ jobs:
           tar xzf actionlint.tgz actionlint
           ./actionlint -color
 
-  # Reports new `unsafe` sites against the base commit. Report only: unsafe is
-  # allowed in the Windows port where FFI needs it, but every new site is
-  # listed in the job summary and as an annotation, and goes into HANDOFF.md.
+  # Reports new `unsafe` sites of xtask and the port (the series applied)
+  # against the base commit's. Report only: unsafe is allowed in the Windows
+  # port where FFI needs it, but every new site is listed in the job summary
+  # and as an annotation, and goes into HANDOFF.md.
   unsafe:
     name: Unsafe report
     runs-on: ubuntu-24.04
@@ -85,7 +86,7 @@ jobs:
           case "$BASE" in
             ""|0000000000000000000000000000000000000000) BASE=HEAD~1 ;;
           esac
-          cargo xtask unsafe-report --base "$BASE"
+          scripts/unsafe-report.sh "$BASE"
 
   audit:
     name: Audit
