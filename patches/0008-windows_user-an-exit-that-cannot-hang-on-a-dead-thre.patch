@@ -1,4 +1,4 @@
-From 262bcc4414b313fdd2a2eba2cbf45fb99f3c3b66 Mon Sep 17 00:00:00 2001
+From 191618184785242a426f0d0fc5a4c6683bdd9ca6 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: an exit that cannot hang on a dead thread's

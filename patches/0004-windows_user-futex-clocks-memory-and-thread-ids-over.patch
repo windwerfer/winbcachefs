@@ -1,4 +1,4 @@
-From 95443e28ff5235ad362e057f645deb9d0ec187b0 Mon Sep 17 00:00:00 2001
+From 6891d149dda0665c15ea4ccf2d8bdd687d1b7173 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
@@ -8,15 +8,18 @@ WaitOnAddress()/WakeByAddress*() for the futex crate and sys::futex,
 QueryPerformanceCounter() for the monotonic clock and jiffies,
 GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() to reserve percpu
 chunks and commit them as the arena grows, GetCurrentThreadId() for
-gettid. Win32 errors map to errnos in
-one function, sys::errno(). windows-sys 0.61 is already in Cargo.lock. percpu_tests.rs measures the
-commit charge of 32 threads' chunks: an ignored test, for native Windows.
+gettid. Win32 errors map to errnos in one function, sys::errno().
+The windows-sys dependency comes with the other Cargo tables, in the
+last patch.
+
+percpu_tests.rs measures the commit charge of 32 threads' chunks: an
+ignored test, for native Windows.
 ---
  os/windows_user/futex.rs        |  50 ++++---
  os/windows_user/mod.rs          |   2 +
  os/windows_user/percpu_tests.rs |  45 +++++++
- os/windows_user/sys.rs          | 229 +++++++++++++++++++++++++++++---
- 4 files changed, 290 insertions(+), 36 deletions(-)
+ os/windows_user/sys.rs          | 224 +++++++++++++++++++++++++++++---
+ 4 files changed, 290 insertions(+), 31 deletions(-)
  create mode 100644 os/windows_user/percpu_tests.rs
 
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
@@ -160,7 +163,7 @@ index 0000000..3d7b1c5
 +    assert!(grown / THREADS < 16 << 20, "a chunk is committed in full");
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 8e5dd6d..5d80056 100644
+index 0f950c9..5d80056 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
 @@ -1,12 +1,16 @@
@@ -184,7 +187,7 @@ index 8e5dd6d..5d80056 100644
  
      pub enum Flags {
          PRIVATE,
-@@ -17,22 +21,73 @@ pub mod futex {
+@@ -17,17 +21,73 @@ pub mod futex {
          pub tv_nsec: i64,
      }
  
@@ -256,19 +259,14 @@ index 8e5dd6d..5d80056 100644
      }
  }
  
--/// A number for this thread, unique while it lives: a counter's, as no Win32
--/// call is bound. Never 0, which task_struct's pid reads as "no task".
 +/// GetCurrentThreadId(): never 0, which task_struct's pid reads as "no task".
  pub fn gettid() -> i32 {
--    use core::sync::atomic::{AtomicI32, Ordering};
--    static NEXT: AtomicI32 = AtomicI32::new(1);
--    std::thread_local!(static ME: i32 = NEXT.fetch_add(1, Ordering::Relaxed));
--    ME.with(|me| *me)
+-    unimplemented!("windows_user: gettid needs GetCurrentThreadId")
 +    unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() as i32 }
  }
  
  pub struct SysInfo {
-@@ -43,8 +98,23 @@ pub struct SysInfo {
+@@ -38,8 +98,23 @@ pub struct SysInfo {
      pub mem_unit:  u32,
  }
  
@@ -293,7 +291,7 @@ index 8e5dd6d..5d80056 100644
  }
  
  #[derive(Clone, Copy)]
-@@ -59,16 +129,133 @@ pub struct Timespec {
+@@ -54,16 +129,133 @@ pub struct Timespec {
      pub tv_nsec: i64,
  }
  
