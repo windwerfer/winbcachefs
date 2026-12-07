@@ -6,7 +6,7 @@ step D) over `crates/`, `xtask/`, `fuzz/`, `scripts/` (not `run-gated.sh`), `.gi
 `os/windows_user/` and `patches/`. Line numbers are at commit 49df22b. Size: S under 30 min,
 M up to half a day, L more.
 
-## Fixed in the audit
+## Fixed
 
 | Commit | What |
 |---|---|
@@ -16,25 +16,18 @@ M up to half a day, L more.
 | 6a5c5e0 | `crates/bcw`: a copy of upstream's root inode (`SubvolInum::ROOT`); `kind()` computed twice per exported entry, the first error swallowed by `matches!`; two unexplained literals in `engine.rs` |
 | de21fbb | `fuzz/fuzz_targets/common.rs`: its own copy of bcw's exit codes missed 8 (`TooBig`), so an export over the output cap counted as a crash; now `Class::CODES` |
 | 49df22b | CI workarounds with no recorded reason (ubuntu-26.04 for `port-corpus`, Wine 10's `wineserver` PATH entry, the posix MinGW alternative, `+crt-static`): now in [gaps](../gaps.md) G17; comments that restated or narrated history in the workflows and `corpus.py` removed |
+| 4b81665 | U1: the CI `unsafe` job applies the series at HEAD and, in a worktree, at the base (`scripts/unsafe-report.sh`), and `unsafe-report --base-dir` compares the two checkouts; the gitlink baseline is gone. The upstream-file edits of patch 0001 are not scanned (one `unsafe`, upstream's percpu mmap, moved into `linux_user/mod.rs`'s `sys::mm`) |
+| 3852afa | U2: a failing `git log` over an explicit range fails the commit-identity gate. U3: floors "only go up" fails on any error reading the base floors and skips only when the file is absent there; tests for both |
+| b9d54f7 | U4: `verify.sh` phase 0 fails on a failed windows-gnu check. U5: a bad fuzz iteration count exits 2 with a usage line. E1: `corpus.py` ignores only `FileNotFoundError`. E2: the fuzz harness ignores only `NotFound` from `remove_dir_all`. E3: `scorecard --check` reports a read error instead of "stale". W1, W2: `ORACLE_HOST_WARNING` (upstream `src/bcachefs.rs`'s CONFIG_RUST warning, about the host) and `MIN_SUPER_LINES` named. W4: the writer build's output is no longer hidden, and its fetch runs only when the commit is missing, without `\|\| true` |
+| 6c2e2b3 | D1: `os/windows_user/win32.rs`, compiled into the futex crate and bcachefs-kernel by `#[path]`, holds the `WaitOnAddress`/`WakeByAddress*` and performance-counter calls once (decisions.md, 2026-12-07; no upstream edit) |
 
 ## Open
-
-### Correctness first (not behaviour-neutral; each needs its own commit and test)
-
-| Id | Where | Why it is a shortcut | Proposed fix | Size |
-|---|---|---|---|---|
-| U1 | `.github/workflows/ci.yml:65-87` (job `unsafe`), `xtask/src/unsafe_scan.rs:11,248-270` | The job never runs `scripts/apply-patches.sh`, so `bcachefs-tools/os/windows_user` is absent and the report scans `xtask` only (which forbids unsafe). `resolve_base` reads a base through a gitlink: submodule-era code, dead under the patch-series decision. TOOL-3 and SAFE-6 corrected to say so | Scan the `+` lines of `patches/*.patch` at HEAD and at base (no clone needed), or apply the series at both; delete the gitlink path | M |
-| U2 | `xtask/src/verify.rs:146` | If `git log` over an explicit `--range` fails, the commit-identity gate turns into a note and passes | Fail when a range was given; note only without one | S |
-| U3 | `xtask/src/floors.rs:95` | `if let Ok(text) = old`: any failure of `git show base:floors.toml` silently skips "floors only go up" | Skip only when the file is absent at base; fail otherwise | S |
-| U4 | `scripts/verify.sh:23-28` | Phase 0: a failed windows-gnu check is only echoed ("expected during the spike"); the spike is over and CI gates the same check | Fail | S |
-| U5 | `fuzz/fuzz_targets/common.rs:166-167` | A bad iteration argument silently becomes 100 | Exit 2 with a usage message | S |
 
 ### Duplicated logic
 
 | Id | Where | Why | Proposed fix | Size |
 |---|---|---|---|---|
-| D1 | `os/windows_user/futex.rs:28-62` and `sys.rs:10-46` | Both wrap `WaitOnAddress`/`WakeByAddress*` and both read `QueryPerformanceCounter` (jiffies, monotonic clock). Structural: `futex/` is its own crate below `fs/`, and Linux has the same split (`futex/user.rs` and linux_user's `rustix::thread::futex`). The duplicated part is about 15 lines | `futex/lib.rs` re-exports, `cfg(windows)` only, a `pub mod sys` with `wait`/`wake`/`qpc_ns` that `sys.rs` calls. Widens the upstream edit of `futex/lib.rs` by one line and needs a decisions.md entry (better-design exception): not done without the manager | S code, needs a decision |
-| D2 | `os/windows_user/prompt.rs:13-21,54-60,70-73` | `fs_name`, `Given` and `without_line_ending` are copies of `fs/util/prompt/userspace.rs`'s | Move the three OS-independent items from `userspace.rs` into `fs/util/prompt.rs` (upstream edit, better-design exception); `prompt.rs` keeps only the OS parts | M, needs a decision |
+| D2 | `os/windows_user/prompt.rs:13-21,54-60,70-73` | `fs_name`, `Given` and `without_line_ending` are copies of `fs/util/prompt/userspace.rs`'s | Move the three OS-independent items from `userspace.rs` into `fs/util/prompt.rs` (upstream edit, better-design exception); `prompt.rs` keeps only the OS parts. Left open 2026-12-07: about 30 upstream lines moved across two files, plus new `cfg(not(kernel))` gates because `prompt.rs` is also the kernel's; not "slightly larger" (decisions.md 2026-12-07) | M, needs the manager |
 | D3 | `crates/bcw-core/src/error.rs:44`, `scripts/corpus/corpus.py:47` (`CLEAN_CODES`), the literals 4/6/7/8 in `corpus.py:96-107,289,406,512` | bcw's exit codes in two languages, partly as bare literals | Name them once in `corpus.py` (`EXIT = dict(usage=2, ...)`) with a pointer to `error.rs`; a bcw test could print them for the script | S |
 | D4 | `.github/workflows/ci.yml` (`port-native`, `port-wine`, `port-corpus`) and `scripts/verify.sh:40-55` | The port test commands and their skip lists exist twice ("the same skips as CI") | One `scripts/port-tests.sh native\|wine\|bcw\|corpus`, called by both | M |
 | D5 | `fuzz/seed.py:71-85,105` and `scripts/corpus/corpus.py:122-144` | Making an unclean image (format, SIGKILL after 0.4 s, 64 MiB) twice | One `make_image()` in `trees.py` | S |
@@ -51,10 +44,7 @@ M up to half a day, L more.
 
 | Id | Where | Why | Proposed fix | Size |
 |---|---|---|---|---|
-| W1 | `scripts/corpus/corpus.py:245` | Oracle `show-super` lines starting `WARNING:` or `         please` are dropped; which upstream message and why it differs is not written down | Name the filter, record the message in [test-images](../contracts/test-images.md) (a contract: needs a decisions entry) or development.md | S |
-| W2 | `scripts/corpus/corpus.py:247` | `len(want) > 20`: a sanity floor with no name | `MIN_SUPER_LINES`, one line on why | S |
 | W3 | `.github/workflows/ci.yml` `port-corpus`, `corpus.py:507` | The Wine PATH entry adds a hard-coded multiarch directory; if it moves, PATH silently gains nothing. `wineserver -k`'s exit status is thrown away | `test -x .../wineserver` before the append; check the kill's status (log it) | S |
-| W4 | `scripts/verify.sh:52`, `corpus/build-writer.sh:21` | `2>/dev/null` hides why the writer did not build; `fetch ... \|\| true` hides a failed fetch | Drop the redirect; `git cat-file -e "$SHA^{commit}" \|\| git fetch` | S |
 | W5 | `crates/bcw-core/src/winname.rs:73,83`, `fuzz/fuzz_targets/common.rs:169-173`, `xtask/src/progress.rs:64,70`, `xtask/src/verify.rs:117` | `< 32`, `255`, the LCG constants, a repeated `12`, "over 5 MB" written by hand next to `MAX_TRACKED_BYTES` | Named constants; format the message from the constant | S |
 | W6 | `os/windows_user/blkdev.rs:113-114` | `logical_block_size` returns a bare 512 (with a doc comment); `capacity` shifts by 9, `read_bio` multiplies by 512. Same as linux_user's style (`<< 9`), so left | Only if upstream names `SECTOR_SHIFT` somewhere reachable | S |
 
@@ -62,9 +52,6 @@ M up to half a day, L more.
 
 | Id | Where | Why | Proposed fix | Size |
 |---|---|---|---|---|
-| E1 | `scripts/corpus/corpus.py:355,536` | `except OSError: pass` where only a missing file is harmless | `FileNotFoundError` | S |
-| E2 | `fuzz/fuzz_targets/common.rs:140` | A failed `remove_dir_all` shows up later as a "clean" exit 3 | Ignore `NotFound` only | S |
-| E3 | `xtask/src/scorecard.rs:277` | A read error is reported as "stale" | Report the error | S |
 | E4 | `crates/bcw/src/lib.rs:48,325,338,366` | `let _ = writeln!(err, ...)`: harmless (stderr gone), but four times without saying so | One `warn()` helper that says it once | S |
 | E5 | `xtask/src/hygiene.rs:204-217`, `verify.rs:53-56` (`sonar_scope_ok`), `git.rs:51` comment | Submodule-era check, dead under the patch-series decision | Delete with its tests | S |
 | E6 | `xtask/src/cli.rs:67-85`, `verify.rs:10` | `--phase` is parsed and printed but selects nothing; `verify.sh` passes it as if it did | Drop it or make it select the phase checks | S |

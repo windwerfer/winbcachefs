@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (G17: the CI runner workarounds and their reasons) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-07 · **Last updated:** 2026-12-07 · **Change:** minor (G1: the series' upstream diff remeasured after the polish) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -45,8 +45,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Status:** the spike (2026-12-06) is done for `fs/`: `cargo check --target x86_64-pc-windows-gnu -p
   bcachefs-kernel` passes at 11c35f7 with the patch series in `patches/`, with stubs. The CLI crate
   (`bcachefs`, `src/`) does not build: 286 errors, below. Spike report: `log/devlog.md`.
-- **What the series changes outside `os/windows_user/`:** 19 upstream files, +89/−29 lines (plus
-  +34/−1 in `Cargo.lock`), measured 2026-12-06 with `git diff --shortstat` on the applied series:
+- **What the series changes outside `os/windows_user/`:** 19 upstream files, +121/−46 lines (plus
+  +34/−1 in `Cargo.lock`; patch 0001 alone 16 files, +85/−28), measured 2026-12-07 with `git diff --shortstat` on the applied series:
   the `sys` shim (`os/linux_user/mod.rs` and six linux_user modules, decision 2026-12-06), the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
   tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`), `futex/lib.rs` (a `#[path]` to
   `os/windows_user/futex.rs`), `os/linux_user/shim/build.rs` (on Windows, copy

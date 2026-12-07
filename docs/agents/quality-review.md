@@ -24,6 +24,21 @@ reason in a module header or a commit message. Upstream would not take the serie
 None of this is design-level. About a day's work makes the series presentable, apart from the
 two decisions it needs (D1 and D2 in the audit).
 
+## Status (2026-12-07, phase 1 polish)
+
+| Id | State | Commit |
+|---|---|---|
+| H1 | fixed: each Cargo comment moves with its dependency; linux-keyutils stays optional behind `std` as upstream has it | 6d3ab9f |
+| H2, M6 | fixed: the counter `gettid` folded into the futex patch; messages rewrapped; nine patches | 6d3ab9f |
+| H3 | fixed, lossless rather than an error: `path_to_cstr()` takes `as_encoded_bytes()` (Unix: the same bytes, upstream's two lines become one, no `cfg`; Windows: WTF-8), and `os/windows_user/path.rs` turns WTF-8 back into the same path for `read_file()` and blkdev's open; non-WTF-8 bytes are `EINVAL`. Lossless costs no wider upstream edit than the error would have, so it is taken | fac09bf |
+| M1 | fixed in blkdev.rs's header, its raw-device message and patch messages; keyring.rs's "until one is chosen" states the behaviour and stays | 6c2e2b3 |
+| M3, M4 | fixed: `os/windows_user/win32.rs` (audit D1), frequency read once; `GetTickCount64()` for the coarse clock not taken (it would change the clock's resolution, not only its cost) | 6c2e2b3 |
+| M7 | fixed: also `libc` (fs and futex) was unused on Windows; the Windows build has no unused-dependency warning | 6d3ab9f, 6c2e2b3 |
+| M8 | fixed: `read_at()` returns `io::Result<()>` with `UnexpectedEof` | 6c2e2b3 |
+| L1, L2, L3, L5, L6, L10 | fixed as suggested (L10: only the ZSTD codes `fs/errcode.rs` names and `compress.rs` returns are kept) | 6c2e2b3 |
+| M2 | open: audit D2, needs the manager (decisions.md 2026-12-07) | |
+| M5, L4, L7, L8, L9, L11 | open, as judged above (no change needed now, or only on a measurement) | |
+
 ## High
 
 | # | Where | What | Why it matters | Suggested fix |

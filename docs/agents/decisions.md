@@ -8,6 +8,25 @@ frozen entry here.
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
 
+## 2026-12-07 (adopted under the phase 1 polish brief): one copy of the Win32 wait and clock calls
+
+Audit D1, quality review M3/M4. The futex crate's port (`os/windows_user/futex.rs`) and
+`os/windows_user/sys.rs` both called `WaitOnAddress`/`WakeByAddress*` and read the performance
+counter. They live in two crates (futex is below `fs/`, as on Linux, where the same split is
+`futex/user.rs`'s syscalls and rustix's), so the brief's candidate fix was a `pub mod sys` exported
+from `futex/lib.rs`, one more upstream line and a public API on an upstream crate for Windows' sake.
+Taken instead: `os/windows_user/win32.rs`, compiled into both crates by `#[path]` (the port's
+existing reuse mechanism), with `wait`, `wake` and `monotonic`.
+
+- Cost upstream: none; the better-design exception was not needed. Each crate carries its own
+  copy of the compiled code (a few functions), which is what two crates calling Win32 means anyway.
+- Why better: one place for the timeout clamp, the `GetLastError()` read and the counter scaling;
+  the counter's frequency is read once (M4).
+- D2 (`prompt.rs`'s copies of `fs_name`, `Given`, `without_line_ending`) stays open: moving them
+  into `fs/util/prompt.rs` is about 30 upstream lines moved across two files, and `prompt.rs` is
+  also built for the kernel, so the move needs new `cfg(not(kernel))` gates there. Not "slightly
+  larger"; left for the manager (docs/agents/shortcut-audit.md).
+
 ## 2026-12-06 (adopted): an output limit for cat and export, sparse export
 
 Review finding 14. `cat` and `export` refuse to write more than an output limit, counted in logical
