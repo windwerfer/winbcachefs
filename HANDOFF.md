@@ -1,26 +1,51 @@
-# HANDOFF: phase 1 polish: quality review and shortcut audit (2026-12-07, in progress)
+# HANDOFF: phase 1 polish: quality review and shortcut audit (2026-12-07)
 
 ## Goal
-Brief: the phase 1 polish brief (quality review H1-H3, M1, M6-M8, L*; shortcut audit U1-U5, W/E
-small ones, D1/D2 if clean).
+Brief: the phase 1 polish brief (quality review H1-H3, M1, M6-M8, L*; shortcut audit U1-U5, small
+W/E items; D1/D2 only if clean; docs).
 
 ## Done (committed)
-- 6d3ab9f H1 + H2 + M6 + M7 (part): Cargo comments move with their deps; old 0003 folded into the
-  futex patch (nine patches); messages rewrapped. Fresh apply tree 706fe432.
-- 4b81665 U1: scripts/unsafe-report.sh + `unsafe-report --base-dir` (TOOL-3 done).
-- 3852afa U2, U3: verify fails on an unreadable range / base floors.
-- fac09bf H3: WTF-8 paths (path_to_cstr via as_encoded_bytes, os/windows_user/path.rs). Fresh apply
-  tree ee1365da9f478ea45bb04496be15ed2e969e3c2b.
+- 6d3ab9f H1, H2, M6, M7 (part): Cargo comments move with their deps (linux-keyutils optional behind
+  `std` again, as upstream); old 0003 folded into the futex patch: nine patches; messages rewrapped.
+- 4b81665 U1: `scripts/unsafe-report.sh` applies the series at HEAD and in a worktree at the base;
+  `cargo xtask unsafe-report --base-dir DIR`; gitlink baseline removed. TOOL-3 done (local run).
+- 3852afa U2, U3 (+ tests): unreadable range fails the commit check; base floors fail on any read
+  error, skip only when absent.
+- fac09bf H3: lossless paths: `path_to_cstr()` = `as_encoded_bytes()` (Unix unchanged, upstream's two
+  lines become one, no cfg; Windows WTF-8), `os/windows_user/path.rs` decodes WTF-8 for `read_file()`
+  and blkdev open; bcw passes image paths the same way. Regression tests fail on the old code.
+- 6c2e2b3 series step 3: D1 (+M3, M4) `os/windows_user/win32.rs` shared by futex.rs and sys.rs via
+  `#[path]`, no upstream edit; M1, M8, M7 rest (libc in fs and futex), L1, L2, L3, L5, L6, L10.
+- b9d54f7 U4, U5, E1, E2, E3, W1, W2, W4.
+- Docs commit (this one): decisions.md entry 2026-12-07 (D1 taken without an upstream edit; D2 left
+  open), quality-review.md status table, shortcut-audit.md fixed rows, G1 / PORT-0-3 remeasured
+  (+121/-46 in 19 upstream files, 0001 alone +85/-28 in 16), SAFE-6 note.
 
-## State
-- Clone bcachefs-tools/ (branch windows-user; backup of the pre-session series: windows-user-pre-polish)
-  has uncommitted step 3 edits: M1, M8, L1, L2, L3, L5, L6, L10, D1 (os/windows_user/win32.rs
-  shared by futex.rs and sys.rs, + M4 QPC frequency once), M7 rest (libc in fs and futex under
-  not(windows)). To fold as fixups, export, gate.
-- Outer tree uncommitted: U4 (verify.sh), U5 (fuzz iterations), E1, E2, E3, W1, W2, W4.
+## Decisions (mine)
+- H3 lossless (WTF-8) rather than an error: it costs no wider upstream edit (it narrows fs/mod.rs).
+- D1 as a shared windows_user file, not a `pub mod sys` in upstream's futex crate.
+- D2 not done: ~30 upstream lines moved across two files plus kernel cfg gates; not "slightly larger".
+- The unsafe report scans xtask and os/windows_user only; 0001's one moved upstream `unsafe` (percpu
+  mmap into linux_user's `sys::mm`) is not scanned.
+
+## Open
+- D2 / M2 (manager: better-design exception or leave), D3-D13, W3, W5, W6, E4-E7, comment-rule
+  items; M5, L4, L7-L9, L11 as judged in the review. SAFE-6: sites not listed in HANDOFF.
+- TOOL-3 has not run on GitHub yet (first run after the push; it fetches upstream twice).
+- The engine-side series changed (paths, blkdev read path, futex/clock helpers): the manager should
+  rerun the hostile run on a fresh bcw.exe (command in the 2026-12-06 section below, with a new
+  directory, e.g. /var/tmp/bcw/hostile5).
+
+## Verify (this box, Wine 10, final state)
+Fresh apply at the pin: tree 54848100340d4ead7c4dc03285623ed2a571e8d2 (= clone; 0001 alone checks
+on Linux). Engine tests native 138 + 28, Wine 154 + 28 (4 new); bcw clippy native and Windows,
+tests 11 native + 11 Wine; differential 15 images, 10469/10469; cargo xtask ci, verify,
+scorecard --check, roadmap --check ok; actionlint ok. Logs: /var/tmp/bcw/polish/.
+Clone backup of the pre-session series: branch `windows-user-pre-polish`.
 
 ## Next step
-Fold the clone edits, export, fresh apply, gates, commit; then docs (audit/review marked fixed).
+Manager: push, watch the Unsafe job's first run, rerun the hostile corpus; decide D2. Then the next
+audit items (D3-D13 tooling de-duplication).
 
 ---
 
