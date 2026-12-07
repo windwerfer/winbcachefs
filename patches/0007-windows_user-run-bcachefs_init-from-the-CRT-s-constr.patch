@@ -1,4 +1,4 @@
-From b1d7cd2f98a7aaa1e95bcb6e3b994b194662fb3a Mon Sep 17 00:00:00 2001
+From e5312c53e1f0ef2b79d095bde663ee94df0fbcd0 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: run bcachefs_init() from the CRT's constructor
@@ -14,7 +14,7 @@ The CRT (mingw's and MSVC's) runs .CRT$XCU before main().
  create mode 100644 os/windows_user/module.rs
 
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index fad0a9e..b8e894f 100644
+index 7fe8bdb..9f93c57 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -39,7 +39,6 @@ pub mod kobject;
