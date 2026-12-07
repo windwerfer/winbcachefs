@@ -1,0 +1,65 @@
+# Dependencies we add ourselves
+
+What this repository adds to the dependency graph, how current it is, and why an update was
+skipped. Scope: the crates of our own workspaces (`xtask`, `crates/bcw-core`, `crates/bcw`, `fuzz`)
+and the Windows target tables of the series' last patch
+(`patches/0009-Cargo-Windows-dependencies-and-the-lockfile.patch`, in the clone's `fs/Cargo.toml`,
+`futex/Cargo.toml`, `Cargo.toml` and `Cargo.lock`). Upstream's own pins are upstream's; they are
+touched only for an advisory (below). Licence and dependency policy: `docs/agents/decisions.md`
+(the phase 1 decision's crate table) and `deny.toml`.
+
+Checked 2026-12-07 with Rust 1.100.0 (`rust-toolchain.toml`): latest versions from crates.io
+(`cargo info`, `cargo search`), advisories from `cargo audit` (RustSec database of that day) on
+`Cargo.lock`, `crates/bcw/Cargo.lock`, `fuzz/Cargo.lock` and the applied clone's `Cargo.lock`.
+`cargo outdated` is not installed. MSRV is the crate's `rust-version`; "none" means it declares
+none (it builds with 1.100.0, which is what we use).
+
+## Direct dependencies
+
+| Crate | Where | Requirement | Locked | Latest | Latest compatible | Licence | MSRV | Advisories |
+|---|---|---|---|---|---|---|---|---|
+| `serde` (+ `serde_derive`) | `xtask` | `1.0.229`, `derive` | 1.0.229 | 1.0.229 | yes | MIT OR Apache-2.0 | 1.56 (derive 1.71) | none |
+| `toml` | `xtask` | `1.2.3` | 1.2.3+spec-1.1.0 | 1.2.3+spec-1.1.0 | yes | MIT OR Apache-2.0 | 1.85 | none |
+| `libfuzzer-sys` | `fuzz` (optional, `libfuzzer`) | `0.4` | 0.4.13 | 0.4.13 | yes | (MIT OR Apache-2.0) AND NCSA | none | none |
+| `windows-sys` | clone `fs/`, `futex/` (`cfg(windows)`), 0009 | `0.61` | 0.61.2 | 0.101.0 | no (0.x minor) | MIT OR Apache-2.0 | 1.71 (0.101: 1.85) | none |
+| `miniz_oxide` | clone `fs/` (`cfg(windows)`), 0009 | `0.9`, no default features | 0.9.1 | 0.9.1 | yes | MIT OR Zlib OR Apache-2.0 | none | none |
+| `ruzstd` | clone `fs/` (`cfg(windows)`), 0009 | `0.9` | 0.9.1 | 0.9.1 | yes | MIT | 1.87 | none |
+| `crossterm`, `windows` feature | clone `Cargo.toml` (`cfg(windows)`), 0009 | `0.29` (upstream's) | 0.29.0 | 0.29.0 | yes | MIT | 1.63 | none |
+
+`bcw-core` has no dependencies; `bcw` depends only on path crates (`bcachefs-kernel` from the
+clone, `bcw-core`). The `num-traits` git patch in `crates/bcw` and `fuzz` repeats upstream's own
+`[patch.crates-io]` and must match it.
+
+## What those pull in that upstream's lock did not have
+
+| Crate | Pulled in by | Locked | Latest | Licence | MSRV | Advisories |
+|---|---|---|---|---|---|---|
+| `crossterm_winapi` | `crossterm`'s `windows` feature | 0.9.1 | 0.9.1 | MIT | none | none |
+| `winapi` | `crossterm`, `crossterm_winapi` (Windows) | 0.3.9 | 0.3.9 | MIT OR Apache-2.0 | none | none |
+| `miniz_oxide` 0.9 (second copy) | `fs/` on Windows; upstream's `backtrace` keeps 0.8.9 | 0.9.1 | 0.9.1 | MIT OR Zlib OR Apache-2.0 | none | none |
+| `arbitrary` | `libfuzzer-sys` (fuzz only) | 1.5.0 | 1.5.0 | MIT OR Apache-2.0 | 1.71 | none |
+| `jobserver` | `cc` via `libfuzzer-sys` (fuzz only) | 0.1.35 | 0.1.35 | MIT OR Apache-2.0 | 1.85 | none |
+
+`adler2`, `twox-hash` and `windows-sys` 0.61.2 were already in upstream's lock. Everything else in
+`crates/bcw/Cargo.lock` and `fuzz/Cargo.lock` is the clone's lock entry for entry (fs/'s pins,
+compared on 2026-12-07); those are upstream's pins and move with a rebase, not here.
+
+## Skipped updates
+
+| Crate | From | To | Why skipped |
+|---|---|---|---|
+| `windows-sys` | 0.61.2 | 0.101.0 | Not semver-compatible, and no benefit: every Win32 call we make is in 0.61. Upstream's lock resolves 0.61.2 for `errno`, `mio`, `rustix`, `home`, `anstyle-*`, `rustyline` and `terminal_size` on Windows, so 0.101 would add a second `windows-sys` and a second `windows-link` to the Windows graph and grow the lock patch. The seven features we use all exist in 0.101.0, so the move is small when upstream's crates make it; take it then, at a rebase. |
+| `winapi` | 0.3.9 | none newer | Its last release was 2019; it is `crossterm`'s choice, not ours, and has no advisory. Goes when upstream's `crossterm` drops it. |
+
+## Advisories
+
+Our root lockfile: none. Every advisory below is in upstream's pins, reached through `fs/`, in the
+clone's, `crates/bcw`'s and `fuzz`'s lockfiles (`cargo audit`, 2026-12-07):
+
+| Advisory | Crate | Kind | Fixed in | Action |
+|---|---|---|---|---|
+| RUSTSEC-2026-0385 | `ctutils` 0.4.2 | vulnerability (non-constant-time masks) | >= 0.4.4 | see below |
+| RUSTSEC-2026-0486 | `rustix` 1.1.4 | unsound (xattr, zero-length buffer) | >= 1.1.6 | see below |
+| RUSTSEC-2026-0543 | `chrono` 0.4.45 | unmaintained (warning) | none | upstream's CLI only, not in `bcw`; left |
+| RUSTSEC-2024-0436 | `paste` 1.0.15 | unmaintained (warning) | none | upstream's; left |
+| (yanked) | `clipboard-win` 5.4.1 | yanked (warning) | none | upstream's CLI (`rustyline`) only; left |
