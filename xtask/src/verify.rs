@@ -143,18 +143,18 @@ fn check_commits(root: &Path, range: Option<&str>, report: &mut Report) {
                 }
             }
         }
+        Err(e) if range.is_some() => report.fail(format!("commit check: {e}")),
         Err(e) => report.note(format!("commit check skipped: {e}")),
     }
 }
 
 /// Corpus results meet their floors, and no floor went down since the commit
-/// before the checked range (or the previous commit, without one).
+/// before the checked range (or the previous commit, if there is one).
 fn check_floors(root: &Path, range: Option<&str>, report: &mut Report) {
     let base = match range.and_then(|r| r.split_once("..")) {
-        Some((a, _)) => a.to_string(),
-        None => "HEAD~1".to_string(),
+        Some((a, _)) => Some(a.to_string()),
+        None => git::rev_exists(root, "HEAD~1").then(|| "HEAD~1".to_string()),
     };
-    let base = git::rev_exists(root, &base).then_some(base);
     let (failures, note) = floors::check(root, base.as_deref());
     for f in failures {
         report.fail(format!("floors: {f}"));
