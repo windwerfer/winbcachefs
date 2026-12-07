@@ -1,3 +1,29 @@
+# HANDOFF: phase 1 polish: quality review and shortcut audit (2026-12-07, in progress)
+
+## Goal
+Brief: the phase 1 polish brief (quality review H1-H3, M1, M6-M8, L*; shortcut audit U1-U5, W/E
+small ones, D1/D2 if clean).
+
+## Done (committed)
+- 6d3ab9f H1 + H2 + M6 + M7 (part): Cargo comments move with their deps; old 0003 folded into the
+  futex patch (nine patches); messages rewrapped. Fresh apply tree 706fe432.
+- 4b81665 U1: scripts/unsafe-report.sh + `unsafe-report --base-dir` (TOOL-3 done).
+- 3852afa U2, U3: verify fails on an unreadable range / base floors.
+- fac09bf H3: WTF-8 paths (path_to_cstr via as_encoded_bytes, os/windows_user/path.rs). Fresh apply
+  tree ee1365da9f478ea45bb04496be15ed2e969e3c2b.
+
+## State
+- Clone bcachefs-tools/ (branch windows-user; backup of the pre-session series: windows-user-pre-polish)
+  has uncommitted step 3 edits: M1, M8, L1, L2, L3, L5, L6, L10, D1 (os/windows_user/win32.rs
+  shared by futex.rs and sys.rs, + M4 QPC frequency once), M7 rest (libc in fs and futex under
+  not(windows)). To fold as fixups, export, gate.
+- Outer tree uncommitted: U4 (verify.sh), U5 (fuzz iterations), E1, E2, E3, W1, W2, W4.
+
+## Next step
+Fold the clone edits, export, fresh apply, gates, commit; then docs (audit/review marked fixed).
+
+---
+
 # HANDOFF: phase 1 slice 3b finish: shortcut audit, hostile rerun, quality review (2026-12-06)
 
 ## Goal
