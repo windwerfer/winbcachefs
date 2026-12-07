@@ -32,38 +32,18 @@ jobs:
       # yanked, unmaintained and unsound advisories.
       - name: cargo audit (our workspace)
         run: cargo audit
-      # Upstream's lockfile, strict except for advisories that belong to
-      # upstream's pins, not to us. Each ignore is listed in docs/gaps.md G17
-      # with its reason; drop it when a rebase moves upstream past the fix.
-      # The ignored advisories are still printed in the job summary.
-      #   RUSTSEC-2026-0385 ctutils 0.4.2, fixed in >=0.4.4
-      #     https://rustsec.org/advisories/RUSTSEC-2026-0385
-      #   RUSTSEC-2026-0486 rustix 1.1.4 xattr, fixed in >=1.1.6
-      #     https://rustsec.org/advisories/RUSTSEC-2026-0486
+      # Upstream's lockfile as the series leaves it (patches/, last patch),
+      # strict. A new advisory in upstream's pins goes in docs/gaps.md G17.
       - name: cargo audit (bcachefs-tools lockfile)
-        env:
-          UPSTREAM_IGNORES: RUSTSEC-2026-0385 RUSTSEC-2026-0486
         run: |
           if [ -f bcachefs-tools/Cargo.lock ]; then
-            args=()
-            for id in $UPSTREAM_IGNORES; do
-              args+=(--ignore "$id")
-              echo "::warning title=Upstream advisory ignored::$id in bcachefs-tools/Cargo.lock (docs/gaps.md G17)"
-              echo "- $id ignored in bcachefs-tools/Cargo.lock (upstream pin, docs/gaps.md G17)" >> "$GITHUB_STEP_SUMMARY"
-            done
-            cargo audit -f bcachefs-tools/Cargo.lock "${args[@]}"
+            cargo audit -f bcachefs-tools/Cargo.lock
           else
             echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (no patch series applied); skipping, nothing is faked."
           fi
-      # The image reader's own lockfile (crates/bcw): fs/ and its pins, so the
-      # same two upstream ignores, and nothing else.
+      # The image reader's own lockfile (crates/bcw): fs/ and its pins.
       - name: cargo audit (crates/bcw lockfile)
-        env:
-          UPSTREAM_IGNORES: RUSTSEC-2026-0385 RUSTSEC-2026-0486
-        run: |
-          args=()
-          for id in $UPSTREAM_IGNORES; do args+=(--ignore "$id"); done
-          cargo audit -f crates/bcw/Cargo.lock "${args[@]}"
+        run: cargo audit -f crates/bcw/Cargo.lock
 
   # Root workspace only: upstream pins git dependencies on purpose, which the
   # `sources` check rejects. The port's lockfile is covered by cargo audit above.

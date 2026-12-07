@@ -1,4 +1,4 @@
-From 22dbd52d7138b02d6552324b8104272c28ea45ac Mon Sep 17 00:00:00 2001
+From af2ad77eac262d2caeafd44032c71073a31f0aff Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:54:27 +0700
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile
@@ -17,15 +17,19 @@ crossterm gets its windows feature. The Windows build of bcachefs-kernel
 has no unused dependency. The bcachefs binary still does not build on
 Windows: src/ names rustix, libc, std::os::fd and those crates
 throughout.
+
+Cargo.lock also moves ctutils 0.4.2 to 0.4.4 (RUSTSEC-2026-0385) and
+rustix 1.1.4 to 1.1.6 (RUSTSEC-2026-0486), both patch releases with no
+new dependencies, so cargo audit passes without ignores.
 ---
- Cargo.lock       | 35 ++++++++++++++++++++++++++++++++++-
- Cargo.toml       | 14 ++++++++++----
- fs/Cargo.toml    | 35 ++++++++++++++++++++++-------------
- futex/Cargo.toml |  5 ++++-
- 4 files changed, 70 insertions(+), 19 deletions(-)
+ Cargo.lock       | 61 +++++++++++++++++++++++++++++++++++++-----------
+ Cargo.toml       | 14 +++++++----
+ fs/Cargo.toml    | 35 ++++++++++++++++-----------
+ futex/Cargo.toml |  5 +++-
+ 4 files changed, 83 insertions(+), 32 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 81a4a2a..4f71759 100644
+index 81a4a2a..cbb4c8b 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -112,7 +112,7 @@ dependencies = [
@@ -37,10 +41,21 @@ index 81a4a2a..4f71759 100644
   "object",
   "rustc-demangle",
   "windows-link",
-@@ -156,6 +156,7 @@ dependencies = [
+@@ -146,7 +146,7 @@ name = "bcachefs-errno"
+ version = "0.1.0"
+ dependencies = [
+  "linux-raw-sys 0.12.1",
+- "rustix 1.1.4",
++ "rustix 1.1.6",
+ ]
+ 
+ [[package]]
+@@ -155,7 +155,8 @@ version = "0.1.0"
+ dependencies = [
   "bcachefs-errno",
   "libc",
-  "rustix 1.1.4",
+- "rustix 1.1.4",
++ "rustix 1.1.6",
 + "windows-sys 0.61.2",
  ]
  
@@ -53,10 +68,12 @@ index 81a4a2a..4f71759 100644
   "nestify",
   "num-traits",
   "owo-colors",
-@@ -189,11 +191,13 @@ dependencies = [
+@@ -188,12 +190,14 @@ dependencies = [
+  "pin-init",
   "poly1305",
   "rustc-demangle",
-  "rustix 1.1.4",
+- "rustix 1.1.4",
++ "rustix 1.1.6",
 + "ruzstd",
   "scrypt",
   "sha2",
@@ -67,6 +84,15 @@ index 81a4a2a..4f71759 100644
   "zerocopy",
   "zerocopy-derive",
   "zeroize",
+@@ -228,7 +232,7 @@ dependencies = [
+  "owo-colors",
+  "pin-init",
+  "rsblkid",
+- "rustix 1.1.4",
++ "rustix 1.1.6",
+  "rustyline",
+  "serde",
+  "serde_json",
 @@ -508,12 +512,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
  dependencies = [
@@ -75,7 +101,8 @@ index 81a4a2a..4f71759 100644
   "document-features",
   "mio",
   "parking_lot",
-  "rustix 1.1.4",
+- "rustix 1.1.4",
++ "rustix 1.1.6",
   "signal-hook",
   "signal-hook-mio",
 + "winapi",
@@ -88,6 +115,27 @@ index 81a4a2a..4f71759 100644
 +checksum = "acdd7c62a3665c7f6830a51635d9ac9b23ed385797f70a83bb8bafe9c572ab2b"
 +dependencies = [
 + "winapi",
+ ]
+ 
+ [[package]]
+@@ -527,9 +542,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "ctutils"
+-version = "0.4.2"
++version = "0.4.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "7d5515a3834141de9eafb9717ad39eea8247b5674e6066c404e8c4b365d2a29e"
++checksum = "12218662ccac37d9714f2191252553d67585b97df8c839cbe49e0bde278dc865"
+ dependencies = [
+  "cmov",
+ ]
+@@ -626,7 +641,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
  ]
  
  [[package]]
@@ -107,6 +155,25 @@ index 81a4a2a..4f71759 100644
  [[package]]
  name = "mio"
  version = "1.2.1"
+@@ -1345,15 +1369,15 @@ dependencies = [
+ 
+ [[package]]
+ name = "rustix"
+-version = "1.1.4"
++version = "1.1.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
++checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+  "bitflags",
+  "errno",
+  "libc",
+  "linux-raw-sys 0.12.1",
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
 @@ -1383,6 +1407,15 @@ dependencies = [
   "windows-sys 0.61.2",
  ]
@@ -123,6 +190,17 @@ index 81a4a2a..4f71759 100644
  [[package]]
  name = "salsa20"
  version = "0.11.0"
+@@ -1570,8 +1603,8 @@ version = "0.4.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+ dependencies = [
+- "rustix 1.1.4",
+- "windows-sys 0.61.2",
++ "rustix 1.1.6",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
 diff --git a/Cargo.toml b/Cargo.toml
 index 8b5dada..9192259 100644
 --- a/Cargo.toml
