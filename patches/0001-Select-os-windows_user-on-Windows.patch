@@ -1,4 +1,4 @@
-From 0a14934336c83ef2f27f9090ee8d96e28c090976 Mon Sep 17 00:00:00 2001
+From 97de931417be04c833645bdb5d93cc321bb17e0f Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows
@@ -32,7 +32,7 @@ in the following patches.
  fs/errcode.rs               |  2 +-
  fs/mod.rs                   |  6 +++---
  fs/posix/dev.rs             |  2 +-
- fs/util/mod.rs              |  1 +
+ fs/util/mod.rs              |  2 +-
  fs/util/os_str.rs           |  6 +++---
  fs/util/prompt.rs           |  5 ++++-
  futex/lib.rs                |  5 ++++-
@@ -41,11 +41,11 @@ in the following patches.
  os/linux_user/mod.rs        | 30 ++++++++++++++++++++++++++++++
  os/linux_user/percpu.rs     | 21 +++++++++++++--------
  os/linux_user/sched.rs      |  6 +++---
- os/linux_user/shim/build.rs | 11 +++++++++++
+ os/linux_user/shim/build.rs | 10 ++++++++++
  os/linux_user/shrinker.rs   |  2 +-
  os/linux_user/spinlock.rs   |  2 +-
  os/linux_user/workqueue.rs  |  1 +
- 16 files changed, 86 insertions(+), 27 deletions(-)
+ 16 files changed, 85 insertions(+), 28 deletions(-)
 
 diff --git a/fs/errcode.rs b/fs/errcode.rs
 index f2c5c09..01390b2 100644
@@ -98,14 +98,15 @@ index a5c3cd6..b8e3dc3 100644
      use super::*;
  
 diff --git a/fs/util/mod.rs b/fs/util/mod.rs
-index 2d374d6..7284a86 100644
+index 2d374d6..cd4bda4 100644
 --- a/fs/util/mod.rs
 +++ b/fs/util/mod.rs
-@@ -21,6 +21,7 @@ pub mod os_str;
+@@ -20,7 +20,7 @@ pub mod once_either;
+ pub mod os_str;
  pub mod par;
  pub mod place;
- #[cfg(not(kernel))]
-+#[cfg(not(windows))]
+-#[cfg(not(kernel))]
++#[cfg(all(not(kernel), not(windows)))]
  pub mod plymouth;
  mod printbuf;
  pub mod projections;
@@ -253,7 +254,7 @@ index c2239f7..a86a58c 100644
  pub mod alloc_tag;
  #[path = "../bio/mod.rs"]
 diff --git a/os/linux_user/percpu.rs b/os/linux_user/percpu.rs
-index c0bb3ad..4656bd9 100644
+index c0bb3ad..827041f 100644
 --- a/os/linux_user/percpu.rs
 +++ b/os/linux_user/percpu.rs
 @@ -304,15 +304,12 @@ pub(crate) fn thread_init() {
@@ -273,7 +274,7 @@ index c0bb3ad..4656bd9 100644
 +        Ok(p) => p,
          Err(e) => {
 -            eprintln!("bch_percpu_thread_init: chunk mmap failed: {}", std::io::Error::from(e));
-+            eprintln!("bch_percpu_thread_init: chunk mmap failed: {e}");
++            eprintln!("bch_percpu_thread_init: chunk reserve failed: {e}");
              std::process::abort();
          }
      };
@@ -281,7 +282,7 @@ index c0bb3ad..4656bd9 100644
          }
  
          let off = self.dynamic_used;
-+        /* Every chunk: a new one is published under the lock we hold */
++        /* Commit in every thread's chunk: chunks are published under this lock, so none is missed */
 +        for cpu in possible_cpus() {
 +            let p = per_cpu_ptr(ptr::without_provenance::<u8>(off), cpu);
 +            if let Err(e) = super::sys::mm::commit(p, size) {
@@ -324,27 +325,26 @@ index 4bdd813..90acd0e 100644
          super::percpu::thread_init();
      }
 diff --git a/os/linux_user/shim/build.rs b/os/linux_user/shim/build.rs
-index 73c6e0a..be3b02c 100644
+index 73c6e0a..71e17b9 100644
 --- a/os/linux_user/shim/build.rs
 +++ b/os/linux_user/shim/build.rs
-@@ -24,6 +24,17 @@ fn main() {
-     let out_dir: PathBuf = std::env::var_os("OUT_DIR")
-         .expect("ENV Var 'OUT_DIR' Expected")
+@@ -27,6 +27,16 @@ fn main() {
+     let top_dir: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
+         .expect("ENV Var 'CARGO_MANIFEST_DIR' Expected")
          .into();
 +
 +    // No liburcu or C compression libraries on Windows: its bindings are
 +    // os/windows_user's, by hand.
 +    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
-+        let by_hand = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
-+            .join("../../windows_user/shim_bindings.rs");
++        let by_hand = top_dir.join("../../windows_user/shim_bindings.rs");
 +        println!("cargo:rerun-if-changed={}", by_hand.display());
 +        std::fs::copy(by_hand, out_dir.join("bindings.rs"))
 +            .expect("Copying os/windows_user/shim_bindings.rs failed");
 +        return;
 +    }
-     let top_dir: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
-         .expect("ENV Var 'CARGO_MANIFEST_DIR' Expected")
-         .into();
+     let root = top_dir
+         .ancestors()
+         .nth(3)
 diff --git a/os/linux_user/shrinker.rs b/os/linux_user/shrinker.rs
 index b8a4454..ecdc05f 100644
 --- a/os/linux_user/shrinker.rs

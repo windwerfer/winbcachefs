@@ -1,4 +1,4 @@
-From 3b75c983c55845c681016667dc243305d8983a8b Mon Sep 17 00:00:00 2001
+From ce224d2439b8b8c7953281ace121d1306c016a3e Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Add the os/windows_user skeleton
@@ -14,10 +14,10 @@ prompt, futex waits).
  os/windows_user/keyring.rs       |  45 +++++++++++++
  os/windows_user/mod.rs           |  89 +++++++++++++++++++++++++
  os/windows_user/prompt.rs        |  77 ++++++++++++++++++++++
- os/windows_user/shim_bindings.rs |  98 ++++++++++++++++++++++++++++
+ os/windows_user/shim_bindings.rs |  88 +++++++++++++++++++++++++
  os/windows_user/stacktrace.rs    |  21 ++++++
  os/windows_user/sys.rs           |  69 ++++++++++++++++++++
- 9 files changed, 651 insertions(+)
+ 9 files changed, 641 insertions(+)
  create mode 100644 os/windows_user/blkdev.rs
  create mode 100644 os/windows_user/compress.rs
  create mode 100644 os/windows_user/futex.rs
@@ -351,7 +351,7 @@ index 0000000..2129134
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
 new file mode 100644
-index 0000000..44fd3f2
+index 0000000..d55e433
 --- /dev/null
 +++ b/os/windows_user/mod.rs
 @@ -0,0 +1,89 @@
@@ -402,6 +402,8 @@ index 0000000..44fd3f2
 +pub mod module_param;
 +#[path = "../linux_user/mutex.rs"]
 +pub mod mutex;
++#[path = "../linux_kernel/ops.rs"]
++pub mod ops;
 +#[path = "../linux_user/percpu.rs"]
 +pub mod percpu;
 +#[path = "../linux_user/percpu_rwsem.rs"]
@@ -433,10 +435,6 @@ index 0000000..44fd3f2
 +pub mod sysfs;
 +#[path = "../linux_user/timer.rs"]
 +pub mod timer;
-+#[path = "../linux_user/workqueue.rs"]
-+pub mod workqueue;
-+#[path = "../linux_kernel/ops.rs"]
-+pub mod ops;
 +#[path = "../linux_user/tracepoint.rs"]
 +pub mod tracepoint;
 +#[path = "../unicode/mod.rs"]
@@ -444,6 +442,8 @@ index 0000000..44fd3f2
 +// The struct, which InodeInfo lays out; userspace has no VFS for it
 +#[path = "../vfs_inode.rs"]
 +pub mod vfs_inode;
++#[path = "../linux_user/workqueue.rs"]
++pub mod workqueue;
 diff --git a/os/windows_user/prompt.rs b/os/windows_user/prompt.rs
 new file mode 100644
 index 0000000..7865555
@@ -529,10 +529,10 @@ index 0000000..7865555
 +}
 diff --git a/os/windows_user/shim_bindings.rs b/os/windows_user/shim_bindings.rs
 new file mode 100644
-index 0000000..ee51e4a
+index 0000000..6e6d266
 --- /dev/null
 +++ b/os/windows_user/shim_bindings.rs
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,88 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +// What bcachefs-shim's bindgen gives Linux (liburcu), for Windows: the types
@@ -595,7 +595,6 @@ index 0000000..ee51e4a
 +pub const Z_DEFAULT_COMPRESSION: i32 = -1;
 +pub const Z_BEST_SPEED: u32 = 1;
 +pub const Z_BEST_COMPRESSION: u32 = 9;
-+pub const ZSTD_ErrorCode_ZSTD_error_no_error: u32 = 0;
 +pub const ZSTD_ErrorCode_ZSTD_error_GENERIC: u32 = 1;
 +pub const ZSTD_ErrorCode_ZSTD_error_prefix_unknown: u32 = 10;
 +pub const ZSTD_ErrorCode_ZSTD_error_version_unsupported: u32 = 12;
@@ -603,18 +602,14 @@ index 0000000..ee51e4a
 +pub const ZSTD_ErrorCode_ZSTD_error_frameParameter_windowTooLarge: u32 = 16;
 +pub const ZSTD_ErrorCode_ZSTD_error_corruption_detected: u32 = 20;
 +pub const ZSTD_ErrorCode_ZSTD_error_checksum_wrong: u32 = 22;
-+pub const ZSTD_ErrorCode_ZSTD_error_literals_headerWrong: u32 = 24;
 +pub const ZSTD_ErrorCode_ZSTD_error_dictionary_corrupted: u32 = 30;
 +pub const ZSTD_ErrorCode_ZSTD_error_dictionary_wrong: u32 = 32;
 +pub const ZSTD_ErrorCode_ZSTD_error_dictionaryCreation_failed: u32 = 34;
 +pub const ZSTD_ErrorCode_ZSTD_error_parameter_unsupported: u32 = 40;
-+pub const ZSTD_ErrorCode_ZSTD_error_parameter_combination_unsupported: u32 = 41;
 +pub const ZSTD_ErrorCode_ZSTD_error_parameter_outOfBound: u32 = 42;
 +pub const ZSTD_ErrorCode_ZSTD_error_tableLog_tooLarge: u32 = 44;
 +pub const ZSTD_ErrorCode_ZSTD_error_maxSymbolValue_tooLarge: u32 = 46;
 +pub const ZSTD_ErrorCode_ZSTD_error_maxSymbolValue_tooSmall: u32 = 48;
-+pub const ZSTD_ErrorCode_ZSTD_error_cannotProduce_uncompressedBlock: u32 = 49;
-+pub const ZSTD_ErrorCode_ZSTD_error_stabilityCondition_notRespected: u32 = 50;
 +pub const ZSTD_ErrorCode_ZSTD_error_stage_wrong: u32 = 60;
 +pub const ZSTD_ErrorCode_ZSTD_error_init_missing: u32 = 62;
 +pub const ZSTD_ErrorCode_ZSTD_error_memory_allocation: u32 = 64;
@@ -622,15 +617,10 @@ index 0000000..ee51e4a
 +pub const ZSTD_ErrorCode_ZSTD_error_dstSize_tooSmall: u32 = 70;
 +pub const ZSTD_ErrorCode_ZSTD_error_srcSize_wrong: u32 = 72;
 +pub const ZSTD_ErrorCode_ZSTD_error_dstBuffer_null: u32 = 74;
-+pub const ZSTD_ErrorCode_ZSTD_error_noForwardProgress_destFull: u32 = 80;
-+pub const ZSTD_ErrorCode_ZSTD_error_noForwardProgress_inputEmpty: u32 = 82;
 +pub const ZSTD_ErrorCode_ZSTD_error_frameIndex_tooLarge: u32 = 100;
 +pub const ZSTD_ErrorCode_ZSTD_error_seekableIO: u32 = 102;
 +pub const ZSTD_ErrorCode_ZSTD_error_dstBuffer_wrong: u32 = 104;
 +pub const ZSTD_ErrorCode_ZSTD_error_srcBuffer_wrong: u32 = 105;
-+pub const ZSTD_ErrorCode_ZSTD_error_sequenceProducer_failed: u32 = 106;
-+pub const ZSTD_ErrorCode_ZSTD_error_externalSequences_invalid: u32 = 107;
-+pub const ZSTD_ErrorCode_ZSTD_error_maxCode: u32 = 120;
 diff --git a/os/windows_user/stacktrace.rs b/os/windows_user/stacktrace.rs
 new file mode 100644
 index 0000000..13bd099

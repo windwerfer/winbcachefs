@@ -1,4 +1,4 @@
-From 2e447c12b6694129649b6b2cf5c7c7f221d2e95e Mon Sep 17 00:00:00 2001
+From ed50e4a53dd9fa88b4cce01babe278dca93beff0 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
@@ -9,24 +9,31 @@ QueryPerformanceCounter() for the monotonic clock and jiffies,
 GlobalMemoryStatusEx() for sysinfo, VirtualAlloc() to reserve percpu
 chunks and commit them as the arena grows, GetCurrentThreadId() for
 gettid. Win32 errors map to errnos in one function, sys::errno().
-The windows-sys dependency comes with the other Cargo tables, in the
-last patch.
+
+The futex crate and bcachefs-kernel both wait by address and read the
+performance counter; win32.rs holds those calls once and is compiled
+into each crate by path, as futex/user.rs and rustix split them on
+Linux. The counter's frequency is fixed at boot and read once. The
+windows-sys dependency comes with the other Cargo tables, in the last
+patch.
 
 percpu_tests.rs measures the commit charge of 32 threads' chunks: an
 ignored test, for native Windows.
 ---
- os/windows_user/futex.rs        |  50 ++++---
- os/windows_user/mod.rs          |   2 +
+ os/windows_user/futex.rs        |  40 +++---
+ os/windows_user/mod.rs          |   3 +
  os/windows_user/percpu_tests.rs |  45 +++++++
- os/windows_user/sys.rs          | 224 +++++++++++++++++++++++++++++---
- 4 files changed, 290 insertions(+), 31 deletions(-)
+ os/windows_user/sys.rs          | 208 +++++++++++++++++++++++++++++---
+ os/windows_user/win32.rs        |  47 ++++++++
+ 5 files changed, 312 insertions(+), 31 deletions(-)
  create mode 100644 os/windows_user/percpu_tests.rs
+ create mode 100644 os/windows_user/win32.rs
 
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
-index 9de84ac..7abd061 100644
+index 9de84ac..8f7a756 100644
 --- a/os/windows_user/futex.rs
 +++ b/os/windows_user/futex.rs
-@@ -1,12 +1,14 @@
+@@ -1,12 +1,15 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! Windows': WaitOnAddress() and WakeByAddressAll() are the futex here, once
@@ -40,69 +47,63 @@ index 9de84ac..7abd061 100644
  use core::sync::atomic::{AtomicU32, AtomicU8};
 -use std::sync::OnceLock;
 -use std::time::Instant;
-+use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
-+use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-+use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll, WakeByAddressSingle, INFINITE};
++use windows_sys::Win32::Foundation::ERROR_TIMEOUT;
++
++#[path = "win32.rs"]
++mod win32;
  
  pub const TASK_RUNNING:         u32 = 0;
  pub const TASK_INTERRUPTIBLE:   u32 = 1;
-@@ -20,23 +22,41 @@ pub const TASK_IDLE:            u32 = TASK_UNINTERRUPTIBLE | TASK_NOLOAD;
+@@ -20,23 +23,30 @@ pub const TASK_IDLE:            u32 = TASK_UNINTERRUPTIBLE | TASK_NOLOAD;
  /// Jiffies a second.
  pub const HZ: usize = 1000;
  
-+/// The jiffies count: QueryPerformanceCounter()'s, which counts from boot as
-+/// the monotonic clock does, and which os/windows_user/sys.rs reads too.
++/// The jiffies count: the performance counter's, from boot, as the monotonic
++/// clock in sys.rs.
  pub fn jiffies() -> usize {
 -    static START: OnceLock<Instant> = OnceLock::new();
 -    START.get_or_init(Instant::now).elapsed().as_millis() as usize
-+    let (mut count, mut freq) = (0i64, 0i64);
-+    unsafe {
-+        QueryPerformanceCounter(&mut count);
-+        QueryPerformanceFrequency(&mut freq);
-+    }
-+    (count as u128 * HZ as u128 / freq.max(1) as u128) as usize
++    win32::monotonic(HZ as u64) as usize
++}
++
++/// @w at @expected, then sleep, as a futex: false if @timeout (jiffies,
++/// which are milliseconds) ran out. A spurious return is a wake.
++fn wait_on(w: *const c_void, expected: *const c_void, size: usize, timeout: Option<usize>) -> bool {
++    win32::wait(w, expected, size, timeout.map(|t| t as u64)) != Err(ERROR_TIMEOUT)
  }
  
 -pub(crate) fn wait(_w: &AtomicU32, _expected: u32, _timeout: Option<usize>) -> bool {
 -    unimplemented!("windows_user: futex wait needs WaitOnAddress")
-+/// @w at @expected, then sleep, as a futex: false if @timeout (jiffies,
-+/// which are milliseconds) ran out. A spurious return is a wake.
-+fn wait_on(w: *const c_void, expected: *const c_void, size: usize, timeout: Option<usize>) -> bool {
-+    let ms = timeout.map_or(INFINITE, |t| u32::try_from(t).unwrap_or(INFINITE - 1).min(INFINITE - 1));
-+    unsafe { WaitOnAddress(w, expected, size, ms) != 0 || GetLastError() != ERROR_TIMEOUT }
- }
- 
--pub(crate) fn wake(_w: *const AtomicU32, _n: usize) {
--    unimplemented!("windows_user: futex wake needs WakeByAddressAll")
 +pub(crate) fn wait(w: &AtomicU32, expected: u32, timeout: Option<usize>) -> bool {
 +    wait_on(w.as_ptr().cast(), (&raw const expected).cast(), 4, timeout)
  }
  
+-pub(crate) fn wake(_w: *const AtomicU32, _n: usize) {
+-    unimplemented!("windows_user: futex wake needs WakeByAddressAll")
++pub(crate) fn wake(w: *const AtomicU32, n: usize) {
++    win32::wake(w.cast(), n != 1)
+ }
+ 
 -pub(crate) fn wait_byte(_w: &AtomicU8, _expected: u8, _timeout: Option<usize>) -> bool {
 -    unimplemented!("windows_user: byte futex wait needs WaitOnAddress")
-+/// By @w's address alone: it may be gone, and WakeByAddress*() only looks it
-+/// up, as the futex syscall does.
-+pub(crate) fn wake(w: *const AtomicU32, n: usize) {
-+    match n {
-+        1 => unsafe { WakeByAddressSingle(w.cast()) },
-+        _ => unsafe { WakeByAddressAll(w.cast()) },
-+    }
++pub(crate) fn wait_byte(w: &AtomicU8, expected: u8, timeout: Option<usize>) -> bool {
++    wait_on(w.as_ptr().cast(), (&raw const expected).cast(), 1, timeout)
  }
  
 -pub(crate) fn wake_byte(_w: *const AtomicU8) {
 -    unimplemented!("windows_user: byte futex wake needs WakeByAddressAll")
-+pub(crate) fn wait_byte(w: &AtomicU8, expected: u8, timeout: Option<usize>) -> bool {
-+    wait_on(w.as_ptr().cast(), (&raw const expected).cast(), 1, timeout)
-+}
-+
 +pub(crate) fn wake_byte(w: *const AtomicU8) {
-+    unsafe { WakeByAddressAll(w.cast()) }
++    win32::wake(w.cast(), true)
  }
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index 3ecc15c..fad0a9e 100644
+index 629fab2..18f9049 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
-@@ -79,6 +79,8 @@ pub mod timer;
+@@ -85,8 +85,11 @@ pub mod unicode;
+ // The struct, which InodeInfo lays out; userspace has no VFS for it
+ #[path = "../vfs_inode.rs"]
+ pub mod vfs_inode;
++mod win32;
  #[path = "../linux_user/workqueue.rs"]
  pub mod workqueue;
  
@@ -110,7 +111,6 @@ index 3ecc15c..fad0a9e 100644
 +mod percpu_tests;
  #[cfg(test)]
  mod rcu_tests;
- #[path = "../linux_kernel/ops.rs"]
 diff --git a/os/windows_user/percpu_tests.rs b/os/windows_user/percpu_tests.rs
 new file mode 100644
 index 0000000..3d7b1c5
@@ -163,10 +163,10 @@ index 0000000..3d7b1c5
 +    assert!(grown / THREADS < 16 << 20, "a chunk is committed in full");
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 0f950c9..5d80056 100644
+index 0f950c9..a3e105b 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
-@@ -1,12 +1,16 @@
+@@ -1,11 +1,14 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! The one layer over the Windows APIs: what linux_user takes from rustix's
@@ -181,13 +181,11 @@ index 0f950c9..5d80056 100644
 +use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
  
  pub mod futex {
++    use super::super::win32;
      use core::sync::atomic::AtomicU32;
-+    use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
-+                                                 INFINITE};
  
      pub enum Flags {
-         PRIVATE,
-@@ -17,17 +21,73 @@ pub mod futex {
+@@ -17,17 +20,67 @@ pub mod futex {
          pub tv_nsec: i64,
      }
  
@@ -196,36 +194,30 @@ index 0f950c9..5d80056 100644
 +    /// WaitOnAddress(), whose timeout is in milliseconds: rounded up, so a
 +    /// wait never ends before it was asked to.
 +    pub fn wait(w: &AtomicU32, _f: Flags, expected: u32, to: Option<&Timespec>) -> Result<(), std::io::Error> {
-+        let ms = to.map_or(INFINITE, |t| {
-+            let ms = (t.tv_sec.max(0) as u64).saturating_mul(1000)
-+                .saturating_add((t.tv_nsec.max(0) as u64).div_ceil(1_000_000));
-+            u32::try_from(ms).unwrap_or(INFINITE - 1).min(INFINITE - 1)
-+        });
-+        let ok = unsafe { WaitOnAddress(w.as_ptr().cast(), (&raw const expected).cast(), 4, ms) };
-+        match ok != 0 {
-+            true  => Ok(()),
-+            false => Err(super::last_error()),
-+        }
++        let ms = to.map(|t| (t.tv_sec.max(0) as u64).saturating_mul(1000)
++            .saturating_add((t.tv_nsec.max(0) as u64).div_ceil(1_000_000)));
++        win32::wait(w.as_ptr().cast(), (&raw const expected).cast(), 4, ms).map_err(super::win32_error)
 +    }
 +
 +    /// Windows doesn't say how many it woke: 0, which every caller ignores.
 +    pub fn wake(w: &AtomicU32, _f: Flags, n: u32) -> Result<usize, std::io::Error> {
-+        match n {
-+            1 => unsafe { WakeByAddressSingle(w.as_ptr().cast()) },
-+            _ => unsafe { WakeByAddressAll(w.as_ptr().cast()) },
-+        }
++        win32::wake(w.as_ptr().cast(), n != 1);
 +        Ok(0)
-     }
++    }
 +}
 +
-+/// GetLastError(), as std's error: timeouts as TimedOut, which rustix's
-+/// futex wait gives as ETIMEDOUT.
++/// GetLastError(), as std's error.
 +pub fn last_error() -> std::io::Error {
-+    let e = unsafe { GetLastError() };
++    win32_error(unsafe { GetLastError() })
++}
++
++/// A Win32 error code as std's error: timeouts as TimedOut, which rustix's
++/// futex wait gives as ETIMEDOUT.
++fn win32_error(e: u32) -> std::io::Error {
 +    match e {
 +        ERROR_TIMEOUT => std::io::Error::from(std::io::ErrorKind::TimedOut),
 +        _             => std::io::Error::from_raw_os_error(e as i32),
-+    }
+     }
 +}
  
 -    pub fn wake(_w: &AtomicU32, _f: Flags, _n: u32) -> Result<usize, std::io::Error> {
@@ -266,7 +258,7 @@ index 0f950c9..5d80056 100644
  }
  
  pub struct SysInfo {
-@@ -38,8 +98,23 @@ pub struct SysInfo {
+@@ -38,8 +91,23 @@ pub struct SysInfo {
      pub mem_unit:  u32,
  }
  
@@ -291,7 +283,7 @@ index 0f950c9..5d80056 100644
  }
  
  #[derive(Clone, Copy)]
-@@ -54,16 +129,133 @@ pub struct Timespec {
+@@ -54,16 +122,124 @@ pub struct Timespec {
      pub tv_nsec: i64,
  }
  
@@ -300,18 +292,9 @@ index 0f950c9..5d80056 100644
 +/// Monotonic: QueryPerformanceCounter(), from boot, as the futex crate's
 +/// jiffies() reads it. Realtime: std's, GetSystemTimePreciseAsFileTime().
 +pub fn clock_gettime(c: ClockId) -> Timespec {
-+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-+
 +    const NSEC_PER_SEC: i128 = 1_000_000_000;
 +    let ns: i128 = match c {
-+        ClockId::MonotonicCoarse => {
-+            let (mut count, mut freq) = (0i64, 0i64);
-+            unsafe {
-+                QueryPerformanceCounter(&mut count);
-+                QueryPerformanceFrequency(&mut freq);
-+            }
-+            count as i128 * NSEC_PER_SEC / freq.max(1) as i128
-+        }
++        ClockId::MonotonicCoarse => super::win32::monotonic(NSEC_PER_SEC as u64) as i128,
 +        ClockId::Realtime | ClockId::RealtimeCoarse => {
 +            match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
 +                Ok(d)  => d.as_nanos() as i128,
@@ -431,3 +414,56 @@ index 0f950c9..5d80056 100644
 +        assert_eq!(errno(&Error::from(std::io::ErrorKind::Other)), Errno::EIO);
      }
  }
+diff --git a/os/windows_user/win32.rs b/os/windows_user/win32.rs
+new file mode 100644
+index 0000000..34edabc
+--- /dev/null
++++ b/os/windows_user/win32.rs
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! The Win32 calls both the futex crate (futex.rs) and sys.rs make: waits
++//! and wakes by address, and the performance counter. One file, compiled
++//! into each crate by path; on Linux the same split is futex/user.rs's
++//! syscalls and rustix's.
++
++use core::ffi::c_void;
++use core::sync::atomic::{AtomicI64, Ordering};
++use windows_sys::Win32::Foundation::GetLastError;
++use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
++use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll, WakeByAddressSingle, INFINITE};
++
++/// While the @size bytes at @w equal those at @expected, sleep, for at most
++/// @ms milliseconds (None: no limit): a futex wait. Err is GetLastError()'s,
++/// ERROR_TIMEOUT when the time ran out; a spurious return is Ok.
++pub fn wait(w: *const c_void, expected: *const c_void, size: usize, ms: Option<u64>) -> Result<(), u32> {
++    let ms = ms.map_or(INFINITE, |ms| u32::try_from(ms).unwrap_or(INFINITE - 1).min(INFINITE - 1));
++    match unsafe { WaitOnAddress(w, expected, size, ms) } {
++        0 => Err(unsafe { GetLastError() }),
++        _ => Ok(()),
++    }
++}
++
++/// By @w's address alone: it may be gone, and WakeByAddress*() only looks it
++/// up, as the futex syscall does.
++pub fn wake(w: *const c_void, all: bool) {
++    match all {
++        false => unsafe { WakeByAddressSingle(w) },
++        true  => unsafe { WakeByAddressAll(w) },
++    }
++}
++
++/// The performance counter, from boot, in @per_sec units a second. Its
++/// frequency is fixed at boot, so it is read once.
++pub fn monotonic(per_sec: u64) -> u128 {
++    static FREQ: AtomicI64 = AtomicI64::new(0);
++
++    let mut freq = FREQ.load(Ordering::Relaxed);
++    if freq == 0 {
++        unsafe { QueryPerformanceFrequency(&mut freq) };
++        FREQ.store(freq, Ordering::Relaxed);
++    }
++    let mut count = 0i64;
++    unsafe { QueryPerformanceCounter(&mut count) };
++    count.max(0) as u128 * per_sec as u128 / freq.max(1) as u128
++}

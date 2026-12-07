@@ -1,4 +1,4 @@
-From e60fe7e6045d4ef67db5c27e541186ccfe1e799e Mon Sep 17 00:00:00 2001
+From daaefdb0349647a477de085f2c8981f933ea6eb2 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
@@ -13,17 +13,17 @@ A path comes as path_to_cstr() makes it, WTF-8, and path.rs turns it
 back into the same Windows path, unpaired surrogates included; bytes
 that are not WTF-8 are EINVAL, never a different name.
 ---
- os/windows_user/blkdev.rs | 223 +++++++++++++++++++++++++++++++++++---
+ os/windows_user/blkdev.rs | 221 +++++++++++++++++++++++++++++++++++---
  os/windows_user/mod.rs    |   1 +
  os/windows_user/path.rs   |  77 +++++++++++++
- 3 files changed, 287 insertions(+), 14 deletions(-)
+ 3 files changed, 285 insertions(+), 14 deletions(-)
  create mode 100644 os/windows_user/path.rs
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
-index 795c1bb..94b93e5 100644
+index 795c1bb..2a53d92 100644
 --- a/os/windows_user/blkdev.rs
 +++ b/os/windows_user/blkdev.rs
-@@ -1,17 +1,23 @@
+@@ -1,17 +1,22 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! Block devices: an image file, then a raw device. linux_user's is io_uring
@@ -34,10 +34,9 @@ index 795c1bb..94b93e5 100644
 +//! Block devices, read-only: an image file, by ordinary positional reads.
 +//! linux_user's is io_uring over a file descriptor and writes as well; here
 +//! nothing opens a device for writing and a bio that would write fails, so
-+//! no write path exists to reach (phase 5 adds one). A raw disk
-+//! (\\.\PhysicalDriveN) is refused until phase 3. IO is synchronous: a bio
-+//! completes before submit_bio() returns, as linux_user's does without
-+//! io_uring.
++//! there is no write path to reach. A raw disk (\\.\PhysicalDriveN) is
++//! refused: only image files are read. IO is synchronous: a bio completes
++//! before submit_bio() returns, as linux_user's does without io_uring.
  
  use crate::c;
 -use crate::os::kobject::Kobject;
@@ -53,7 +52,7 @@ index 795c1bb..94b93e5 100644
  
  #[repr(C)]
  pub struct blk_holder_ops {
-@@ -21,6 +27,9 @@ pub struct blk_holder_ops {
+@@ -21,6 +26,9 @@ pub struct blk_holder_ops {
  pub struct BlockDevice {
      name: String,
      dev:  dev_t,
@@ -63,7 +62,7 @@ index 795c1bb..94b93e5 100644
      kobj: Kobject,
  }
  
-@@ -32,11 +41,52 @@ impl BdevFile {
+@@ -32,11 +40,52 @@ impl BdevFile {
      }
  }
  
@@ -84,7 +83,7 @@ index 795c1bb..94b93e5 100644
 +        return Err(Errno::EACCES);
 +    }
 +    if is_raw_device(&path) {
-+        eprintln!("{}: raw devices are not supported yet; use an image file", path.display());
++        eprintln!("{}: raw devices are not supported; use an image file", path.display());
 +        return Err(Errno::EOPNOTSUPP);
 +    }
 +
@@ -118,7 +117,7 @@ index 795c1bb..94b93e5 100644
  pub fn dev(bdev: &BlockDevice) -> dev_t {
      bdev.dev
  }
-@@ -55,22 +105,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
+@@ -55,22 +104,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
      Err(Errno::EINVAL)
  }
  
@@ -149,24 +148,23 @@ index 795c1bb..94b93e5 100644
  }
  
  pub fn rotational(_bdev: &BlockDevice) -> bool {
-@@ -91,12 +145,153 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
+@@ -91,12 +144,152 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
  
  pub fn init() {}
  
-+/// @len bytes at @offset into @p, whole: a short read is EOF, which a probe
-+/// past a small device's end gets and which isn't worth a message.
-+fn read_at(file: &File, p: *mut u8, len: usize, mut offset: u64) -> Result<(), Option<std::io::Error>> {
++/// @len bytes at @offset into @p, whole: a short read is UnexpectedEof.
++fn read_at(file: &File, p: *mut u8, len: usize, mut offset: u64) -> std::io::Result<()> {
 +    let buf = unsafe { core::slice::from_raw_parts_mut(p, len) };
 +    let mut done = 0;
 +    while done < len {
 +        match file.seek_read(&mut buf[done..], offset) {
-+            Ok(0) => return Err(None),
++            Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
 +            Ok(n) => {
 +                done += n;
 +                offset += n as u64;
 +            }
 +            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-+            Err(e) => return Err(Some(e)),
++            Err(e) => return Err(e),
 +        }
 +    }
 +    Ok(())
@@ -175,15 +173,15 @@ index 795c1bb..94b93e5 100644
 +fn read_bio(bdev: &BlockDevice, bio: &c::bio) -> Result<(), u8> {
 +    let mut offset = bio.bi_iter.bi_sector.checked_mul(512).ok_or(c::BLK_STS_IOERR)?;
 +    for chunk in unsafe { Bio::from_raw(bio) }.range() {
-+        let r = chunk.with_mapped(|p, len| (read_at(&bdev.file, p, len, offset), len));
-+        match r {
-+            (Ok(()), len)        => offset += len as u64,
-+            (Err(None), _)       => return Err(c::BLK_STS_IOERR),
-+            (Err(Some(e)), _)    => {
-+                eprintln!("{}: read error at byte {offset}: {e}", bdev.name);
-+                return Err(c::BLK_STS_IOERR);
-+            }
-+        }
++        let len = chunk.with_mapped(|p, len| read_at(&bdev.file, p, len, offset).map(|()| len))
++            .map_err(|e| {
++                /* EOF is a probe past a small device's end: not worth a message */
++                if e.kind() != std::io::ErrorKind::UnexpectedEof {
++                    eprintln!("{}: read error at byte {offset}: {e}", bdev.name);
++                }
++                c::BLK_STS_IOERR
++            })?;
++        offset += len as u64;
 +    }
 +    Ok(())
 +}
@@ -306,13 +304,13 @@ index 795c1bb..94b93e5 100644
 +    }
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index fad0a9e..7fe8bdb 100644
+index 18f9049..eb5a53d 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
-@@ -45,6 +45,7 @@ pub mod module;
- pub mod module_param;
- #[path = "../linux_user/mutex.rs"]
+@@ -47,6 +47,7 @@ pub mod module_param;
  pub mod mutex;
+ #[path = "../linux_kernel/ops.rs"]
+ pub mod ops;
 +mod path;
  #[path = "../linux_user/percpu.rs"]
  pub mod percpu;
