@@ -1,7 +1,7 @@
 # WinFsp licence: checked against the current texts, a recommendation for the owner to confirm
 
-Status: **verified online on 2026-12-06 against the current texts; still a recommendation, not legal
-advice.** Thomas decides (decision 2026-12-05, "WinFsp licence must be checked before phase 2"). The
+Status: **verified online on 2026-12-06 against the current texts; decided 2026-12-07** (see
+decisions.md): WinFsp with our own FFI, no written confirmation from the author. The
 facts below carry the URL and the version they were read from.
 
 ## The question
@@ -106,8 +106,8 @@ question is whether WinFsp's own exception removes that obstacle, and what we ma
    technical fit (a FUSE-like API, read-only first, mature) and the exception's text covers it,
    with GPL-2.0-only qualifying.
 2. **Do not use the `winfsp` or `winfsp-sys` crates** (GPL-3.0, no exception).
-3. Ask the author for a one-line confirmation before the first public release (item 4c); if he
-   declines or the text changes, fall back to ProjFS for read-only, or a process boundary.
+3. If the exception text changes, fall back to a process boundary (ProjFS only as a last resort:
+   no drive letter). The owner decided against asking the author for a confirmation.
 4. Keep the mount layer out of `fs/` and `os/windows_user/`: a front-end crate (as `crates/bcw` is),
    so the licence question never reaches the upstream-bound series.
 5. Record the version tested (WinFsp v2.2, `License.txt` blob `372164f9...`) and the exact exception
