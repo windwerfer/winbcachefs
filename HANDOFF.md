@@ -23,7 +23,18 @@ and the Windows tables of the series' last patch, which is 0009, not 0010: the p
   unmaintained, clipboard-win yanked.
 
 ## Open
-- None new. Earlier open items (D2, hostile rerun, first CI unsafe run) stand, see below.
+- None new. Earlier open items still stand: D2 (prompt copies; better-design exception left
+  for the manager), the remaining audit/review nits (D3-D13, W3, W5, W6, E4-E7, M5, L4, L7-L9,
+  L11), and SAFE-6 (sites not listed one by one).
+
+## After this session (manager, 2026-12-07)
+- Hostile rerun on the polish `bcw.exe` (`/var/tmp/bcw/hostile5`, sha256 0e1401c2...): 15 rows,
+  480 variants, 480 clean, 0 crash, 0 hang.
+- CI, Build and CodeQL on `deb3477` were green. The first GitHub TOOL-3 run applied the series
+  and listed the `os/windows_user` sites (job "Unsafe report" on
+  https://github.com/windwerfer/winbcachefs/actions/runs/47771612779).
+- Re-verified after the lockfile bumps: native 138, Wine 154 (+28), bcw 11 native + 11 Wine,
+  corpus 15 images 10469/10469, fresh-apply tree `ee7fd4e88b32e74b79e574b1de92d72638bbf0a7`.
 
 ## Verify (this box, Wine 10)
 cargo xtask ci, verify, scorecard --check, roadmap --check ok; actionlint ok; cargo deny check ok
