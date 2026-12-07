@@ -1,3 +1,45 @@
+# HANDOFF: phase 1 dependency check (2026-12-07)
+
+## Goal
+Brief: phase 1 dependency check: are the dependencies we add ourselves up to date (our workspaces
+and the Windows tables of the series' last patch, which is 0009, not 0010: the polish folded one).
+
+## Done
+- d71272f docs/agents/dependencies.md: every direct dependency we add (serde, toml, libfuzzer-sys;
+  windows-sys, miniz_oxide, ruzstd, crossterm's windows feature) and what they pull in, with locked
+  and latest version, compatibility, licence, MSRV, advisories; skipped updates; advisories.
+- 29ef3f4: ctutils 0.4.2 -> 0.4.4 (RUSTSEC-2026-0385,
+  vulnerability) and rustix 1.1.4 -> 1.1.6 (RUSTSEC-2026-0486, unsound) in the lock patch 0009,
+  crates/bcw/Cargo.lock and fuzz/Cargo.lock; the audit ignores in audit.yml, crates/bcw/deny.toml
+  and fuzz/deny.toml are gone; G17 rewritten. Fresh-apply tree ee7fd4e88b32e74b79e574b1de92d72638bbf0a7.
+
+## Decisions (mine)
+- All our direct dependencies are at their latest release except windows-sys (0.61.2, latest
+  0.101.0): skipped, since upstream's crates lock 0.61.2 on Windows and 0.101 would add a second
+  windows-sys and windows-link for no gain (reasons in dependencies.md).
+- The brief allowed the advisory bumps; G17 used to say "not bumped in patches/: upstream's call".
+  Reversed per the brief: two lock entries more in the series, strict audits everywhere.
+- New warnings only (left, upstream's): chrono unmaintained (RUSTSEC-2026-0543), paste
+  unmaintained, clipboard-win yanked.
+
+## Open
+- None new. Earlier open items (D2, hostile rerun, first CI unsafe run) stand, see below.
+
+## Verify (this box, Wine 10)
+cargo xtask ci, verify, scorecard --check, roadmap --check ok; actionlint ok; cargo deny check ok
+(root, crates/bcw, fuzz); cargo audit: no vulnerabilities on all four lockfiles, no ignores
+(warnings only). Engine tests native 138 + 28, Wine 154 + 28; bcw clippy native and Windows, tests
+11 native + 11 Wine; fuzz superblock builds; differential 15 images, 10469/10469. Fresh apply at the
+pin (cloned from the local clone, no web): tree ee7fd4e88b32e74b79e574b1de92d72638bbf0a7 = clone,
+cargo check native and windows-gnu ok; regen-lock-patch.sh reproduces 0009 (Date line only).
+Hostile run not rerun: only lockfile pins moved (rustix is Linux-only; ctutils is in the crypto
+path, not reached by the read-only corpus). Logs: /var/tmp/bcw/depcheck/logs/.
+
+## Next step
+Manager: push; the Audit job should now pass with no ignores. Then the earlier next step below.
+
+---
+
 # HANDOFF: phase 1 polish: quality review and shortcut audit (2026-12-07)
 
 ## Goal
