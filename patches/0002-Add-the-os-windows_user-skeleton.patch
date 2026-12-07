@@ -1,4 +1,4 @@
-From 535b56ecfa18ea5732ab276745dc072d8c0568fe Mon Sep 17 00:00:00 2001
+From 3b75c983c55845c681016667dc243305d8983a8b Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Add the os/windows_user skeleton

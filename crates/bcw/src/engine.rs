@@ -61,14 +61,11 @@ fn devices(image: &Path) -> Result<Vec<CString>> {
     Ok(devs)
 }
 
+/// The engine's form of a path, as `bcachefs_kernel::path_to_cstr()` makes it:
+/// the bytes on Unix, WTF-8 on Windows, so no name is changed on the way.
 fn device(image: &Path) -> Result<CString> {
-    let s = image.to_str().ok_or_else(|| {
-        Error::new(
-            Class::Usage,
-            format!("{}: the image path must be Unicode", image.display()),
-        )
-    })?;
-    CString::new(s).map_err(|_| Error::new(Class::Usage, "an image path with a NUL byte"))
+    CString::new(image.as_os_str().as_encoded_bytes())
+        .map_err(|_| Error::new(Class::Usage, "an image path with a NUL byte"))
 }
 
 /// What a missing or unreadable image file looks like, before fs/ says it
@@ -332,6 +329,26 @@ mod tests {
         let p = std::env::temp_dir().join(format!("bcw-engine-{}-{name}", std::process::id()));
         std::fs::write(&p, b"").unwrap();
         p
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_unicode_reaches_the_engine_unchanged() {
+        use std::os::unix::ffi::OsStrExt;
+        let p = Path::new(std::ffi::OsStr::from_bytes(b"dir/a\xffb.img"));
+        assert_eq!(device(p).unwrap().as_bytes(), b"dir/a\xffb.img");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unpaired_surrogate_reaches_the_engine_as_wtf8() {
+        use std::os::windows::ffi::OsStringExt;
+        let p = std::ffi::OsString::from_wide(&[u16::from(b'a'), 0xd800, u16::from(b'b')]);
+        assert_eq!(device(Path::new(&p)).unwrap().as_bytes(), b"a\xed\xa0\x80b");
+        assert_eq!(
+            device(Path::new(&p)).unwrap(),
+            bcachefs_kernel::path_to_cstr(&p)
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-From f233b87a6cc0587db6088ccd743a5de68c4ae43f Mon Sep 17 00:00:00 2001
+From e60fe7e6045d4ef67db5c27e541186ccfe1e799e Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
@@ -8,15 +8,22 @@ bio completed before submit_bio() returns. A write open is refused with
 EACCES, which fs/ answers with a read-only nochanges open; write and
 discard bios fail. A raw \\.\ device is refused: only image files are
 read. The size is the file's, the logical block 512.
+
+A path comes as path_to_cstr() makes it, WTF-8, and path.rs turns it
+back into the same Windows path, unpaired surrogates included; bytes
+that are not WTF-8 are EINVAL, never a different name.
 ---
- os/windows_user/blkdev.rs | 205 +++++++++++++++++++++++++++++++++++---
- 1 file changed, 191 insertions(+), 14 deletions(-)
+ os/windows_user/blkdev.rs | 223 +++++++++++++++++++++++++++++++++++---
+ os/windows_user/mod.rs    |   1 +
+ os/windows_user/path.rs   |  77 +++++++++++++
+ 3 files changed, 287 insertions(+), 14 deletions(-)
+ create mode 100644 os/windows_user/path.rs
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
-index 795c1bb..7526988 100644
+index 795c1bb..94b93e5 100644
 --- a/os/windows_user/blkdev.rs
 +++ b/os/windows_user/blkdev.rs
-@@ -1,17 +1,22 @@
+@@ -1,17 +1,23 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! Block devices: an image file, then a raw device. linux_user's is io_uring
@@ -41,11 +48,12 @@ index 795c1bb..7526988 100644
  use core::ffi::{c_void, CStr};
 +use std::fs::File;
 +use std::os::windows::fs::{FileExt, OpenOptionsExt};
++use std::path::Path;
 +use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
  
  #[repr(C)]
  pub struct blk_holder_ops {
-@@ -21,6 +26,9 @@ pub struct blk_holder_ops {
+@@ -21,6 +27,9 @@ pub struct blk_holder_ops {
  pub struct BlockDevice {
      name: String,
      dev:  dev_t,
@@ -55,13 +63,14 @@ index 795c1bb..7526988 100644
      kobj: Kobject,
  }
  
-@@ -32,11 +40,51 @@ impl BdevFile {
+@@ -32,11 +41,52 @@ impl BdevFile {
      }
  }
  
 -pub fn open_by_path(_path: &CStr, _mode: c::blk_mode_t, _holder: *const c_void,
-+fn is_raw_device(path: &str) -> bool {
-+    path.starts_with(r"\\.\") || path.starts_with(r"\\?\GLOBALROOT") || path.starts_with("//./")
++fn is_raw_device(path: &Path) -> bool {
++    let p = path.as_os_str().as_encoded_bytes();
++    p.starts_with(br"\\.\") || p.starts_with(br"\\?\GLOBALROOT") || p.starts_with(b"//./")
 +}
 +
 +/// @path, a file, opened for reading: bdev_file_open_by_path(). Write access
@@ -70,12 +79,12 @@ index 795c1bb..7526988 100644
 +pub fn open_by_path(path: &CStr, mode: c::blk_mode_t, _holder: *const c_void,
                      _ops: *const c::blk_holder_ops) -> Result<BdevFile, Errno> {
 -    unimplemented!("windows_user: opening a block device needs CreateFileW and overlapped IO")
-+    let path = path.to_str().map_err(|_| Errno::EINVAL)?;
++    let path = super::path::from_bytes(path.to_bytes())?;
 +    if mode & c::BLK_OPEN_WRITE != 0 {
 +        return Err(Errno::EACCES);
 +    }
-+    if is_raw_device(path) {
-+        eprintln!("{path}: raw devices are not supported yet; use an image file");
++    if is_raw_device(&path) {
++        eprintln!("{}: raw devices are not supported yet; use an image file", path.display());
 +        return Err(Errno::EOPNOTSUPP);
 +    }
 +
@@ -87,14 +96,14 @@ index 795c1bb..7526988 100644
 +    let file = std::fs::OpenOptions::new()
 +        .read(true)
 +        .share_mode(share)
-+        .open(path)
++        .open(&path)
 +        .map_err(|e| super::sys::errno(&e))?;
 +    let meta = file.metadata().map_err(|e| super::sys::errno(&e))?;
 +    if !meta.is_file() {
 +        return Err(Errno::ENOTBLK);
 +    }
 +
-+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
++    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
 +
 +    Ok(BdevFile(Box::new(BlockDevice {
 +        name: name.into(),
@@ -109,7 +118,7 @@ index 795c1bb..7526988 100644
  pub fn dev(bdev: &BlockDevice) -> dev_t {
      bdev.dev
  }
-@@ -55,22 +103,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
+@@ -55,22 +105,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
      Err(Errno::EINVAL)
  }
  
@@ -140,7 +149,7 @@ index 795c1bb..7526988 100644
  }
  
  pub fn rotational(_bdev: &BlockDevice) -> bool {
-@@ -91,12 +143,137 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
+@@ -91,12 +145,153 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
  
  pub fn init() {}
  
@@ -278,5 +287,116 @@ index 795c1bb..7526988 100644
 +                                core::ptr::null()).err(), Some(Errno::EOPNOTSUPP));
 +        let dir = cpath(&std::env::temp_dir());
 +        assert!(open_by_path(&dir, c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).is_err());
++        assert_eq!(open_by_path(c"a\xffb", c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).err(),
++                   Some(Errno::EINVAL));
++    }
++
++    /* A lossy conversion would open the U+FFFD file in an unpaired surrogate's place */
++    #[test]
++    fn opens_the_path_it_was_given() {
++        use std::os::windows::ffi::OsStringExt;
++        let decoy = image("a\u{fffd}b", &[0u8; 512]);
++        let mut name = std::ffi::OsString::from(format!("bcw-blkdev-{}-", std::process::id()));
++        name.push(std::ffi::OsString::from_wide(&[u16::from(b'a'), 0xd800, u16::from(b'b')]));
++        let wanted = std::env::temp_dir().join(name);
++        let r = open_by_path(&crate::path_to_cstr(&wanted), c::BLK_OPEN_READ, core::ptr::null(),
++                             core::ptr::null());
++        std::fs::remove_file(&decoy).unwrap();
++        assert!(r.is_err(), "opened {:?}", r.ok().map(|f| f.bdev().name.clone()));
++    }
++}
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index fad0a9e..7fe8bdb 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -45,6 +45,7 @@ pub mod module;
+ pub mod module_param;
+ #[path = "../linux_user/mutex.rs"]
+ pub mod mutex;
++mod path;
+ #[path = "../linux_user/percpu.rs"]
+ pub mod percpu;
+ #[path = "../linux_user/percpu_rwsem.rs"]
+diff --git a/os/windows_user/path.rs b/os/windows_user/path.rs
+new file mode 100644
+index 0000000..8e1f26e
+--- /dev/null
++++ b/os/windows_user/path.rs
+@@ -0,0 +1,77 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Paths from the bytes fs/ passes around, which on Windows are WTF-8, as
++//! path_to_cstr() makes them: UTF-8 that also carries unpaired surrogates, so
++//! a name Windows allows but Unicode doesn't survives the round trip. Linux
++//! paths are bytes already and need none of this.
++
++use crate::util::errno::Errno;
++use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
++
++/// @bytes as a path; EINVAL if they are not WTF-8.
++pub fn from_bytes(bytes: &[u8]) -> Result<PathBuf, Errno> {
++    let mut wide = Vec::with_capacity(bytes.len());
++    let mut rest = bytes;
++    while !rest.is_empty() {
++        let valid = match core::str::from_utf8(rest) {
++            Ok(s) => s,
++            Err(e) => core::str::from_utf8(&rest[..e.valid_up_to()]).map_err(|_| Errno::EINVAL)?,
++        };
++        wide.extend(valid.encode_utf16());
++        rest = &rest[valid.len()..];
++
++        /* What UTF-8 refuses and WTF-8 has: a surrogate, U+D800..U+DFFF */
++        match rest {
++            [] => {}
++            [0xed, b1 @ 0xa0..=0xbf, b2 @ 0x80..=0xbf, tail @ ..] => {
++                wide.push(0xd000 | (u16::from(b1 & 0x3f) << 6) | u16::from(b2 & 0x3f));
++                rest = tail;
++            }
++            _ => return Err(Errno::EINVAL),
++        }
++    }
++    Ok(OsString::from_wide(&wide).into())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::ffi::CStr;
++
++    fn unpaired() -> OsString {
++        OsString::from_wide(&[u16::from(b'a'), 0xd800, u16::from(b'b')])
++    }
++
++    #[test]
++    fn round_trips_what_path_to_cstr_makes() {
++        for p in [OsString::from("plain"), OsString::from("ä€😀"), unpaired(),
++                  OsString::from_wide(&[0xdfff]), OsString::from_wide(&[0xdbff, 0xdc00])] {
++            let c = crate::path_to_cstr(&p);
++            assert_eq!(from_bytes(c.to_bytes()).unwrap().into_os_string(), p);
++        }
++        assert_eq!(crate::path_to_cstr(unpaired()).to_bytes(), b"a\xed\xa0\x80b");
++    }
++
++    #[test]
++    fn refuses_what_is_not_wtf8() {
++        for b in [&b"a\xffb"[..], b"\xed\xa0", b"\xed\x9f", b"\xc0\x80", b"\xf4\x90\x80\x80"] {
++            assert_eq!(from_bytes(b), Err(Errno::EINVAL), "{b:x?}");
++        }
++    }
++
++    /* A lossy conversion would read the U+FFFD file in an unpaired surrogate's place */
++    #[test]
++    fn read_file_never_substitutes() {
++        let dir = std::env::temp_dir().join(format!("bcw-path-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let decoy = dir.join("a\u{fffd}b");
++        std::fs::write(&decoy, b"decoy").unwrap();
++
++        let path = crate::path_to_cstr(dir.join(unpaired()));
++        let path: &CStr = &path;
++        let mut buf = [0u8; 8];
++        let r = crate::os::file::read_file(path, &mut buf);
++        std::fs::remove_dir_all(&dir).unwrap();
++        assert!(r.is_err(), "read {r:?} through a changed path");
 +    }
 +}
