@@ -1,4 +1,4 @@
-From 9b091d11a054c4adc3037050e61af1ec07f2b390 Mon Sep 17 00:00:00 2001
+From c60a14fe77564db744d62308ed1f14d6642e8e59 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: an exit that cannot hang on a dead thread's
@@ -18,10 +18,10 @@ longer waits for its lock either.
  create mode 100644 os/windows_user/process.rs
 
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index 9f93c57..b92dfc1 100644
+index a9f0e22..cba0406 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
-@@ -55,6 +55,7 @@ pub mod posix_acl;
+@@ -57,6 +57,7 @@ pub mod posix_acl;
  pub mod power_supply;
  #[path = "../linux_user/printk.rs"]
  pub mod printk;

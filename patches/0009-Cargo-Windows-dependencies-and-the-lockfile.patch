@@ -1,4 +1,4 @@
-From ebfed6e4c31831252b079ee14f56c5286cd7537a Mon Sep 17 00:00:00 2001
+From 22dbd52d7138b02d6552324b8104272c28ea45ac Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:54:27 +0700
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile
@@ -7,20 +7,22 @@ Every Cargo table change of the series, and Cargo.lock, in one last
 patch, so a rebase conflicts on the lockfile once and regenerates it.
 
 bcachefs-kernel's dependencies that only os/linux_user and
-util/prompt/userspace.rs use (rustix, io-uring, backtrace, owo-colors,
-log, linux-keyutils) move under cfg(not(windows)); on Windows it takes
-windows-sys, and miniz_oxide and ruzstd for decompression. futex takes
-windows-sys in place of rustix there. The CLI's Linux-only dependencies
-(rsblkid, linux-keyutils, fiemap, fuser) move under cfg(not(windows))
-and crossterm gets its windows feature. The bcachefs binary still does
-not build on Windows: src/ names rustix, libc, std::os::fd and those
-crates throughout.
+util/prompt/userspace.rs use (rustix, libc, io-uring, backtrace,
+owo-colors, log, linux-keyutils) move under cfg(not(windows)), each with
+its comment; on Windows it takes windows-sys, and miniz_oxide and ruzstd
+for decompression. futex's libc and rustix are Linux's, and it takes
+windows-sys on Windows. The CLI's Linux-only dependencies (rsblkid,
+linux-keyutils, fiemap, fuser) move under cfg(not(windows)) and
+crossterm gets its windows feature. The Windows build of bcachefs-kernel
+has no unused dependency. The bcachefs binary still does not build on
+Windows: src/ names rustix, libc, std::os::fd and those crates
+throughout.
 ---
  Cargo.lock       | 35 ++++++++++++++++++++++++++++++++++-
  Cargo.toml       | 14 ++++++++++----
- fs/Cargo.toml    | 29 +++++++++++++++++++----------
- futex/Cargo.toml |  5 +++++
- 4 files changed, 68 insertions(+), 15 deletions(-)
+ fs/Cargo.toml    | 35 ++++++++++++++++++++++-------------
+ futex/Cargo.toml |  5 ++++-
+ 4 files changed, 70 insertions(+), 19 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
 index 81a4a2a..4f71759 100644
@@ -159,10 +161,10 @@ index 8b5dada..9192259 100644
  version = "0.10"
  default-features = false
 diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index d02b02d..c14efe5 100644
+index d02b02d..42f3b50 100644
 --- a/fs/Cargo.toml
 +++ b/fs/Cargo.toml
-@@ -61,18 +61,9 @@ zerocopy-derive = "0.8"
+@@ -61,18 +61,6 @@ zerocopy-derive = "0.8"
  g2p = { git = "https://github.com/koverstreet/g2p.git", branch = "bcachefs" }
  # Userspace only: os/linux_user/kernel.rs's random_bytes(), the OS's CSPRNG.
  getrandom = "0.4"
@@ -171,9 +173,9 @@ index d02b02d..c14efe5 100644
 -# scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
 -# (os/linux_user/kernel.rs).
 -rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
- # Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
- # stacktrace.rs's signal and symbol lookups.
- libc     = "0.2.69"
+-# Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
+-# stacktrace.rs's signal and symbol lookups.
+-libc     = "0.2.69"
 -# Userspace only: os/linux_user/blkdev.rs's IO.
 -io-uring = "0.7"
 -# Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
@@ -181,7 +183,7 @@ index d02b02d..c14efe5 100644
  # Userspace only: os/linux_user/checksum.rs's crc32c(), in hardware on x86 and arm64.
  crc32c   = "0.6"
  # Userspace only: os/linux_user/checksum.rs's Xxh64.
-@@ -85,9 +76,27 @@ sha2     = { version = "0.11", default-features = false }
+@@ -85,9 +73,30 @@ sha2     = { version = "0.11", default-features = false }
  scrypt   = { version = "0.12", default-features = false }
  # Userspace only: os/linux_user's Mutex, RwSem and PercpuRwSem.
  parking_lot = "0.12"
@@ -194,6 +196,9 @@ index d02b02d..c14efe5 100644
 +# scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
 +# (os/linux_user/kernel.rs).
 +rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
++# Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
++# stacktrace.rs's signal and symbol lookups.
++libc     = "0.2.69"
 +# Userspace only: os/linux_user/blkdev.rs's IO.
 +io-uring = "0.7"
 +# Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
@@ -211,15 +216,16 @@ index d02b02d..c14efe5 100644
 +ruzstd      = "0.9"
 +windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 diff --git a/futex/Cargo.toml b/futex/Cargo.toml
-index dcdf0ab..d8726ee 100644
+index dcdf0ab..a78addc 100644
 --- a/futex/Cargo.toml
 +++ b/futex/Cargo.toml
-@@ -15,8 +15,13 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }
+@@ -13,10 +13,13 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }
+ 
+ # The futex syscall, in userspace: the kernel build's waits are the kernel
  # crate's bindings.
- [target.'cfg(not(kernel))'.dependencies]
- libc   = "0.2.69"
-+
+-[target.'cfg(not(kernel))'.dependencies]
 +[target.'cfg(all(not(kernel), not(windows)))'.dependencies]
+ libc   = "0.2.69"
  rustix = { version = "1.1.4", features = ["thread", "time"] }
  
 +[target.'cfg(all(not(kernel), windows))'.dependencies]
