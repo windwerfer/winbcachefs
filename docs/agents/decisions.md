@@ -218,3 +218,15 @@ submodule sections of `docs/agents/layout.md`. Reason: it is the cheapest shape 
 converts to a fork or an upstream PR series later without loss. Revisit when the patch series gets
 hard to rebase, or when we offer it upstream (phase 4).
 
+
+## 2026-12-07 (adopted): the mount layer uses WinFsp under its FLOSS exception
+
+On the owner's decision: phase 2 mounts through WinFsp (`winfsp-x64.dll`, linked dynamically) under
+the FLOSS exception in WinFsp's `License.txt` (v2.2, blob `372164f9`), which GPL-2.0-only satisfies
+(`docs/winfsp-licence.md`). Conditions we keep: the notice "WinFsp - Windows File System Proxy,
+Copyright (C) Bill Zissimopoulos" and a link to the WinFsp repository in the UI and in user-facing
+documentation; the unmodified WinFsp installer with `License.txt` next to it; nothing proprietary
+linked or shipped with it. We write our own FFI in a front-end crate and do not use the `winfsp` or
+`winfsp-sys` crates (GPL-3.0, no exception). The owner considers the exception sufficient and asks no
+written confirmation from the author. A WinFsp replacement of our own (a signed kernel driver) is out
+of scope unless WinFsp stops being maintained.
