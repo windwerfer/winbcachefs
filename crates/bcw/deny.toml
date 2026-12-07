@@ -13,12 +13,7 @@ all-features = true
 yanked = "warn"
 unmaintained = "none"
 unsound = "all"
-# Upstream's pins, reached through fs/: the same two docs/gaps.md G17 ignores
-# for bcachefs-tools/Cargo.lock. Drop each when a rebase moves past its fix.
-ignore = [
-    { id = "RUSTSEC-2026-0385", reason = "ctutils 0.4.2 via upstream's RustCrypto pins; fixed in >=0.4.4 (G17)" },
-    { id = "RUSTSEC-2026-0486", reason = "rustix 1.1.4 via upstream's pins; fixed in >=1.1.6 (G17)" },
-]
+ignore = []
 
 [licenses]
 allow = [

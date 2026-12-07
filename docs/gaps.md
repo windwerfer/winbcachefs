@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-07 · **Last updated:** 2026-12-07 · **Change:** minor (G1: the series' upstream diff remeasured after the polish) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-07 · **Last updated:** 2026-12-07 · **Change:** minor (G17: upstream advisories fixed by two lockfile bumps, no ignores) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -284,17 +284,14 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 Every place CI skips or ignores something in the port, why, and when it goes away. Each one is
 named in the workflow next to the skip; any *other* failure still fails the job. Re-check all of
 them after every upstream rebase and drop the ones that no longer apply.
-- **Upstream lockfile advisories** (`.github/workflows/audit.yml`, step "cargo audit
-  (bcachefs-tools lockfile)", `--ignore` flags, each printed as a warning and in the job summary).
-  Our own workspace lockfile is audited with no ignores.
-  - `RUSTSEC-2026-0385` ctutils 0.4.2 (non-constant-time mask generation), fixed in ≥ 0.4.4:
-    <https://rustsec.org/advisories/RUSTSEC-2026-0385>. Pulled in by upstream's RustCrypto pins.
-  - `RUSTSEC-2026-0486` rustix 1.1.4 (xattr functions with a zero-length buffer), fixed in
-    ≥ 1.1.6: <https://rustsec.org/advisories/RUSTSEC-2026-0486>. Reported as a vulnerability on the
-    CI runner; cargo-audit 0.22.2 on the box lists it as "unsound" (a warning). Ignored either way.
-  - Not ignored, only warnings: chrono and paste (unmaintained), clipboard-win (yanked).
-  - Goes away: when a rebase moves upstream's `Cargo.lock` past the fixed versions. Not bumped in
-    `patches/`: a lockfile bump is upstream's call and would widen the series.
+- **Upstream lockfile advisories**: none ignored. The series' last patch moves two of upstream's
+  pins past their advisories (2026-12-07, `docs/agents/dependencies.md`): ctutils 0.4.2 to 0.4.4
+  (`RUSTSEC-2026-0385`) and rustix 1.1.4 to 1.1.6 (`RUSTSEC-2026-0486`), patch releases with no new
+  dependencies; `crates/bcw` and `fuzz` lock the same. `cargo audit` runs strict on every lockfile.
+  - Only warnings: chrono (`RUSTSEC-2026-0543`) and paste (unmaintained), clipboard-win (yanked).
+  - Goes away: drop the two bumps from the lock patch when a rebase moves upstream's `Cargo.lock`
+    past them; until then `scripts/regen-lock-patch.sh` keeps them (it keeps the lock hunks that
+    still apply) or the audit job fails and says which pin to bump again.
 - **Upstream test bug** (`.github/workflows/ci.yml`, job `port-native`, `--exact --skip`):
   `backtrace_test::backtrace_current` and `backtrace_test::backtrace_other_thread` panic with
   "attempt to subtract with overflow" at `os/linux_user/stacktrace.rs:182:43` in a debug build.
