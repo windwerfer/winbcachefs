@@ -1,3 +1,62 @@
+# HANDOFF: cleanup session A, "true and green" (2026-12-13)
+
+## Goal
+Brief `prompts/cleanup-a.md`: the identity gate and who pushes (A1), the flaky `unclean` row (A2), documents that say
+what is true (A3). The plan is [docs/agents/cleanup-plan.md](docs/agents/cleanup-plan.md). No port code touched.
+
+## Done
+- **Step 0:** the nine decisions and the history-file rule are one entry in `docs/agents/decisions.md`.
+- **A1, gate:** `xtask/src/hygiene.rs` has one table, `IDENTITIES`. The old agent name is valid only for commits up to
+  79001d7's commit time, so `git::Commit` carries the time. Tests: agent name, owner's hand-commit name, old name
+  before and after its last commit, wrong names. `verify --range origin/main..HEAD` passes (failed before).
+- **A1, text and D7:** AGENTS.md, README, claude-loop, glossary: the owner pushes; the manager is the owner's assistant.
+  `scripts/lib.sh` (`upstream_field`, `export_identity`) serves the four scripts that repeated them. Proof: the series
+  applied in a fresh directory gives the same tree, 01d80ccf.
+- **A2:** an empty unclean listing fails instead of raising; a kill that lands before the first file is built again,
+  up to 5 times with twice the delay, judged by the oracle alone. `scripts/corpus/test_corpus.py`: 9 tests, in CI's tooling
+  job and `verify.sh`; with the old comparison they fail with the known `TypeError`. With the real oracle and a first
+  kill at 0.05 s, the third build had files. D5 is left for session C.
+- **A3:** README, ROADMAP, SECURITY rewritten where false; write support is "not planned" everywhere; hour estimates out
+  of ROADMAP and gaps. Phase 5 and row FEAT-12 are gone (phases end at 4, `LAST_PHASE`); G14 stays, marked not planned.
+  MNT-1 is `done` (decided 2026-12-07). `docs/design/write-gate.md` deleted. Names of other projects replaced.
+
+## Open
+- **Other-project names left on purpose:** `docs/agents/prior-art.md` (about 30 lines; deleted in session D);
+  `prompts/cleanup-review.md:62` and `prompts/cleanup-a.md:83,86`, the briefs that ask for the search. `/workspace/bcachefs-windows`
+  in old briefs, HANDOFF and layout.md is this project's own old path.
+- Patch headers keep the old name until session B exports the series.
+- Two commits in pushed history are by "Thomas Podman Barth", which the gate refuses; only a range that reaches back to
+  them would notice.
+- Not checked: CI on GitHub (nothing pushed; the new test step is untried there), shellcheck (not installed), real Windows.
+
+## Verify
+```sh
+cargo xtask ci                                    # pass
+cargo xtask verify --range origin/main..HEAD      # pass
+cargo xtask scorecard --check; cargo xtask roadmap --check   # current
+python3 -I scripts/corpus/test_corpus.py          # 9 passed
+# the corpus check of the brief: running, no result yet
+```
+Engine tests were not run: no Rust of the port changed. No device was touched.
+
+## Commits
+- 9635d87 Decisions: the cleanup plan is agreed
+- 6a95a3b xtask: accept the new commit identity, the old one only in history
+- 3dc61c3 scripts: one place for the pin's fields and the commit identity
+- c52c4a6 Docs: the new commit identity; the owner pushes
+- 2306dae corpus: an empty unclean listing is a failure, an early kill is built again
+- 3d5da0d Shortcut audit: D7 is fixed
+- eec3ec7 README, ROADMAP, SECURITY: say what is tested and what is not
+- 683e63a Write support is not planned; hour estimates and other projects' names removed
+- cb21a57 History files: neutral words for other projects' names
+- and the HANDOFF commits
+
+## Next step
+The owner may push. Session B (exit path, RCU, constructor, `os_str.rs`, splitting patch 0001) is started separately by
+the manager.
+
+---
+
 # HANDOFF: cleanup review, step 1: analysis and plan (2026-12-13)
 
 ## Goal
