@@ -138,7 +138,7 @@ fn check_commits(root: &Path, range: Option<&str>, report: &mut Report) {
         Ok(commits) => {
             report.note(format!("checked {} commit(s)", commits.len()));
             for c in commits {
-                for v in hygiene::commit_violations(&c.author, &c.message) {
+                for v in hygiene::commit_violations(&c) {
                     report.fail(format!("commit {}: {v}", &c.sha[..c.sha.len().min(10)]));
                 }
             }

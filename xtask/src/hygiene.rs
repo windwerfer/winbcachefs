@@ -3,13 +3,41 @@
 
 use std::path::{Path, PathBuf};
 
-/// The only commit identity allowed (AGENTS.md §4).
-pub const REQUIRED_AUTHOR: &str = "Thomas Grok Bot Barth <windwerfer@gmail.com>";
+use crate::git::Commit;
 
-/// Dependabot's own pull-request commits (action pins, Cargo.lock bumps) keep
-/// their bot author; they are dependency bumps, not agent work.
-pub const ALLOWED_BOT_AUTHORS: &[&str] =
-    &["dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"];
+/// The identity agents commit under (AGENTS.md §4).
+pub const REQUIRED_AUTHOR: &str = "Thomas Barth <windwerfer@gmail.com>";
+
+/// An author the commit check accepts.
+#[derive(Debug)]
+pub struct Identity {
+    pub author: &'static str,
+    /// Commit time (Unix seconds) of the last commit it is valid for.
+    pub until: Option<i64>,
+}
+
+/// Every accepted author (docs/agents/decisions.md, 2026-12-13).
+pub const IDENTITIES: &[Identity] = &[
+    Identity {
+        author: REQUIRED_AUTHOR,
+        until: None,
+    },
+    // the owner's commits by hand
+    Identity {
+        author: "windwerfer <windwerfer@gmail.com>",
+        until: None,
+    },
+    // the agents' identity up to 79001d7
+    Identity {
+        author: "Thomas Grok Bot Barth <windwerfer@gmail.com>",
+        until: Some(1_797_183_518),
+    },
+    // its own pull-request commits are dependency bumps, not agent work
+    Identity {
+        author: "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+        until: None,
+    },
+];
 
 /// Files every checkout must have.
 pub const REQUIRED_FILES: &[&str] = &[
@@ -172,9 +200,15 @@ pub fn forbidden_extension(path: &str) -> bool {
 
 /// Problems with a commit's author or message.
 #[must_use]
-pub fn commit_violations(author: &str, message: &str) -> Vec<String> {
+pub fn commit_violations(commit: &Commit) -> Vec<String> {
     let mut v = Vec::new();
-    if author != REQUIRED_AUTHOR && !ALLOWED_BOT_AUTHORS.contains(&author) {
+    let Commit {
+        author, message, ..
+    } = commit;
+    let accepted = IDENTITIES
+        .iter()
+        .any(|i| i.author == author && i.until.is_none_or(|t| commit.time <= t));
+    if !accepted {
         v.push(format!(
             "author is '{author}', expected '{REQUIRED_AUTHOR}'"
         ));

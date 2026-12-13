@@ -46,9 +46,9 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
             "protocol.file.allow=always",
         ])
         .args(args)
-        .env("GIT_AUTHOR_NAME", "Thomas Grok Bot Barth")
+        .env("GIT_AUTHOR_NAME", "Thomas Barth")
         .env("GIT_AUTHOR_EMAIL", "windwerfer@gmail.com")
-        .env("GIT_COMMITTER_NAME", "Thomas Grok Bot Barth")
+        .env("GIT_COMMITTER_NAME", "Thomas Barth")
         .env("GIT_COMMITTER_EMAIL", "windwerfer@gmail.com")
         .output()
         .unwrap();

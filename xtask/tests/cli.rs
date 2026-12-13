@@ -216,14 +216,12 @@ fn git_helpers_parse_logs_and_fail_cleanly() {
     let t = common::good_repo("githelp");
     let commits = git::commits(t.path(), None).unwrap();
     assert_eq!(commits.len(), 1);
-    assert_eq!(
-        commits[0].author,
-        "Thomas Grok Bot Barth <windwerfer@gmail.com>"
-    );
+    assert_eq!(commits[0].author, xtask_lib::hygiene::REQUIRED_AUTHOR);
+    assert!(commits[0].time > 0);
     assert!(git::rev_exists(t.path(), "HEAD"));
     assert!(!git::rev_exists(t.path(), "nope"));
     assert!(git::parse_log("").is_empty());
-    assert!(git::parse_log("\x1f\x1f\x1e").is_empty());
+    assert!(git::parse_log("\x1f\x1f\x1f\x1e").is_empty());
     assert!(git::git(t.path(), &["no-such-subcommand"]).is_err());
     assert!(
         git::tracked_files(t.path())

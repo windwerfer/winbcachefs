@@ -2,6 +2,7 @@
 mod common;
 
 use std::path::Path;
+use xtask_lib::git::Commit;
 use xtask_lib::hygiene::*;
 
 #[test]
@@ -70,25 +71,57 @@ fn disk_images_are_forbidden() {
     }
 }
 
-#[test]
-fn commits_need_the_right_author_and_no_ai_attribution() {
-    assert!(commit_violations(REQUIRED_AUTHOR, "Add things\n\nBody text").is_empty());
-    assert_eq!(commit_violations("Someone <a@b.c>", "msg").len(), 1);
-    assert_eq!(
-        commit_violations(
-            "dependabot <49699333+dependabot@users.noreply.github.com>",
-            "msg"
-        )
-        .len(),
-        1
-    );
-    for bot in ALLOWED_BOT_AUTHORS {
-        assert!(commit_violations(bot, "Bump a from 1 to 2").is_empty());
+fn commit(author: &str, time: i64, message: &str) -> Commit {
+    Commit {
+        sha: "0".repeat(40),
+        author: author.to_owned(),
+        time,
+        message: message.to_owned(),
     }
+}
+
+#[test]
+fn every_identity_is_accepted_only_while_it_is_valid() {
+    for id in IDENTITIES {
+        let last = id.until.unwrap_or(i64::MAX);
+        assert!(commit_violations(&commit(id.author, last, "msg")).is_empty());
+        if id.until.is_some() {
+            assert_eq!(
+                commit_violations(&commit(id.author, last + 1, "msg")).len(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
+fn the_agreed_names_are_in_the_table() {
+    const LAST_OLD_COMMIT: i64 = 1_797_183_518;
+    let agent = "Thomas Barth <windwerfer@gmail.com>";
+    let owner = "windwerfer <windwerfer@gmail.com>";
+    let former = "Thomas Grok Bot Barth <windwerfer@gmail.com>";
+    let ok = |author, time| commit_violations(&commit(author, time, "msg")).is_empty();
+    assert_eq!(REQUIRED_AUTHOR, agent);
+    assert!(ok(agent, LAST_OLD_COMMIT + 1));
+    assert!(ok(owner, LAST_OLD_COMMIT + 1));
+    assert!(ok(former, LAST_OLD_COMMIT));
+    assert!(!ok(former, LAST_OLD_COMMIT + 1));
+    for wrong in [
+        "Someone <a@b.c>",
+        "Thomas Barth <a@b.c>",
+        "dependabot <49699333+dependabot@users.noreply.github.com>",
+    ] {
+        assert!(!ok(wrong, LAST_OLD_COMMIT), "{wrong}");
+    }
+}
+
+#[test]
+fn ai_attribution_in_a_message_is_refused() {
+    let of = |message| commit_violations(&commit(REQUIRED_AUTHOR, 0, message));
+    assert!(of("Add things\n\nBody text").is_empty());
     let bad = "msg\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nGenerated with a tool";
-    assert_eq!(commit_violations(REQUIRED_AUTHOR, bad).len(), 2);
-    let human = "msg\n\nCo-authored-by: Alice <alice@example.org>";
-    assert!(commit_violations(REQUIRED_AUTHOR, human).is_empty());
+    assert_eq!(of(bad).len(), 2);
+    assert!(of("msg\n\nCo-authored-by: Alice <alice@example.org>").is_empty());
 }
 
 #[test]
