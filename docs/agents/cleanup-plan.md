@@ -424,7 +424,7 @@ marked:
 > the plans, but not every line of code.] [B: He reviews every change before it is pushed.]**
 >
 > Because of that, we rely on checks anyone can repeat: every claim of "works" links to a test result, the output
-> is compared with the Linux tools byte for byte, and the rules the agents follow are in [AGENTS.md](AGENTS.md).
+> is compared with the Linux tools byte for byte, and the rules the agents follow are in `AGENTS.md`.
 > This is not a substitute for an audit, and there has not been one.
 
 I recommend A unless B is true in practice (decision 7).

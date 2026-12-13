@@ -35,7 +35,7 @@ fixes. No code changed. The plan is [docs/agents/cleanup-plan.md](docs/agents/cl
 ## Verify
 ```sh
 cargo xtask verify                              # only the commit-identity check fails, see above
-git --no-pager show --stat HEAD                 # three files: the plan, HANDOFF.md, log/devlog.md
+git --no-pager log --stat b1e2b44..HEAD           # c6786b4 has the plan, HANDOFF and devlog; the next commit a link fix
 ```
 
 ## Next step
