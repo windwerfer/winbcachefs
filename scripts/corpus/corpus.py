@@ -58,6 +58,7 @@ MIN_SUPER_LINES = 20  # an oracle show-super shorter than this printed an error,
 ORACLE_HOST_WARNING = ("WARNING:", "         please")
 PASSPHRASE = b"test-only passphrase\n"  # no secret: it protects generated trees
 KILL_AFTER = 0.4  # seconds into the unclean row's format, about a third of its run here
+KILL_RETRIES = 5  # rebuilds, each with twice the delay, while the kill lands before the first file
 
 
 def R(kind, fmt=(), export=True, **kw):
@@ -189,25 +190,45 @@ def secret(row):
     return PASSPHRASE if SPECS[row]["locked"] else b""
 
 
-def build(row, d, oracle):
-    """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
-    spec = ROWS[row]
-    tree, m = generate(row, d)
-    imgs = images_of(row, d)
+def blank(imgs):
     for img in imgs:
         if os.path.exists(img):
             os.remove(img)
         with open(img, "wb") as f:
             f.truncate(64 << 20)
-    cmd = format_cmd(row, oracle, tree, imgs)
-    if spec["unclean"]:
+
+
+def holds_files(oracle, imgs):
+    """Whether @oracle sees a dirent besides lost+found."""
+    r = run([oracle, "list", "-b", "dirents"] + imgs)
+    return any(b" type dirent " in line and b": lost+found -> " not in line for line in r.stdout.splitlines())
+
+
+def format_killed(cmd, oracle, imgs):
+    """@imgs as @cmd leaves them when it is killed with some, but not all, of its files written."""
+    for attempt in range(KILL_RETRIES + 1):
+        blank(imgs)
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(KILL_AFTER)
+        time.sleep(KILL_AFTER * 2 ** attempt)
         p.kill()
         p.wait()
         if superblock.fields(imgs[0])["clean"] != 0:
             raise RuntimeError("the format finished before it was killed: the image is clean")
+        if holds_files(oracle, imgs):
+            return
+    raise RuntimeError("the format was killed before it wrote a file, %d times" % (KILL_RETRIES + 1))
+
+
+def build(row, d, oracle):
+    """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
+    spec = ROWS[row]
+    tree, m = generate(row, d)
+    imgs = images_of(row, d)
+    cmd = format_cmd(row, oracle, tree, imgs)
+    if spec["unclean"]:
+        format_killed(cmd, oracle, imgs)
     else:
+        blank(imgs)
         run_format(cmd)
     if spec["locked"]:
         lock(oracle, imgs)
@@ -291,7 +312,7 @@ def compare_generator(t, row, m, listing):
     want = set(m)
     got = set(listing) - {LOST_FOUND}
     if SPECS[row]["unclean"]:
-        ok &= t.check(got and got <= want, "%s: %d paths listed, not generated: %s"
+        ok &= t.check(bool(got) and got <= want, "%s: %d paths listed, not generated: %s"
                       % (row, len(got), sorted(got - want)[:5]))
     else:
         ok &= t.check(want == got, "%s: paths differ from the generator: missing %s, extra %s"

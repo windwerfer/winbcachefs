@@ -17,6 +17,7 @@ fail() { echo "verify: $*" >&2; exit 1; }
 
 cargo xtask verify --phase "$PHASE"
 cargo xtask ci
+python3 -I scripts/corpus/test_corpus.py || fail "corpus script tests failed"
 
 case "$PHASE" in
   0)
