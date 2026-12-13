@@ -35,7 +35,7 @@ cargo xtask ci                                    # pass
 cargo xtask verify --range origin/main..HEAD      # pass
 cargo xtask scorecard --check; cargo xtask roadmap --check   # current
 python3 -I scripts/corpus/test_corpus.py          # 9 passed
-# the corpus check of the brief: running, no result yet
+# the corpus check of the brief: 18 images, 20658 of 20658
 ```
 Engine tests were not run: no Rust of the port changed. No device was touched.
 
