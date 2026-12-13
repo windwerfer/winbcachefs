@@ -7,12 +7,13 @@
 #   pin (the nightly canary, .github/workflows/canary.yml); needs a fresh bcachefs-tools/.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 export GIT_PAGER=cat GIT_EDITOR=true
 cd "$ROOT"
 
-SHA=$(sed -n 's/^sha=//p' UPSTREAM)
-URL=$(sed -n 's/^url=//p' UPSTREAM)
-[ -n "$SHA" ] && [ -n "$URL" ] || { echo "apply-patches: UPSTREAM needs sha= and url=" >&2; exit 1; }
+SHA=$(upstream_field sha)
+URL=$(upstream_field url)
 DIR=bcachefs-tools
 REF=${APPLY_UPSTREAM_REF:-}
 
@@ -51,8 +52,7 @@ shopt -s nullglob
 PATCHES=(patches/*.patch)
 [ ${#PATCHES[@]} -gt 0 ] || { echo "apply-patches: no patches; $DIR is plain upstream at $SHA"; exit 0; }
 
-export GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-"Thomas Grok Bot Barth"}
-export GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-"windwerfer@gmail.com"}
+export_identity
 git -C "$DIR" checkout -q -B windows-user
 if ! git -C "$DIR" am --quiet "${PATCHES[@]/#/$ROOT/}"; then
   git -C "$DIR" am --abort || true

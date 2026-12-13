@@ -4,11 +4,12 @@
 # usage: scripts/export-patches.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 export GIT_PAGER=cat GIT_EDITOR=true
 cd "$ROOT"
 
-SHA=$(sed -n 's/^sha=//p' UPSTREAM)
-[ -n "$SHA" ] || { echo "export-patches: UPSTREAM needs sha=" >&2; exit 1; }
+SHA=$(upstream_field sha)
 DIR=bcachefs-tools
 [ -d "$DIR/.git" ] || { echo "export-patches: $DIR is not a git clone" >&2; exit 1; }
 [ -z "$(git -C "$DIR" status --porcelain)" ] || { echo "export-patches: $DIR is dirty; commit first" >&2; exit 1; }

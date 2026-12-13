@@ -317,7 +317,7 @@ need_manager() {
 WRAPUP_PROMPT=$(cat <<'EOF'
 You were stopped because a usage-limit watchdog ended the session (the five-hour window or the weekly cap). Do no new work.
 
-1. Commit any finished work in small, focused commits. Use the commit identity in AGENTS.md (Thomas Grok Bot Barth <windwerfer@gmail.com>) and no AI attribution (no Co-Authored-By AI trailer, no "Generated with" line).
+1. Commit any finished work in small, focused commits. Use the commit identity in AGENTS.md (Thomas Barth <windwerfer@gmail.com>) and no AI attribution (no Co-Authored-By AI trailer, no "Generated with" line).
 2. Leave half-done changes uncommitted in the working tree. Do not stash them. List those uncommitted files in the new HANDOFF.md section so the next session can continue from the tree as it is.
 3. Update HANDOFF.md with a new top section: current state, exact next step, what is committed (SHAs), and what is still uncommitted. Older sections stay.
 4. Append a terse line to log/devlog.md.

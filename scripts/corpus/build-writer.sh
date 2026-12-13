@@ -7,8 +7,10 @@
 # usage: scripts/corpus/build-writer.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-SHA=$(sed -n 's/^sha=//p' "$ROOT/UPSTREAM")
-URL=$(sed -n 's/^url=//p' "$ROOT/UPSTREAM")
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+SHA=$(upstream_field sha)
+URL=$(upstream_field url)
 SRC=${BCW_WRITER_SRC:-/var/tmp/bcw/writer-pin}
 TARGET=${BCW_WRITER_TARGET:-/var/tmp/bcw/writer-target}
 PATCH="$ROOT/scripts/corpus/writer-fix.patch"

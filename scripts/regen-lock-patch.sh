@@ -11,10 +11,10 @@
 # usage: scripts/regen-lock-patch.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 export GIT_PAGER=cat GIT_EDITOR=true
-export GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-"Thomas Grok Bot Barth"}
-export GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-"windwerfer@gmail.com"}
-export GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-"$GIT_COMMITTER_NAME"} GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-"$GIT_COMMITTER_EMAIL"}
+export_identity
 cd "$ROOT"
 DIR=bcachefs-tools
 SUBJECT="Cargo: Windows dependencies and the lockfile"
