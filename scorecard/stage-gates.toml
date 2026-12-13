@@ -81,7 +81,7 @@ id = "W11"
 target = "Read an encrypted filesystem"
 status = "missing"
 phase = 3
-note = "Wine, SD card: chacha20-poly1305 data read equal when the key is stored in the clear; a passphrase is refused cleanly, no unlock yet (G11) (2026-12-13)"
+note = "Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); not on real Windows"
 
 [[item]]
 id = "W12"

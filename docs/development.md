@@ -85,6 +85,16 @@ The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/
 build --release` in it (about 1.5 minutes); the worktree has no `rust-toolchain.toml` of ours, hence
 the variable. `no_torn_reads` is a stress test that takes minutes under Wine.
 
+**Encrypted filesystems.** Make a locked one with content as the corpus does (image files only):
+
+```sh
+$ORACLE format --encrypted --no_passphrase --source=some-dir scratch.img
+$ORACLE set-passphrase scratch.img          # asks, or takes a line from stdin
+wine bcw.exe list -R scratch.img            # asks; or < passphrase.txt
+wine bcw.exe list -R --passphrase-file passphrase.txt scratch.img
+scripts/console-test.sh                     # the engine's console test, on a terminal of its own
+```
+
 ## Real-device tests
 
 Only in the dev container, only on the whitelisted test partitions, and **each run erases them**
@@ -94,6 +104,7 @@ Needs the patched `bcachefs-tools/`, the Linux oracle above and a `WINEPREFIX` (
 ```sh
 scripts/realdev.sh selftest                     # what the guard refuses; touches no device
 scripts/realdev.sh run                          # every case; results in scorecard/realdev-results.toml
+scripts/realdev.sh run dev-encrypted            # one case: erases partition 4 only, 1-2 minutes
 scripts/realdev.sh run --full-hash dev-plain    # one case, the whole partition hashed before and after
 ```
 
@@ -140,7 +151,7 @@ bcachefs-tools/target/release/bcachefs format --source=./some-dir images/scratch
 `corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on
 Linux and the series' Linux `bcachefs` (as format and show-super oracle: the series leaves Linux
 behaviour unchanged, so a second, pure upstream build would cost a build for nothing), on the rows
-in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`)
+in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`)
 plus every refusal row and the output-limit check. Left out, each for a reason: `compress-lz4` and
 `compress-gzip` need the corpus writer (a second upstream build with a patch, G6); `unclean` kills
 the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000

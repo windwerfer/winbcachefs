@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G4, G5, G11, G12: first reads of real partitions, under Wine) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G11: passphrase unlock works under Wine) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -31,7 +31,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | G8 | Windows semantics: names, case, time, attributes, links | front end | phase 2 | 30–70 h | [windows-semantics](contracts/windows-semantics.md) |
 | G9 | Read-only WinFsp mount and its licence | front end | phase 2 | 40–100 h + human | [parity](parity.md#mount) |
 | G10 | Windows VM rig and real hardware | testing | phases 2–3 | 10–30 h + human | [parity](parity.md#mount) |
-| G11 | Encryption: unlock and decrypt | feature | phase 3 | 20–60 h | [parity](parity.md#encryption) |
+| G11 | Encryption: the prompt on real Windows | feature | phase 3 | 2–10 h | [parity](parity.md#encryption) |
 | G12 | Multi-device, tiers, erasure coding, degraded reads | feature | phase 3 | 30–80 h | [parity](parity.md#multi-device) |
 | G13 | Upstream churn and upstreaming (#983) | process | phase 4 | 30–80 h + human | [layout](agents/layout.md) |
 | G14 | Write support | feature | phase 5 | 300–800 h | [parity](parity.md#write-path) |
@@ -270,19 +270,27 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 ## Feature gaps
 
 ### G11. Encryption
-- **Status (2026-12-13, Wine, SD card):** decrypting works, unlocking does not. A filesystem
-  formatted `--encrypted --no_passphrase` (its key stored in the clear) reads equal to the manifest
-  and to Linux, its extents `chacha20_poly1305`. With a passphrase every `bcw.exe` command, `show-super`
-  included, ends with exit 4 and `no_encryption_key` ("no console prompt on Windows yet"), no panic;
-  the oracle's `show-super` refuses the same way. Upstream's `format` ignores `--source` with a
-  passphrase (`cfg.initialize = false`, `src/commands/format.rs`), so content for the unlock tests needs
-  another writer.
-- **Missing:** unlocking: a passphrase prompt (`os/windows_user/prompt.rs`) and key derivation run under
-  Windows. Upstream unlocks through the Linux keyring
-  (`os/linux_user/keyring.rs`, `linux-keyutils`) with a passphrase; data uses ChaCha20-Poly1305
-  (`CsumType::chacha20_poly1305_80` / `_128`, `fs/format.rs`).
-- **Impact:** encrypted filesystems are unreadable until a Windows replacement for the keyring
-  exists. The passphrase must never reach logs or the repository.
+- **Status (2026-12-13, Wine, images and SD card):** a filesystem under a passphrase reads equal to the
+  manifest and to Linux: `show-super`, `list`, `cat`, `export`, its extents `chacha20_poly1305`, also with
+  zstd and with a 5000-entry directory. The passphrase comes from the console with echo off, one line of a
+  pipe or file on stdin, or `bcw --passphrase-file FILE`; none, or a wrong one, is exit 4
+  (`no_encryption_key`, `ENOKEY_passphrase_rejected`, "incorrect passphrase"), as on Linux. Each `bcw`
+  asks again: there is no keyring, by decision (2026-12-13). How the test filesystems are filled:
+  [test-images](contracts/test-images.md).
+- **Missing:**
+  - Real Windows: the console prompt ran only in Wine's console on a Linux terminal. Nothing is known of
+    conhost, Windows Terminal, a non-ASCII passphrase typed there, or Ctrl-C at the prompt (nothing
+    of ours runs then, so the echo is the shell's to turn back on, as on Linux).
+  - A terminal that is no console (MSYS, Git Bash) has no echo to turn off: by design the prompt is refused
+    and the passphrase file is the way; not tried on a real one.
+  - Unlocking once for several commands (`bcachefs unlock`): not offered, and needs a decision first.
+  - Questions (`Prompt::put`) and a watch on the prompt fail with `Unsupported`; a mount may want them.
+  - File data with 128-bit MACs (`wide_macs`) has no row; metadata always uses them and is read.
+  - scrypt's parameters are bounded in `bcw` only: `derive_passphrase()` (`fs/data/checksum.rs`) aborts on a
+    superblock that asks for more memory than there is. An upstream issue candidate, not raised
+    (AGENTS.md 7).
+- **Impact:** encrypted filesystems are readable under Wine; whether a Windows user can type the
+  passphrase safely is unproven. The passphrase must never reach logs or the repository.
 
 ### G12. Multi-device, tiers, erasure coding, degraded reads
 - **Status (2026-12-13, Wine, SD card):** with the members given explicitly, two partitions with
@@ -326,6 +334,9 @@ them after every upstream rebase and drop the ones that no longer apply.
   `cargo test --locked --bin bcachefs backtrace_test`), so it is upstream's. Not fixed here (no
   upstream logic edits). Upstream-issue candidate, to raise with results when the owner opens
   contact (AGENTS.md §7).
+- **A test that needs a console** (`#[ignore]`d in the engine tests, `scripts/console-test.sh` runs it):
+  `os::sys::tests::echo_is_off_until_dropped` turns a console's echo off and back on. The test runner has
+  no console, so CI's `port-wine` job and `scripts/verify.sh 1` run it alone on a terminal of its own.
 - **Stress test under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `--exact --skip`):
   `locking::seqlock::tests::no_torn_reads` is a 400k-iteration stress test that runs for minutes
   under Wine in a debug build (skipped since the spike; could return in a release-mode run). The

@@ -1,3 +1,66 @@
+# HANDOFF: G11, passphrase-locked filesystems unlock under Wine (2026-12-13)
+
+## Goal
+Brief of 2026-12-13 (G11): a filesystem formatted `--encrypted` with a passphrase reads byte-identical to
+the manifest and to Linux through `bcw.exe`, on images and on the SD card; a wrong passphrase is refused cleanly.
+
+## Done
+1. **Set up:** oracle, writer, Wine prefix and both `bcw` rebuilt under `/var/tmp/bcw`; the unchanged `--subset`
+   passed first (6 images, 347 of 347).
+2. **Locked fixtures:** the oracle's `format --encrypted --no_passphrase --source`, then its `set-passphrase`
+   (stdin) on the unmounted image or partition. No writer of ours.
+3. **Unlock path:** new patch 0009 (`os/windows_user/{prompt,keyring,sys,mod}.rs`), one `windows-sys` feature in
+   patch 0010, no upstream file touched. Echo-off console prompt, asked again when wrong; pipe or file on
+   stdin, one go; NUL is nobody to ask. No keyring, by decision. `bcw --passphrase-file FILE` as upstream's
+   mount. `bcw` refuses scrypt parameters beyond 1 GiB or 32 times upstream's work.
+4. **Image rows:** `encrypted`, `encrypted-zstd`, `encrypted-big-dir`, refusal `scrypt-huge`. Whole differential:
+   **18 images, 20658 of 20658** (was 15 and 10469); floors raised. `encrypted` is in CI's subset.
+5. **Console:** every locked row types a wrong and then the right passphrase at `bcw.exe` in Wine's console on a pty:
+   nothing typed is shown, both prompts appear, the listing equals Linux's. `scripts/console-test.sh` checks
+   the mode bits off and restored. Wine only.
+6. **SD card, partition 4:** `dev-encrypted` now holds 36 files (48 MB): **119 of 119**, format 2 s, compare 63 s.
+   Unchanged: write counter 779885 before and after, sha256 of the first GiB `0ff85ef0...` and of the last
+   `6f72ace4...` both times (`scorecard/realdev-results.toml`). The refusal without a passphrase is kept in it.
+7. **Records:** W11 and W13 stay "no" (not real Windows), FEAT-8 stays partial, G11 rewritten.
+
+## Decisions
+Two entries of 2026-12-13 in `docs/agents/decisions.md`: unlocking asks each time and keeps nothing;
+locked test filesystems are filled first, then locked.
+
+## Open
+- The prompt on a real Windows console, and the rest of G11's list.
+- `derive_passphrase()` upstream aborts on an absurd scrypt N: an upstream issue candidate, not raised.
+- Audit D2 grew: `read_passphrase` now follows upstream's loop too (about 25 lines). Moving the shared items
+  into `fs/util/prompt.rs` is still the manager's call.
+- **Hostile run not repeated.** The series changed only the prompt, but `bcw` now reads each superblock once
+  more before the open, and there are three new rows (96 variants, given the passphrase). Worth one run when
+  there is time; the floor stays 480.
+- `cargo audit` and `cargo deny` are not installed here: CI runs them. No lockfile gained a crate or a
+  version; `bcw` now names `zeroize`, which was already locked.
+- Not this session's and left alone: the uncommitted `.gitignore` line `.Trash-1000/`, and `install.cmd`,
+  which went to that trash folder while the session ran.
+
+## Verify
+```sh
+export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target WINEPREFIX=/var/tmp/bcw/wineprefix WINEDEBUG=-all
+scripts/console-test.sh
+python3 -I scripts/corpus/corpus.py check /var/tmp/bcw/images/corpus /var/tmp/bcw/oracle-target/release/bcachefs \
+  $CARGO_TARGET_DIR/debug/bcw $CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe \
+  scorecard/corpus-results.toml /var/tmp/bcw/writer-target/release/bcachefs   # about 20 min
+scripts/realdev.sh selftest
+scripts/realdev.sh run dev-encrypted                                         # ERASES partition 4
+```
+Ran here (dev container, Wine 10.0): engine tests native 138, Wine 157 plus the console test; bcw clippy, and its
+12 tests native and Wine; `cargo xtask ci`, `verify`, `scorecard --check`, `roadmap --check`. A fresh apply of the 10
+patches at the pin gives the tree tested here (`01d80ccf`) and checks for Linux and windows-gnu.
+
+## Commits
+`baf151a` series, `c4b2ced` bcw, `cbe1e09` corpus rows, `acf2d96` realdev, and the one with these records.
+
+## Next step
+The manager pushes and decides on the hostile rerun. Then raw Windows disks (G4), or the prompt on a real
+Windows machine once there is one (G10).
+
 # HANDOFF: phase 3, first real-device evidence on the SD card (2026-12-13)
 
 ## Goal

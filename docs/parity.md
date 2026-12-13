@@ -1,6 +1,6 @@
 # bcachefs feature parity
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (erasure coding and encryption: what real partitions showed) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (encryption: how Windows unlocks) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 Every bcachefs capability a Windows user could expect, what upstream's Linux userspace does today,
 how we mean to get there, and which scorecard rows measure it. The reference is **upstream's Linux
@@ -68,7 +68,9 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 
 | Capability | Upstream | Windows approach | Rows |
 |---|---|---|---|
-| Passphrase unlock | via the Linux keyring, `linux-keyutils` (verified: `os/linux_user/keyring.rs`) | in-process key held in zeroizing memory; never logged | FEAT-8 |
+| Passphrase unlock | asked for on the terminal, read from a pipe or file on stdin, or `mount --passphrase-file` (verified: `fs/util/prompt/userspace.rs`, `src/key.rs`) | the same: console with echo off, stdin, `bcw --passphrase-file`; the key lives in zeroizing memory, never logged | FEAT-8 |
+| Unlocking ahead of time | `bcachefs unlock` puts the key in the kernel keyring (verified: `src/commands/key.rs`) | none, by decision (2026-12-13): every `bcw` asks | FEAT-8 |
+| Systemd's and plymouth's password agents | yes (verified: `fs/util/prompt/userspace.rs`) | not applicable | |
 | Authenticated data | ChaCha20-Poly1305 checksum types (verified) | engine reuse: decrypts once it has the key | FEAT-8 |
 
 ## Multi-device

@@ -6,22 +6,24 @@
 # Set 2026-12-06 from the first differential run (bcw.exe under Wine 10).
 # Raised 2026-12-06 (slice 2) to the scripts/verify.sh 1 run of that day: 15 images, the unclean
 # row's path checks counted as one so the totals do not depend on where the kill lands.
-images = 15
-list_match = 15
-hash_match = 15
-show_super_match = 15
+# Raised 2026-12-13 (G11): three passphrase-locked rows and the scrypt-huge refusal.
+images = 18
+list_match = 18
+hash_match = 18
+show_super_match = 18
 refused_correctly = 1
-compressed_rows_verified = 3
-passes = 10469
-images_unchanged = 15
+compressed_rows_verified = 4
+passes = 20658
+images_unchanged = 18
 old_version_rows = 6
 unclean_rows = 1
 casefold_rows = 1
-big_dir_rows = 1
+big_dir_rows = 2
 multi_device_rows = 1
+encrypted_rows = 3
 refused_future = 4
 future_compatible_read = 1
-refused_damaged = 1
+refused_damaged = 2
 # Raised 2026-12-06 (slice 3b): the first complete hostile run, 480 variants over 15 rows, all clean.
 hostile_variants = 480
 hostile_clean = 480

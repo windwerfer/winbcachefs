@@ -89,7 +89,7 @@ target = "Checksum, compression and crypto glue (crc32c, lz4, zlib, zstd, chacha
 status = "partial"
 phase = 1
 gap = "G3"
-note = "lz4 (own safe decoder), zlib (miniz_oxide) and zstd (ruzstd) decompression, crc and xxhash, verified by the corpus and realdev rows; chacha20-poly1305 decrypts with a key stored in the clear (dev-encrypted-nopass); passphrase key derivation not exercised"
+note = "lz4 (own safe decoder), zlib (miniz_oxide) and zstd (ruzstd) decompression, crc and xxhash, verified by the corpus and realdev rows; chacha20-poly1305 and the passphrase's scrypt key by the encrypted and dev-encrypted rows"
 
 [[item]]
 id = "PORT-1-6"

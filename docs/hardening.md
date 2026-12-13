@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (output limit and sparse export: the sparse-file bomb closed; revision table dropped) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (scrypt's parameters bounded) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. PhotoCraft's rule applies: parser
@@ -41,6 +41,7 @@ reviewed here: they are exercised by the hostile corpus and the fuzz targets, an
 | Where | Input-sized value | Bound | Result |
 |---|---|---|---|
 | `crates/bcw/src/engine.rs` `read_aligned` | read length | at most 1 MiB per call (`MAX_IO`), rounded up to the block size; the block size comes from the superblock, which upstream validates before anything is read | ok |
+| `crates/bcw/src/unlock.rs` `check_kdf` (2026-12-13) | scrypt's N, r and p, from the superblock | 1 GiB of memory, 32 times the work upstream's `format` asks for; more is refused before a key is derived (upstream's `derive_passphrase()` would abort on the allocation), row `scrypt-huge` | ok |
 | `engine.rs` `readlink` | a symlink inode's `bi_size` | was read whole into memory: a hostile inode claiming 2^63 bytes looped reading zeroes into a growing buffer. Now refused above 4096 bytes (Linux's `PATH_MAX`), `Class::Read`, unit test `a_symlink_longer_than_any_target_is_refused` | **fixed** |
 | `engine.rs` `readdir` | names per directory | one `Vec` per directory, bounded by the dirents the image holds | ok (bounded by the image) |
 | `crates/bcw/src/lib.rs` `walk` | directory depth and cycles | iterative (no recursion); a directory reached twice is a damaged image, an error | ok |

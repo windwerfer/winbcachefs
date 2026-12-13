@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (real devices: the safety rule and the cases) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (passphrase-locked rows and device case) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -37,7 +37,7 @@ A test passes only when the Windows output equals **both**.
 | `v<ver>-plain` | one per milestone version, default options |
 | `compress-<lz4\|gzip\|zstd>` | files compressible and not, per algorithm, plus an `incompressible` extent |
 | `csum-<crc32c\|crc64\|xxhash>` | checksum options |
-| `encrypted` | `--encrypted`, passphrase recorded in the manifest (test-only, never a real secret) |
+| `encrypted*` | `--encrypted`, then locked with the test-only passphrase in `corpus.py` (never a real secret) |
 | `multi-2dev`, `multi-tiers` | two or more member images; targets set |
 | `snapshots` | subvolumes and snapshots with divergent content |
 | `casefold` | casefolded directory with names that collide on Windows |
@@ -80,6 +80,7 @@ fails the run.
 | `casefold` | `--casefold` | mixed-case and non-ASCII names (`Straße.txt`, `ÉCOLE`, `Ωmega.bin`) | equal; every file also read by its upper- and lower-case name through fs/'s casefolded lookup, Wine and Linux |
 | `big-dir` | default | 5000 entries in one directory | equal; the oracle lists them in 2 or more dirent btree nodes (10 at the pin) |
 | `multi-2dev` | two 64 MiB member files | the `v1.40-plain` tree | equal; both members given as one argument (`a.img;b.img` under Windows, `a.img:b.img` on Linux); show-super equal member by member; one member alone is refused (exit 4) |
+| `encrypted`, `encrypted-zstd`, `encrypted-big-dir` | `--encrypted --no_passphrase`, then the oracle's `set-passphrase` (decision 2026-12-13) | the trees of `v1.40-plain`, `compress-zstd` and `big-dir` | equal, the passphrase on stdin; `chacha20_poly1305` extents present; opens with `--passphrase-file`; typed at a terminal (Wine's console) it is not shown, and a wrong one is asked again; without one, with a wrong one and with a wrong file every command exits 4, and the oracle refuses too; no output holds the passphrase |
 | `snapshots` | — | — | **blocked**: subvolumes and snapshots are made only on a mounted filesystem (`bcachefs subvolume create` on the box: "error reading superblock: EINVAL at sb/io.rs:1445"); the kernel has no bcachefs, `fusemount` serves subvolume 1 only, and `format --source` makes none. A small writer over fs/'s create path is the way ([G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)) |
 
 Refusal rows (SAFE-5) are copies of `v1.40-plain` with the superblock changed in every copy and its
@@ -93,6 +94,7 @@ shown, Wine and Linux alike, and leave the image unchanged:
 | `future-major` | version 2.0 | exit 4, "Unsupported superblock version" |
 | `unknown-incompat`, `unknown-incompat-hi` | incompatible feature bit 62, bit 64 | exit 4, "incompatible feature bit 62" / "64" |
 | `clean-bit-cleared` | the clean flag cleared on a cleanly written image (its journal is empty, so the btree roots are gone) | exit 6, a read error; before 2026-12-06 this hung (recovery went read-write in memory and the allocator waited forever) |
+| `scrypt-huge` | the crypt field's N 2^40, on `encrypted` | exit 4, "scrypt parameters" |
 
 Every row's image files are hashed before and after the reads: any change fails the run (W8,
 SAFE-1). Manifests of more than 500 entries are committed as their sha256 (`<row>.sha256`).
@@ -111,7 +113,7 @@ floor lowered from the previous commit, fails).
 resolves them through `.devcontainer/testdrive.sh`, and refuses anything that is not a whitelisted
 `/dev/bcachefs-testN` partition on USB, or a run outside the dev container (`realdev.sh selftest` shows
 the refusals). The only writer is the Linux oracle's (for lz4 the corpus writer's) `bcachefs format`,
-which **erases** the partition. Never `dd`, `wipefs`, `mkfs` or discard.
+which **erases** the partition, and for `dev-encrypted` its `set-passphrase`. Never `dd`, `wipefs`, `mkfs` or discard.
 
 `scripts/realdev.sh run` formats each case of `corpus.py`'s `DEVICE_ROWS` on real partitions and then
 compares `bcw.exe` under Wine, reading the device, exactly as `check` does for an image. The trees are
@@ -126,7 +128,7 @@ compares `bcw.exe` under Wine, reading the device, exactly as `check` does for a
 | `dev-replicas-small` (and `--fs_size=128M`) | 2, 3 | extents with durability 2 |
 | `dev-ec` (`--replicas=2 --erasure_code`) | 2, 3, 4 | extents with a stripe pointer |
 | `dev-encrypted-nopass` (`--no_passphrase`: the key is stored in the clear) | 4 | chacha20-poly1305 extents |
-| `dev-encrypted` (a passphrase) | 4 | every command refused with exit 4 and `no_encryption_key`, as the oracle's `show-super` refuses |
+| `dev-encrypted` (locked as the `encrypted` rows are) | 4 | chacha20-poly1305 extents; all the checks of the `encrypted` rows, the refusals without a passphrase included |
 
 A multi-device case is also read with each member left out: the listing (which reads symlink
 targets) and every file must be right, or refused (exit 6) exactly as bcw on Linux refuses them; with
@@ -183,3 +185,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-06 | minor | lz4/gzip rows through the corpus writer; manifests committed |
 | 2026-12-06 | minor | Old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked; images hashed around the reads |
 | 2026-12-13 | minor | Real devices: the safety rule, the cases, the unchanged-device evidence (decision 2026-12-13) |
+| 2026-12-13 | minor | Passphrase-locked rows, `scrypt-huge`, and `dev-encrypted` with content (decision 2026-12-13) |

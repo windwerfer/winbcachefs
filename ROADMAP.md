@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · phase 0 (the cross-compile spike) is done: `bcachefs-kernel` checks for windows-gnu with stubs, the CLI does not build · alpha is ~150–415 agent-hours away, a read-only beta ~320–855 h (estimated, uncalibrated)
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (phase 3 in progress: first reads of real partitions, under Wine) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (phase 3: passphrase unlock, under Wine) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -25,7 +25,7 @@ hand-maintained status in this repository; everything finer is in the scorecard.
 | 0 | Spike | ✅ done (2026-12-06) | cloud box | `UPSTREAM` pins a SHA and `patches/` applies cleanly on it; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
 | 1 | Image reader | 🟡 slice 2 done (2026-12-06): W1–W5, W7, W8 under Wine; W6 blocked | cloud box, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | WinFsp licence decision recorded; names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
-| 3 | Real devices and hard features | 🟡 in progress (2026-12-13): SD-card partitions read under Wine; unlock and raw Windows disks open | dev container with the test card, then a Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
+| 3 | Real devices and hard features | 🟡 in progress (2026-12-13): SD-card partitions read and passphrases unlocked under Wine; raw Windows disks open | dev container with the test card, then a Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
 | 4 | Upstream | ⬜ not started | owner-led | small diff offered on [#983](https://github.com/koverstreet/bcachefs-tools/issues/983) with results; feedback incorporated |
 | 5 | Write support | ⬜ not started | Windows machine | behind a cargo feature, experimental; an image written by Windows passes Linux fsck; never to a real device without approval |
 
@@ -49,7 +49,7 @@ stage cannot be claimed on breadth alone. Any **no** keeps the project at the lo
 | W8 Open an unclean image read-only | alpha | yes | Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06) |
 | W9 Mount in a real Windows VM; Explorer lists it; copy a file out | beta | no | none yet |
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |
-| W11 Read an encrypted filesystem | beta | no | Wine, SD card: chacha20-poly1305 data read equal when the key is stored in the clear; a passphrase is refused cleanly, no unlock yet (G11) (2026-12-13) |
+| W11 Read an encrypted filesystem | beta | no | Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); not on real Windows |
 | W12 Read a multi-device filesystem | beta | no | Wine, SD card: two partitions (replicas=2) and three (erasure coded) read equal, erasure coded also with any one member missing (2026-12-13); not on real Windows |
 | W13 Read a real USB device, read-only | beta | no | Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); that is no evidence for real Windows, where raw disks are still refused |
 <!-- end of the generated stage gates -->
@@ -92,6 +92,7 @@ repository, any device beyond the whitelisted test partitions, and contact with 
 
 | Date | Entry |
 |---|---|
+| 2026-12-13 | Phase 3, passphrases: bcw.exe under Wine unlocks an encrypted filesystem (the passphrase on stdin, from a file, or typed with echo off in Wine's console) and reads it equal to the manifest and to Linux: three new image rows (18 images, 20658 of 20658 checks) and the SD-card case with 36 files (119 of 119, partition unchanged). Wrong, missing and absurdly expensive ones are refused. The console of real Windows is untested |
 | 2026-12-13 | Phase 3 begun: first real-device reads. The Linux oracle formats SD-card partitions and bcw.exe under Wine reads them, equal to the manifest and to Linux: plain, zstd, lz4, crc32c, crc64, xxhash, two replicas, erasure coding (also with any one member missing), chacha20 with a clear key; a passphrase refused cleanly. 11 cases, 1371 of 1371 checks, every partition unchanged (write counters, hashes; one 30 GB partition hashed whole). Nothing about real Windows yet |
 | 2026-12-06 | Phase 1 slice 2: lz4/gzip rows (upstream's format panic traced; a patched writer writes them, the pure oracle reads them), old milestones, unclean, casefold, big-dir, two-member rows: bcw.exe under Wine equals bcw on Linux, the oracle and the generator on 15 images (10466 checks); future-version and unknown-feature images refused; an unclean-open hang fixed (norecovery); five fuzz targets and a fuzz workflow; W1–W5, W8 pass under Wine, W6 (snapshots) blocked, W7 waits for the full hostile run |
 | 2026-12-06 | Phase 1 first slice: Rust RCU, Win32 layer, read-only backend, Rust decompressors, `bcw` front end; bcw.exe under Wine equals the Linux oracle 1.39.7 and the generator on 3 images (195/195 checks), 96 hostile variants clean; lz4/gzip rows blocked by an oracle panic, snapshots, old versions, unclean still to do |
