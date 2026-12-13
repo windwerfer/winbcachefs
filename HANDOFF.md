@@ -1,3 +1,20 @@
+# HANDOFF: cleanup session B, "the port's roots" (2026-12-13)
+
+## Goal
+Brief `prompts/cleanup-b.md`: B1 lock-free destructors, B2 the RCU core with loom and stress, B3 os_str, B4 the
+constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real-device case, the hostile rerun if possible.
+
+## Done
+- **B1, the exit path:** percpu's free slots are flags (`SLOT_FREE`, one upstream patch, +14/-12); RCU's `Local::drop` only
+  sets `gone`, pruned by whoever next holds the list. `process.rs`, `TerminateProcess()` and `bcw`'s `cfg(windows)` exit are
+  gone. `exit_tests.rs`, 200 child exits of 10 s each under Wine: **99 hung before, 0 after**. No other lock in a
+  destructor showed up. Engine tests: 138 native, 158 under Wine. All patch headers already say Thomas Barth.
+
+## Next step
+B2: `urcu_core.rs`, `crates/rcu-model/`, the stress calibration (work in progress in the clone and in `crates/rcu-model/`).
+
+---
+
 # HANDOFF: CI fixes (2026-12-13)
 
 ## Goal

@@ -1,5 +1,5 @@
-From 95223f6fd1ade100f8ad06a15bfec9f5b2ed38c5 Mon Sep 17 00:00:00 2001
-From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+From 8612bc707fff15be39b4851e96d9a06b79b463d5 Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: an RCU of our own behind liburcu's entry points
 
@@ -9,23 +9,100 @@ call_rcu() callbacks run once each on a thread of their own, a grace
 period after they were queued; polling and rcu_barrier() as liburcu's.
 os/linux_user/{rcu,srcu}.rs are reused unchanged.
 ---
- os/windows_user/mod.rs           |   3 +
- os/windows_user/rcu_tests.rs     | 149 +++++++++++++++++++
- os/windows_user/shim_bindings.rs |  33 ++---
- os/windows_user/urcu.rs          | 237 +++++++++++++++++++++++++++++++
- 4 files changed, 398 insertions(+), 24 deletions(-)
+ os/windows_user/exit_tests.rs    |  67 ++++++++
+ os/windows_user/mod.rs           |   5 +
+ os/windows_user/rcu_tests.rs     | 149 ++++++++++++++++++
+ os/windows_user/shim_bindings.rs |  33 ++--
+ os/windows_user/urcu.rs          | 254 +++++++++++++++++++++++++++++++
+ 5 files changed, 484 insertions(+), 24 deletions(-)
+ create mode 100644 os/windows_user/exit_tests.rs
  create mode 100644 os/windows_user/rcu_tests.rs
  create mode 100644 os/windows_user/urcu.rs
 
+diff --git a/os/windows_user/exit_tests.rs b/os/windows_user/exit_tests.rs
+new file mode 100644
+index 0000000..722ab1b
+--- /dev/null
++++ b/os/windows_user/exit_tests.rs
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Leaving the process while other threads work. Windows kills those first,
++//! wherever they are, then runs the main thread's thread-local destructors:
++//! one that waits for a lock a killed thread held never returns.
++
++use super::{percpu::PerCpu, rcu};
++use std::process::{Command, Stdio};
++use std::time::{Duration, Instant};
++
++const CHILD: &str = "BCACHEFS_EXIT_TEST_CHILD";
++const EXITS: usize = 200;
++const LIMIT: Duration = Duration::from_secs(10);
++
++fn visit() {
++    let p = PerCpu::<u64>::alloc().unwrap();
++    let _g = rcu::read_lock();
++    std::hint::black_box(&p);
++}
++
++/// Threads that work, and threads that come and go, left running: the caller
++/// returns to main().
++fn start_churn() {
++    for _ in 0..4 {
++        std::thread::spawn(|| loop {
++            visit();
++        });
++        std::thread::spawn(|| loop {
++            std::thread::spawn(visit).join().unwrap();
++        });
++    }
++    visit();
++    std::thread::sleep(Duration::from_millis(20));
++}
++
++#[test]
++fn returning_from_main_never_hangs() {
++    if std::env::var_os(CHILD).is_some() {
++        return start_churn();
++    }
++
++    let mut hung = 0;
++    for i in 0..EXITS {
++        let mut child = Command::new(std::env::current_exe().unwrap())
++            .args(["--exact", "os::exit_tests::returning_from_main_never_hangs", "--test-threads=1"])
++            .env(CHILD, "1")
++            .stdout(Stdio::null())
++            .spawn()
++            .unwrap();
++        let start = Instant::now();
++        let status = loop {
++            match child.try_wait().unwrap() {
++                None if start.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(5)),
++                s => break s,
++            }
++        };
++        match status {
++            Some(s) => assert!(s.success(), "exit {i}: {s}"),
++            None => {
++                child.kill().unwrap();
++                child.wait().unwrap();
++                hung += 1;
++            }
++        }
++    }
++    assert_eq!(hung, 0, "of {EXITS} exits hung");
++}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index d55e433..629fab2 100644
+index d55e433..ef98978 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
-@@ -87,3 +87,6 @@ pub mod unicode;
+@@ -87,3 +87,8 @@ pub mod unicode;
  pub mod vfs_inode;
  #[path = "../linux_user/workqueue.rs"]
  pub mod workqueue;
 +
++#[cfg(test)]
++mod exit_tests;
 +#[cfg(test)]
 +mod rcu_tests;
 diff --git a/os/windows_user/rcu_tests.rs b/os/windows_user/rcu_tests.rs
@@ -238,10 +315,10 @@ index 6e6d266..4bcf6f1 100644
  pub const MAX_WBITS: u32 = 15;
 diff --git a/os/windows_user/urcu.rs b/os/windows_user/urcu.rs
 new file mode 100644
-index 0000000..396f82b
+index 0000000..2655750
 --- /dev/null
 +++ b/os/windows_user/urcu.rs
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,254 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
 +// RCU for Windows, in place of liburcu's memb flavour, which has no Windows
@@ -259,7 +336,7 @@ index 0000000..396f82b
 +// queued, each exactly once.
 +
 +use std::cell::Cell;
-+use std::sync::atomic::{fence, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release, SeqCst}};
++use std::sync::atomic::{fence, AtomicBool, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release, SeqCst}};
 +use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 +use std::time::Duration;
 +
@@ -273,13 +350,21 @@ index 0000000..396f82b
 +struct Reader {
 +    // 0 outside a read section, else GP as the outermost rcu_read_lock() saw it
 +    snap: AtomicU64,
++    // Its thread has exited: whoever next holds READERS drops it
++    gone: AtomicBool,
++}
++
++type Readers = Vec<Arc<Reader>>;
++
++fn drop_gone(readers: &mut Readers) {
++    readers.retain(|r| !r.gone.load(Acquire));
 +}
 +
 +// Grace periods started, from 1, so a reader's snap is never 0
 +static GP: AtomicU64 = AtomicU64::new(1);
 +// Every reader older than this count has left its section
 +static GP_DONE: AtomicU64 = AtomicU64::new(1);
-+static READERS: Mutex<Vec<Arc<Reader>>> = Mutex::new(Vec::new());
++static READERS: Mutex<Readers> = Mutex::new(Vec::new());
 +// Read sections on threads whose thread-locals are already torn down
 +static ORPHANS: AtomicUsize = AtomicUsize::new(0);
 +// One grace period at a time: GP_DONE then only moves forward
@@ -292,16 +377,21 @@ index 0000000..396f82b
 +
 +impl Local {
 +    fn new() -> Self {
-+        let reader = Arc::new(Reader { snap: AtomicU64::new(0) });
-+        lock(&READERS).push(reader.clone());
++        let reader = Arc::new(Reader { snap: AtomicU64::new(0), gone: AtomicBool::new(false) });
++        let mut readers = lock(&READERS);
++        drop_gone(&mut readers);
++        readers.push(reader.clone());
++        drop(readers);
 +        Local { reader, nesting: Cell::new(0) }
 +    }
 +}
 +
++// Takes no lock: at ExitProcess() this runs after every other thread is gone,
++// one of which may have held READERS.
 +impl Drop for Local {
 +    fn drop(&mut self) {
 +        self.reader.snap.store(0, Release);
-+        lock(&READERS).retain(|r| !Arc::ptr_eq(r, &self.reader));
++        self.reader.gone.store(true, Release);
 +    }
 +}
 +
@@ -361,7 +451,11 @@ index 0000000..396f82b
 +    let target = GP.fetch_add(1, SeqCst) + 1;
 +    fence(SeqCst);
 +
-+    let readers = lock(&READERS).clone();
++    let readers = {
++        let mut readers = lock(&READERS);
++        drop_gone(&mut readers);
++        readers.clone()
++    };
 +    for r in readers {
 +        let mut tries = 0;
 +        loop {

@@ -365,3 +365,21 @@ Assisted-by: Grok (project management and review)
 Supersedes "commit identity and no AI attribution" (2026-12-05) and, in point 8 of the cleanup plan's
 decisions above, "no AI attribution stands". `Co-Authored-By` AI trailers and "Generated with" lines
 stay refused by `cargo xtask verify`; it does not require the new trailers.
+
+## 2026-12-13 (adopted): no destructor of the port takes a lock; percpu's is a better-design exception
+
+Decision 1 of the cleanup plan, done. Windows ends a process by killing the other threads wherever they
+are and then running the last thread's thread-local destructors. `Slot::drop` in upstream's `percpu.rs` took
+`STATE`'s lock there, and the process hung when a killed thread had held it. The list of free slots is now an
+array of flags, `SLOT_FREE`, which the destructor sets and `thread_init()` takes. Our RCU does the
+same: a reader's destructor sets `gone`, and whoever next holds the list drops it. `os/windows_user/process.rs`
+(`TerminateProcess()`), which every program had to remember to call, is gone; `bcw` leaves by
+`std::process::exit()`.
+
+- **Cost upstream:** one patch of its own, `percpu: a thread gives its slot back without the lock`, one
+  file, +14/-12. Linux behaves the same, except that the lowest free slot is reused, not the last one freed, and
+  that an exiting thread no longer waits for an allocation in progress.
+- **Why better:** it removes the cause for every program, test harnesses and fuzz targets included.
+- **Proof:** `os/windows_user/exit_tests.rs`: a child process returns from `main` while threads allocate percpu
+  memory, read under RCU, come and go; 200 times, 10 s each. Under Wine 10 the tree before hung 99 times of
+  200, this one never. Real Windows: not run.

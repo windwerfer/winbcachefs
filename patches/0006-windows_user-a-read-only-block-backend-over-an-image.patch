@@ -1,5 +1,5 @@
-From cef2fd1c812121b7c0dacb0d4c5bfa2d5d479f43 Mon Sep 17 00:00:00 2001
-From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+From 65a2e8930e43de87359de8712027db213c33e9f5 Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
 
@@ -360,7 +360,7 @@ index 795c1bb..75cc41f 100644
 +    }
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index 18f9049..eb5a53d 100644
+index e9464d5..e552463 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -47,6 +47,7 @@ pub mod module_param;

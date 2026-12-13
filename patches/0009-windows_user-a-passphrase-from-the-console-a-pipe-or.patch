@@ -1,5 +1,5 @@
-From e6eb8b839731769826ef47c367a059402fc39905 Mon Sep 17 00:00:00 2001
-From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+From de65e7ce546bea67045f3f2f1cfc64c58f928046 Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 17:57:44 +0100
 Subject: [PATCH] windows_user: a passphrase from the console, a pipe or a file
 
@@ -32,7 +32,7 @@ index 2129134..f23782e 100644
  use crate::util::errno::Errno;
  use core::ffi::CStr;
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index cba0406..ea5eb9f 100644
+index 2bd8074..de8d3d9 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -4,7 +4,7 @@

@@ -1,5 +1,5 @@
-From 97de931417be04c833645bdb5d93cc321bb17e0f Mon Sep 17 00:00:00 2001
-From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+From 76025a6fe85a91481dc394f9d51db326912b5bdc Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows
 
