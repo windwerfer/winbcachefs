@@ -1,3 +1,51 @@
+# HANDOFF: cleanup review, step 1: analysis and plan (2026-12-13)
+
+## Goal
+Brief `prompts/cleanup-review.md`: check the 14 points of the outside review against the current tree and propose
+fixes. No code changed. The plan is [docs/agents/cleanup-plan.md](docs/agents/cleanup-plan.md).
+
+## Done
+- All 14 points have a verdict with evidence, a design, files, upstream-diff impact, proof, effort and order.
+  11 are valid (1, 2, 6-14), 3 partly (3, 4, 5). None is stale or fixed.
+- Measured with throwaway programs in `/var/tmp/cleanup` (safe to delete): a thread-local destructor that takes a lock
+  hangs the exit under Wine (19 of 20), one that only sets a flag does not (0 of 120); a constructor's panic prints 56
+  lines, a plain exit one; a hand-made loom model of the RCU core passes, and fails when its fence or its wait is removed;
+  `compare_generator` raises on an empty listing, and kills at 0.12 s or earlier produce one.
+- **`cargo xtask verify --range origin/main..HEAD` fails now:** the gate demands the old commit identity, and 4c99875,
+  b1e2b44 and this session's commit do not have it. Session A1 fixes it.
+- **README.md and SECURITY.md state false things** (no code yet; no code writes to a disk). Session A3.
+
+## Open
+- Nothing implemented, no file half done. No device was touched, no patch or clone changed.
+- Not checked: real Windows, CI's state on GitHub, the exit fix in the real engine, the kernel build of `os_str.rs`. Full
+  list at the end of the plan.
+
+## Decisions needed (recommendations in the plan)
+1. Percpu destructor without a lock: about 12 lines in upstream's `percpu.rs`. Yes.
+2. loom as a test-only dependency of a small crate of ours. Yes.
+3. Split patch 0001 into three reviewable patches. Yes.
+4. D2 stays as it is, watched by a list of followed upstream files. Yes.
+5. The document move, deleting `prior-art.md`, editing `run-gated.sh`, hour estimates out of gaps.md too, project names out of
+   the history files. Yes.
+6. README, ROADMAP and SECURITY wording; "write support not planned" as a decision entry. As in the plan.
+7. AI section: "reviews results and plans, not every line" (A) or "reviews every change" (B). A, unless B is true.
+8. Who "the manager" is, and which identities the gate accepts. As in the plan.
+9. Push before A1 (one red CI run) or after. After.
+
+## Verify
+```sh
+cargo xtask verify                              # only the commit-identity check fails, see above
+git --no-pager show --stat HEAD                 # three files: the plan, HANDOFF.md, log/devlog.md
+```
+
+## Next step
+The owner reads the plan and answers the decisions. Then session A: the identity gate and "who pushes" (11, 13), the empty
+listing (12), README and SECURITY (10, 11). The owner pushes.
+
+NEED_MANAGER: agree the cleanup plan
+
+---
+
 # HANDOFF: G11, passphrase-locked filesystems unlock under Wine (2026-12-13)
 
 ## Goal
