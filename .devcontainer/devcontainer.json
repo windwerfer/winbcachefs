@@ -9,7 +9,9 @@
         { "type": "volume", "source": "bcachefs_home", "target": "/home/vscode" },
         { "type": "volume", "source": "shared_backups", "target": "/opt/backups" },
         // /tmp is used heavily: keep it out of the container layer. It survives rebuilds.
-        { "type": "volume", "source": "winbcachefs_tmp", "target": "/tmp" }
+        { "type": "volume", "source": "winbcachefs_tmp", "target": "/tmp" },
+        // Rebuildable build output (cargo target dirs) lives in /var/tmp; keep it out of the layer too.
+        { "type": "volume", "source": "winbcachefs_vartmp", "target": "/var/tmp" }
     ],
     "remoteUser": "vscode",
     "containerUser": "vscode",
