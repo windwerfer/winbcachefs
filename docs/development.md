@@ -60,7 +60,7 @@ cargo test  --target x86_64-pc-windows-gnu -p bcachefs-kernel --no-run   # print
 wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine: image-reader tier only
 ```
 
-The series has three kinds of patch (0001 upstream edits, then new files, then the Cargo tables and
+The series has three kinds of patch (0001-0004 upstream edits, then new files, then the Cargo tables and
 lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
 CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh

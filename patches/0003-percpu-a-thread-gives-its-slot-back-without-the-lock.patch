@@ -1,4 +1,4 @@
-From a7f83a6a14d6e6457445dc612f41bd01188669c3 Mon Sep 17 00:00:00 2001
+From f1cd4f95a2d17bbd69662a6f08c0c02f019cd63d Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 23:07:57 +0100
 Subject: [PATCH] percpu: a thread gives its slot back without the lock

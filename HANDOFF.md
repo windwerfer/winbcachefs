@@ -16,8 +16,19 @@ constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real
   The "not settled" store is Release. 10,000 exiting threads leave the list empty (the old destructor left 6,319).
   Stress: the slowest mutation was noticed within 7.5 s, so it runs 800 s.
 
+- **B3, os_str:** std's `OsStr` on `unix` only, the other module is `bytes`. Linux and windows-gnu `cargo check` pass; the
+  kernel build was reasoned (no `std` feature), not built. Test: a name holding 0xff.
+- **B4, the constructor:** one line and exit 1. With an `Err` put in by hand: 57 lines and exit 9 before, 1 line and exit 1
+  after ("bcachefs: starting up failed: ENOMEM at ../os/windows_user/module.rs:19").
+- **B5, the split:** 0001 is now 0001 (sys), 0002 (reserve and commit), 0004 (hooks), with B1's percpu patch as 0003. Tree
+  before, after and of a fresh apply: ebe4f4a2. `cargo check --all-targets` on Linux passes after each of the four.
+  All 12 headers say Thomas Barth. The contract's rule 2 and layout.md follow.
+- **B6:** D10 (`mode`, `leaf`, the mask once) and E7 (a `HashMap` index, first-seen order kept). `bcw`: 12 tests, both hosts.
+- **B7:** the old name, its time limit and `Commit.time` are gone from xtask.
+
 ## Next step
-Stress run of 800 s on the final tree (pending), then B3, B4, B6: written, uncommitted in the clone and in `crates/bcw`.
+Running: the 800 s stress run, then the full corpus check. Then `scripts/realdev.sh selftest` and `run dev-encrypted`,
+then the hostile rerun (H=/var/tmp/bcw/hostile6).
 
 ---
 

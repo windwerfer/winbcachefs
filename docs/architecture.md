@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (no write path planned; WinFsp decided) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (patch numbers) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -31,7 +31,7 @@ What exists on `main` today.
 ```text
 bcachefs-tools/            upstream, rebased; our changes are a branch (docs/agents/layout.md)
   fs/                      the filesystem engine. Reused unchanged.
-  os/linux_user/           upstream's Linux userspace port. Reference; edited only by patch 0001.
+  os/linux_user/           upstream's Linux userspace port. Reference; edited only by patches 0001-0004.
   os/windows_user/         OUR OS port (new). Everything Windows-specific lives here.
   src/                     upstream's Linux command line. Reference; a subset may be carved out.
 winbcachefs/               this repository

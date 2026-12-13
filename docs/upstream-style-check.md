@@ -1,7 +1,7 @@
 # Upstream style check: would the series read as commits Kent takes?
 
 Status: a check to redo before anything is offered on issue #983 (phase 4). Written 2026-12-06
-against the series at 11c35f7 (patches/0001-0010). The detailed findings are in
+against the series at 11c35f7 (then patches/0001-0010; 0001 was split into 0001, 0002 and 0004 on 2026-12-13). The detailed findings are in
 `docs/agents/quality-review.md` once it exists; this note is the checklist and the
 current answer.
 

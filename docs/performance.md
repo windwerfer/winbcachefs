@@ -1,6 +1,6 @@
 # Performance
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-13 · **Change:** minor (percpu's patch number) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 **No performance number exists for this project yet, and none may be written down until it is
 measured under the rules below.** One document per
@@ -42,7 +42,7 @@ A budget is set only after a baseline exists, and a scenario the code cannot run
 ## Memory: percpu commit charge (to measure on native Windows)
 
 Each engine thread has a percpu chunk of 256 MiB of address space. Windows has no overcommit, so
-since 2026-12-06 (patch 0001, `sys::mm`) a chunk is reserved (`MEM_RESERVE`) and only the part the
+since 2026-12-06 (patch 0002, `sys::mm`) a chunk is reserved (`MEM_RESERVE`) and only the part the
 percpu arena uses is committed, in every chunk, as the arena grows under the allocator's lock.
 Before, every chunk was committed in full (20-40 threads: 5-10 GiB of commit charge; review
 finding 3). Not measured on Windows yet.

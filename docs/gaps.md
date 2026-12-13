@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G3: loom models and a stress test of the RCU) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G1, G2: the series' upstream edits are patches 0001-0004; G3: loom models of the RCU) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -42,8 +42,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Status:** the spike (2026-12-06) is done for `fs/`: `cargo check --target x86_64-pc-windows-gnu -p
   bcachefs-kernel` passes at 11c35f7 with the patch series in `patches/`, with stubs. The CLI crate
   (`bcachefs`, `src/`) does not build: 286 errors, below. Spike report: `log/devlog.md`.
-- **What the series changes outside `os/windows_user/`:** 19 upstream files, +121/−46 lines (plus
-  +34/−1 in `Cargo.lock`; patch 0001 alone 16 files, +85/−28), measured 2026-12-07 with `git diff --shortstat` on the applied series:
+- **What the series changes outside `os/windows_user/`:** 19 upstream files, +139/−62 lines (plus
+  +49/−16 in `Cargo.lock`; patches 0001-0004 alone 16 files, +103/−44), measured 2026-12-13 with `git diff --shortstat` on the applied series:
   the `sys` shim (`os/linux_user/mod.rs` and six linux_user modules, decision 2026-12-06), the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
   tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`), `futex/lib.rs` (a `#[path]` to
   `os/windows_user/futex.rs`), `os/linux_user/shim/build.rs` (on Windows, copy
@@ -78,7 +78,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Status (2026-12-06):** `os/windows_user` reuses 36 linux_user and shared modules by `#[path]` and
   copies none: the six that reach the OS (`kernel`, `percpu`, `sched`, `spinlock`, `shrinker`,
   `workqueue`) name their calls through `sys`, an inline module in `linux_user/mod.rs` re-exporting
-  rustix (patch 0001; decision 2026-12-06, the `sys` shim), and `os/windows_user/sys.rs` has the
+  rustix (patches 0001 and 0002; decision 2026-12-06, the `sys` shim), and `os/windows_user/sys.rs` has the
   same names. `sys.rs` is the one layer over Win32 through `windows-sys` (decision 2026-12-06): futex wait/wake on
   `WaitOnAddress`/`WakeByAddress*` (also the `futex` crate's port, bytes included), the monotonic
   clock and jiffies on `QueryPerformanceCounter`, realtime on std's
@@ -89,9 +89,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status).
 - **Percpu commit charge:** Windows has no overcommit. A thread's percpu chunk (256 MiB of address
   space) is reserved and only the used part of the arena committed, growing under the allocator's
-  lock (`sys::mm::reserve`/`commit`, patch 0001; review finding 3). The commit charge is not
+  lock (`sys::mm::reserve`/`commit`, patch 0002; review finding 3). The commit charge is not
   measured on Windows yet: [performance](performance.md#memory-percpu-commit-charge-to-measure-on-native-windows).
-- **Ask for upstream:** the `sys` module in `linux_user/mod.rs` is part of patch 0001, to be offered
+- **Ask for upstream:** the `sys` module in `linux_user/mod.rs` is patches 0001 and 0002, to be offered
   with the series (phase 4).
 - **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.
 

@@ -1,6 +1,6 @@
 # Code-quality contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** major (first version, from the owner's direction of 2026-12-06) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** frozen
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (rule 2: upstream edits live in the opening patches, not in 0001 alone) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** frozen
 
 ## The owner's direction (2026-12-06, verbatim)
 
@@ -38,7 +38,8 @@ This is the bar for every change, and the bar for judging what is already there.
      reason is obvious from the code or stated once.
    - *Magic numbers*: a literal whose meaning is not obvious at the site; name it once.
 2. **Minimal upstream diff, with one exception.** Edits to upstream files stay as small as the job
-   allows, cfg-only where possible, and all live in patch 0001. When a slightly larger upstream edit
+   allows, cfg-only where possible, and live in the patches that open the series, one subject each,
+   none of which adds a file ([layout](../agents/layout.md#the-shape-of-the-series)). When a slightly larger upstream edit
    gives a clearly better design that is easy to watch on a rebase (for example a `sys` shim instead
    of copied modules), take it. Each such exception gets a dated entry in
    [decisions.md](../agents/decisions.md) saying what it costs upstream and why it is better.
@@ -67,4 +68,5 @@ comment earn its line; could a reader find the reason for every workaround. A "n
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-13 | minor | Rule 2: edits to upstream files live in the patches that open the series, one subject each (was: all in patch 0001) |
 | 2026-12-06 | major | First version: the owner's direction, the shortcut list, the better-design exception, the comment rule |

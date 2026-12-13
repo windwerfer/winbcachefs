@@ -420,3 +420,12 @@ of weaker machines, where more reorderings are possible: that is loom's part.
 
 **Threads that exit:** 10,000 threads beside back-to-back grace periods leave the reader list empty. With the former
 `try_lock` in the destructor, 6,319 of them stayed.
+
+## 2026-12-13 (adopted): upstream's files are edited by four patches, not one
+
+Decision 3 of the cleanup plan, done. Patch 0001 is split: `linux_user: name the OS calls in one module`,
+`percpu: reserve address space, commit what is used`, and the `cfg` hooks (`Select os/windows_user on Windows`).
+Percpu's free slots (entry above) stay a patch of their own between them, as a change of behaviour
+should. The first three need nothing of the port and can be judged, or taken, without it. The tree is the
+same before and after the split. Rule 2 of the code-quality contract says "the patches that open the
+series" instead of "patch 0001"; [layout](layout.md#the-shape-of-the-series) lists them.
