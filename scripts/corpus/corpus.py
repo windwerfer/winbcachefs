@@ -58,9 +58,10 @@ KILL_AFTER = 0.4  # seconds into the unclean row's format, about a third of its 
 def R(kind, fmt=(), export=True, **kw):
     """A row: generator @kind, extra format arguments, whether export must succeed, and flags:
     writer (needs the corpus writer), devices (image files), empty (formatted without a tree),
-    unclean (the writer killed mid-format), aliases (casefolded lookups), dirents_min (nodes)."""
+    unclean (the writer killed mid-format), aliases (casefolded lookups), dirents_min (nodes),
+    tree (the row whose seed and manifest it takes, when not its own)."""
     spec = dict(kind=kind, fmt=list(fmt), export=export, writer=False, devices=1, empty=False,
-                unclean=False, aliases=False, dirents_min=0)
+                unclean=False, aliases=False, dirents_min=0, tree=None)
     spec.update(kw)
     return spec
 
@@ -84,6 +85,20 @@ ROWS = {
     "big-dir": R("bigdir", dirents_min=2),
     "multi-2dev": R("plain", devices=2),
 }
+
+# The rows on real partitions (scripts/corpus/realdev.py), never built as images by check.
+DEVICE_ROWS = {
+    "dev-plain": R("bulk", tree="dev-bulk"),
+    "dev-zstd": R("compressible", ["--compression=zstd"], tree="compress-zstd"),
+    "dev-lz4": R("compressible", ["--compression=lz4"], writer=True, tree="compress-lz4"),
+    **{"dev-" + c: R("bulk", ["--data_checksum=" + c, "--metadata_checksum=" + c], tree="dev-bulk")
+       for c in ("crc32c", "crc64", "xxhash")},
+    "dev-replicas": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk"),
+    "dev-ec": R("bulk", ["--replicas=2", "--erasure_code"], devices=3, tree="dev-bulk"),
+    "dev-encrypted-nopass": R("bulk", ["--encrypted", "--no_passphrase"], tree="dev-bulk"),
+    "dev-encrypted": R("empty", ["--encrypted"], empty=True),
+}
+SPECS = {**ROWS, **DEVICE_ROWS}
 
 # CI's rows (docs/development.md): each deterministic, needing no writer, and one per code path;
 # the refusal rows are made from v1.40-plain.
@@ -121,17 +136,33 @@ def arg(imgs, wine):
     return (";" if wine else ":").join(imgs)
 
 
+def generate(row, d):
+    """@row's tree under @d and its manifest."""
+    return trees.gen(SPECS[row]["tree"] or row, SPECS[row]["kind"], d)
+
+
+def format_cmd(row, oracle, tree, targets):
+    spec = SPECS[row]
+    return [oracle, "format"] + ([] if spec["empty"] else ["--source=" + tree]) + spec["fmt"] + targets
+
+
+def run_format(cmd):
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if r.returncode:
+        raise RuntimeError("format exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
+
+
 def build(row, d, oracle):
     """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
     spec = ROWS[row]
-    tree, m = trees.gen(row, spec["kind"], d)
+    tree, m = generate(row, d)
     imgs = images_of(row, d)
     for img in imgs:
         if os.path.exists(img):
             os.remove(img)
         with open(img, "wb") as f:
             f.truncate(64 << 20)
-    cmd = [oracle, "format"] + ([] if spec["empty"] else ["--source=" + tree]) + spec["fmt"] + imgs
+    cmd = format_cmd(row, oracle, tree, imgs)
     if spec["unclean"]:
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(KILL_AFTER)
@@ -140,9 +171,7 @@ def build(row, d, oracle):
         if superblock.fields(imgs[0])["clean"] != 0:
             raise RuntimeError("the format finished before it was killed: the image is clean")
     else:
-        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        if r.returncode:
-            raise RuntimeError("format exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
+        run_format(cmd)
     return imgs, m
 
 
@@ -219,13 +248,13 @@ def compare_generator(t, row, m, listing):
     ok = True
     want = set(m)
     got = set(listing) - {LOST_FOUND}
-    if ROWS[row]["unclean"]:
+    if SPECS[row]["unclean"]:
         ok &= t.check(got and got <= want, "%s: %d paths listed, not generated: %s"
                       % (row, len(got), sorted(got - want)[:5]))
     else:
         ok &= t.check(want == got, "%s: paths differ from the generator: missing %s, extra %s"
                       % (row, sorted(want - got)[:5], sorted(got - want)[:5]))
-    if ROWS[row]["unclean"]:
+    if SPECS[row]["unclean"]:
         # one check, not one per path: how many paths the kill left varies, the count must not
         bad = [p for p in sorted(want & got) if (m[p]["kind"], m[p]["perm"]) != (listing[p]["kind"], listing[p]["perm"])]
         return ok & t.check(not bad, "%s: %d paths differ in type or mode, first %r" % (row, len(bad), bad[:1]))
@@ -270,7 +299,7 @@ def exported(out, files):
 
 def check_data(t, row, imgs, m, listing, native, exe, work):
     """Every file through export, a sample through cat; Windows against the generator and Linux."""
-    spec, ok = ROWS[row], True
+    spec, ok = SPECS[row], True
     out = os.path.join(work, row + ".export")
     shutil.rmtree(out, ignore_errors=True)
     we = run(["wine", exe, "export", arg(imgs, True), out])
@@ -309,7 +338,7 @@ def check_data(t, row, imgs, m, listing, native, exe, work):
 
 
 def check_row(t, row, imgs, m, oracle, native, exe, work):
-    spec = ROWS[row]
+    spec = SPECS[row]
     res = {"list": True, "hash": True, "super": True, "refused": None, "extra": True}
     wl, nl = run(["wine", exe, "list", "-R", arg(imgs, True)]), run([native, "list", "-R", arg(imgs, False)])
     res["list"] &= t.check(wl.returncode == 0, "%s: wine list exit %d: %s" % (row, wl.returncode, wl.stderr[-500:]))
@@ -351,6 +380,7 @@ def manifest_matches(row, d):
     the seed still makes the tree."""
     with open(os.path.join(d, "manifest.tsv"), "rb") as f:
         got = f.read()
+    row = SPECS[row]["tree"] or row
     for name, want in ((row + ".tsv", got), (row + ".sha256", (sha(got) + "\n").encode())):
         try:
             with open(os.path.join(MANIFESTS, name), "rb") as f:

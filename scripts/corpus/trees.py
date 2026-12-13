@@ -57,6 +57,14 @@ def gen_plain(root, rng):
     os.utime(os.path.join(root, "special-fifo"), ns=(t, t))
 
 
+def gen_bulk(root, rng):
+    """gen_plain's shapes and 44 MiB of larger files: extents over many buckets, and on every member
+    of a multi-device filesystem."""
+    gen_plain(root, rng)
+    for i, mib in enumerate([16, 8, 4, 4, 4, 2, 2, 1, 1, 1, 1]):
+        put(root, b"bulk/%02d-%dMiB.bin" % (i, mib), rng.randbytes(mib << 20), 0o644, rng)
+
+
 def gen_compressible(root, rng):
     for i in range(6):
         words = [rng.choice([b"alpha", b"beta", b"gamma", b"delta", b"\n"]) for _ in range(20000 * (i + 1))]
@@ -107,7 +115,7 @@ def gen_bigdir(root, rng):
         put(root, b"big/entry-%05d-%s" % (i, b"n" * (i % 40)), b"%d\n" % i, 0o644, rng)
 
 
-GENERATORS = {"plain": gen_plain, "compressible": gen_compressible, "names": gen_names,
+GENERATORS = {"plain": gen_plain, "bulk": gen_bulk, "compressible": gen_compressible, "names": gen_names,
               "empty": gen_empty, "many": gen_many, "casefold": gen_casefold, "bigdir": gen_bigdir}
 
 

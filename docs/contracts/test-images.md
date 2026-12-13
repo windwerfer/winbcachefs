@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (real devices: the safety rule and the cases) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
 real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
@@ -105,6 +105,36 @@ Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-r
 their floors are `scorecard/floors.toml`, checked by `cargo xtask verify` (below the floor, or a
 floor lowered from the previous commit, fails).
 
+## Real devices (2026-12-13)
+
+**Safety rule.** Only `scripts/realdev.sh` touches a device. It takes partition *numbers*, never paths,
+resolves them through `.devcontainer/testdrive.sh`, and refuses anything that is not a whitelisted
+`/dev/bcachefs-testN` partition on USB, or a run outside the dev container (`realdev.sh selftest` shows
+the refusals). The only writer is the Linux oracle's (for lz4 the corpus writer's) `bcachefs format`,
+which **erases** the partition. Never `dd`, `wipefs`, `mkfs` or discard.
+
+`scripts/realdev.sh run` formats each case of `corpus.py`'s `DEVICE_ROWS` on real partitions and then
+compares `bcw.exe` under Wine, reading the device, exactly as `check` does for an image. The trees are
+`dev-bulk` (the plain shapes plus 44 MiB in larger files) and the corpus' own compression trees.
+
+| Case | Partitions | Proves it is what it says |
+|---|---|---|
+| `dev-plain` | 4 | |
+| `dev-zstd`, `dev-lz4` | 4 | extents of that codec |
+| `dev-crc32c`, `dev-crc64`, `dev-xxhash` | 4 | data extents and the metadata option of that type |
+| `dev-replicas` (`--replicas=2`) | 2, 3 | extents with durability 2; read whole, and with each member left out |
+| `dev-ec` (`--replicas=2 --erasure_code`) | 2, 3, 4 | extents with a stripe pointer; read whole, and with each member left out |
+| `dev-encrypted-nopass` (`--no_passphrase`: the key is stored in the clear) | 4 | chacha20-poly1305 extents |
+| `dev-encrypted` (a passphrase) | 4 | `list`, `cat` and `export` refused with exit 4, `show-super` equal |
+
+**The device must not change.** After the format, every case records each partition's kernel write
+counter (`/sys/dev/block/MAJ:MIN/stat`, sectors written) and the sha256 of its first and last GiB (the
+last holds the backup superblock), and both must be the same after every reader is done. The
+device is fsynced first, so a write still in the page cache would count, and its cached pages are
+dropped, so the reads come from the device (`read_sectors` proves it). `--full-hash` adds the sha256 of
+the whole partition. Results: `scorecard/realdev-results.toml`, one table per case. They say nothing
+about real Windows (W13).
+
 ## Codec fixtures
 
 `os/windows_user/testdata/seeded.{lz4,deflate,zst}` (3.3 KiB together, in the patch series) are the
@@ -147,3 +177,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-06 | minor | The corpus today: generator and manifests in scripts/corpus/, images rebuilt locally, rows, blocked rows, floors |
 | 2026-12-06 | minor | lz4/gzip rows through the corpus writer; manifests committed |
 | 2026-12-06 | minor | Old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked; images hashed around the reads |
+| 2026-12-13 | minor | Real devices: the safety rule, the cases, the unchanged-device evidence (decision 2026-12-13) |

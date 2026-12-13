@@ -85,6 +85,18 @@ The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/
 build --release` in it (about 1.5 minutes); the worktree has no `rust-toolchain.toml` of ours, hence
 the variable. `no_torn_reads` is a stress test that takes minutes under Wine.
 
+## Real-device tests
+
+Only in the dev container, only on the whitelisted test partitions, and **each run erases them**
+(AGENTS.md 1.1; the rule and the cases: [test-images](contracts/test-images.md#real-devices-2026-12-13)).
+Needs the patched `bcachefs-tools/`, the Linux oracle above and a `WINEPREFIX` (`wine wineboot --init`).
+
+```sh
+scripts/realdev.sh selftest                     # what the guard refuses; touches no device
+scripts/realdev.sh run                          # every case; results in scorecard/realdev-results.toml
+scripts/realdev.sh run --full-hash dev-plain    # one case, the whole partition hashed before and after
+```
+
 ## Checking upstream facts
 
 Every upstream fact in the docs names the file and SHA it was read at. To re-check after a rebase:

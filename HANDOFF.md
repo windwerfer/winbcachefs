@@ -1,3 +1,17 @@
+# HANDOFF: phase 3, first real-device evidence on the SD card (2026-12-13)
+
+## Goal
+Brief: `prompts/phase3-realdev-sd.md`. The Linux oracle formats the whitelisted test partitions; `bcw.exe`
+under Wine reads them directly, equal to the manifest, bcw on Linux and the oracle, without a write.
+
+## State
+In progress: backend and harness committed; the cases are running. Results so far:
+`scorecard/realdev-results.toml`.
+
+## Next step
+`scripts/realdev.sh run` for the cases missing from the results file, `scripts/realdev.sh run --full-hash
+dev-plain`, then the scorecard rows, gaps, ROADMAP and the whole image differential.
+
 # HANDOFF: phase 1 dependency check (2026-12-07)
 
 ## Goal

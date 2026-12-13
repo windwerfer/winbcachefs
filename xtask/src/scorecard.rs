@@ -69,9 +69,12 @@ pub fn parse(name: &str, text: &str) -> Result<Checklist, String> {
     toml::from_str(text).map_err(|e| format!("{name}: {e}"))
 }
 
-/// The corpus floors and recorded results (crate::floors) live beside the
-/// checklists but are counts, not checklists.
-fn is_counts_file(name: &str) -> bool {
+/// What scripts/realdev.sh run records: hashes and counters per case.
+const REALDEV_RESULTS: &str = "realdev-results.toml";
+
+/// The corpus floors (crate::floors) and the recorded results live beside the
+/// checklists but are measurements, not checklists.
+fn is_measurements_file(name: &str) -> bool {
     crate::floors::FLOORS
         .rsplit('/')
         .next()
@@ -81,6 +84,7 @@ fn is_counts_file(name: &str) -> bool {
                 .iter()
                 .filter_map(|r| r.rsplit('/').next()),
         )
+        .chain([REALDEV_RESULTS])
         .any(|f| f == name)
 }
 
@@ -103,7 +107,7 @@ pub fn load(root: &Path) -> Result<Vec<Checklist>, String> {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        if is_counts_file(&name) {
+        if is_measurements_file(&name) {
             continue;
         }
         lists.push(parse(&name, &text)?);
@@ -293,10 +297,11 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn counts_files_are_not_checklists() {
-        assert!(super::is_counts_file("floors.toml"));
-        assert!(super::is_counts_file("corpus-results.toml"));
-        assert!(super::is_counts_file("hostile-results.toml"));
-        assert!(!super::is_counts_file("port.toml"));
+    fn measurement_files_are_not_checklists() {
+        assert!(super::is_measurements_file("floors.toml"));
+        assert!(super::is_measurements_file("corpus-results.toml"));
+        assert!(super::is_measurements_file("hostile-results.toml"));
+        assert!(super::is_measurements_file("realdev-results.toml"));
+        assert!(!super::is_measurements_file("port.toml"));
     }
 }
