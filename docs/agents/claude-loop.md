@@ -8,8 +8,8 @@ permissions, adapted for filesystem work.
 - **One fresh session per task.** Do not `--continue` a previous
   session for a new step. Put the whole brief in `prompts/<task>.md`.
   The brief is small and names a single step (neurofeed practice).
-- **The manager writes the prompt, starts the run, verifies, and
-  pushes.** Claude does not push.
+- **The manager writes the prompt, starts the run and verifies; the
+  owner (Thomas) pushes.** Claude does not push.
 - **Usage is gated** before start and watched during the session, by
   `scripts/run-gated.sh`. Default weekly cap 0.40; start only if
   five-hour utilization is below 0.60. While the session runs, a
@@ -115,8 +115,7 @@ file.
    the port was touched. Commits must use the right author and must not
    contain AI trailers.
 5. Confirm there was no `git push` and no write to a real device.
-6. Only the manager pushes, with `env -u GITHUB_TOKEN git push`, after
-   a green verify, when Thomas has a remote.
+6. Only the owner (Thomas) pushes, after a green verify.
 
 ## Usage gate and watchdog
 

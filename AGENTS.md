@@ -140,10 +140,12 @@ A red `main` is fixed before anything else.
 
 ## 4. Git
 
-- Commit identity: `Thomas Grok Bot Barth <windwerfer@gmail.com>`.
-  Never `bot@users.noreply.github.com` or a bot account as author.
-- Dependabot's own pull-request commits keep their bot author (the only
-  exception, listed in `xtask/src/hygiene.rs`); the manager reviews them.
+- Commit identity: `Thomas Barth <windwerfer@gmail.com>`, author and
+  committer. Never `bot@users.noreply.github.com` or a bot account as
+  author. The accepted authors are the table in `xtask/src/hygiene.rs`:
+  this one, the owner's commits by hand (`windwerfer`), the agents'
+  former name in old history, and Dependabot's own pull-request commits
+  (the manager reviews those).
 - **No AI attribution in commits:** no `Co-Authored-By` AI trailer, no
   "Generated with" line. `.claude/settings.json` turns it off.
 - Small, focused commits, imperative subject, one topic each. Only
@@ -151,11 +153,10 @@ A red `main` is fixed before anything else.
   changes get their own commit.
 - Always non-interactive git (`git --no-pager`, `GIT_PAGER=cat`,
   `GIT_EDITOR=true`).
-- **Claude commits; the manager pushes.** Never `git push`, `gh` write
-  operations, tags or releases from a Claude session. The manager pushes
-  straight to `main` (owner decision, no PRs) with
-  `env -u GITHUB_TOKEN git push origin HEAD:main` after `git fetch` and
-  a rebase. Never force-push, never rewrite pushed history.
+- **Agents commit; the owner (Thomas) pushes.** Never `git push`, `gh`
+  write operations, tags or releases from a Claude session. The owner
+  pushes straight to `main` (his decision, no PRs). Never force-push,
+  never rewrite pushed history.
 - Use a `git worktree` under `/workspace` if the main checkout is dirty,
   and your own `CARGO_TARGET_DIR` (never under `/workspace`).
 - Upstream rebase is a dedicated session. Record the upstream SHA in

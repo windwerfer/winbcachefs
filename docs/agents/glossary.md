@@ -44,9 +44,11 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
 - **NEED_MANAGER**: The session hit a decision or block only the owner
   or manager can resolve. Written in HANDOFF and as the last line of
   the agent's result. The loop must pause.
-- **Manager**: The supervising Grok Bot agent (and Thomas, when he
-  decides). Pushes git, talks to upstream, opens devices, changes
-  frozen decisions.
+- **Owner**: Thomas Barth. Decides, pushes to `main`, talks to
+  upstream, opens devices, changes frozen decisions.
+- **Manager**: The owner's assistant (Proto). Writes the briefs, starts
+  and verifies the sessions, and records the owner's decisions. Commits,
+  but does not push.
 - **verify.sh**: The one supervisor script that checks a session's
   work (gates for the current phase, HANDOFF shape, no device writes).
 - **Golden**: A checked-in expected output for a format or CLI

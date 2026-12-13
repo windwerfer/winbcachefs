@@ -65,7 +65,7 @@ human owner, with no human code review in the loop. That is why the rules and th
 checks matter: see [AGENTS.md](AGENTS.md) for the rules,
 [docs/agents/decisions.md](docs/agents/decisions.md) for the frozen decisions and
 [docs/agents/claude-loop.md](docs/agents/claude-loop.md) for how sessions run and
-are verified. A manager pushes to `main`; the agent sessions never do.
+are verified. The owner pushes to `main`; the agent sessions never do.
 
 ## How this code is checked
 
