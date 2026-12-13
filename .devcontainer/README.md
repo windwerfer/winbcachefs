@@ -12,5 +12,5 @@ What runs where:
   container, driven over SSH, with the test drive passed through.
 
 Test drive: plug in a DEDICATED USB SSD, then on the host: `sudo bash host/install-testdrive-rule.sh /dev/sdX`.
-In the container it appears as `/host-dev/bcachefs-test`; use `testdrive.sh path` to get it.
+In the container it appears as `/dev/bcachefs-test`; use `testdrive.sh path` to get it.
 Your system disk stays inaccessible (normal file permissions).

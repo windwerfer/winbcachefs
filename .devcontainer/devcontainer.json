@@ -3,21 +3,23 @@
     // Use: copy this folder into a new project folder on the host as ".devcontainer",
     //      then "Reopen in Container". First start: bash .devcontainer/post-setup.sh
     // Real test drive: run host/install-testdrive-rule.sh ON THE HOST once (see README.md).
-    "name": "bcachefs",
+    "name": "winbcachefs",
     "build": { "dockerfile": "Dockerfile" },
     "mounts": [
         { "type": "volume", "source": "bcachefs_home", "target": "/home/vscode" },
-        { "type": "volume", "source": "shared_backups", "target": "/opt/backups" }
+        { "type": "volume", "source": "shared_backups", "target": "/opt/backups" },
+        // /tmp is used heavily: keep it out of the container layer. It survives rebuilds.
+        { "type": "volume", "source": "winbcachefs_tmp", "target": "/tmp" }
     ],
     "remoteUser": "vscode",
     "containerUser": "vscode",
     "updateRemoteUserUID": true,
     "runArgs": [
         "--userns=keep-id:uid=1000,gid=1000",
-        "--name", "bcachefs",
+        "--name", "winbcachefs",
 
         // Only the test drive whitelisted by the udev rule (matched by serial + size)
-        "--device", "/dev/bcachefs-test",
+        "--device", "/dev/bcachefs-test:/dev/bcachefs-test",
 
         // FUSE: for `bcachefs fusemount` (userspace engine, no kernel module needed)
         "--device", "/dev/fuse",
@@ -25,13 +27,20 @@
         "--device", "/dev/kvm",
 
         // respect timezone of host
-        "-v", "/etc/localtime:/etc/localtime:ro"
+        "-v", "/etc/localtime:/etc/localtime:ro",
+
+        // Wayland: only the host compositor's socket, not the host's /tmp
+        "-v", "${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY}:/tmp/wayland-0",
+        // GPU rendering for GUI apps
+        "--device", "/dev/dri"
     ],
     "containerEnv": {
         "HOME": "/home/vscode",
-        "TESTDRIVE": "/host-dev/bcachefs-test",
+        "TESTDRIVE": "/dev/bcachefs-test",
         "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER": "wine",
-        "WINEDEBUG": "-all"
+        "WINEDEBUG": "-all",
+        "XDG_RUNTIME_DIR": "/tmp",
+        "WAYLAND_DISPLAY": "wayland-0"
     },
     "customizations": { "zed": {} }
 }

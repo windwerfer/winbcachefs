@@ -4,7 +4,7 @@
 #   ./testdrive.sh          -> info
 #   DEV=$(./testdrive.sh path)
 set -e
-T="${TESTDRIVE:-/host-dev/bcachefs-test}"
+T="${TESTDRIVE:-/dev/bcachefs-test}"
 if [ ! -e "$T" ]; then
     echo "no test drive: $T missing (plugged in? udev rule installed on host?)" >&2; exit 1
 fi
