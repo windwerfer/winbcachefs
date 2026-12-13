@@ -3,8 +3,9 @@
 #   sudo bash .devcontainer/host/install-testdrive.sh /dev/sdX [VM_SIZE] [TEST_SIZE...]
 #   defaults: VM 100G, test partitions 50G 50G 30G (at least two test partitions)
 # WIPES the drive and lays it out as:
-#   partition 1      ext4 "bcw-vm", mounted on the host at /mnt/vm (fstab, by UUID, nofail),
-#                    owned by you; the container sees it as /vm
+#   partition 1      ext4 "bcw-vm", mounted on the host at /mnt/vm (fstab, by UUID, nofail);
+#                    its folder data/ is owned by you and is /vm in the container (a subfolder,
+#                    because :Z relabelling cannot enter the root-only lost+found)
 #   partitions 2..N  raw test partitions, owned by you: /dev/bcachefs-test2 ... /dev/bcachefs-testN
 # The whole drive and partition 1 stay root-only as block devices, so no test can repartition
 # the drive or format the VM partition. Matched by serial + exact drive size (+ WWN if present),
@@ -68,7 +69,8 @@ printf '# bcw-vm: winbcachefs VM partition (install-testdrive.sh)\nUUID=%s %s ex
   "$UUID" "$MNT" >> /etc/fstab
 systemctl daemon-reload
 mount "$MNT"
-chown "$U:$G" "$MNT"
+mkdir -p "$MNT/data"
+chown "$U:$G" "$MNT/data"
 
 M="ENV{ID_SERIAL}==\"$SERIAL\""
 [ -n "$WWN" ] && M="$M, ENV{ID_WWN}==\"$WWN\""
@@ -88,7 +90,7 @@ for i in "${!TESTS[@]}"; do
   p=/dev/bcachefs-test$((i + 2))
   BLOCK+=$'\n'"        \"--device\", \"$p:$p\","
 done
-BLOCK+=$'\n'"        \"-v\", \"$MNT:/vm:Z\","
+BLOCK+=$'\n'"        \"-v\", \"$MNT/data:/vm:Z\","
 BLOCK+=$'\n'"        // testdrive-devices-end"
 BLOCK=$BLOCK awk '/testdrive-devices-begin/ { print ENVIRON["BLOCK"]; skip = 1; next }
   /testdrive-devices-end/ { skip = 0; next } !skip' "$JSON" > "$JSON.tmp"

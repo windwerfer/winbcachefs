@@ -24,7 +24,7 @@
         "--device", "/dev/bcachefs-test2:/dev/bcachefs-test2",
         "--device", "/dev/bcachefs-test3:/dev/bcachefs-test3",
         "--device", "/dev/bcachefs-test4:/dev/bcachefs-test4",
-        "-v", "/mnt/vm:/vm:Z",
+        "-v", "/mnt/vm/data:/vm:Z",
         // testdrive-devices-end
 
         // FUSE: for `bcachefs fusemount` (userspace engine, no kernel module needed)
