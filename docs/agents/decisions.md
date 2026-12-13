@@ -255,3 +255,16 @@ of scope unless WinFsp stops being maintained.
 On the owner's decision (via the manager): the weekly Claude usage cap is 0.40 (was 0.80), the default
 WC in scripts/run-gated.sh. The five-hour rules are unchanged: start below 0.60, stop at 0.80,
 wrap-up cut at 0.90.
+
+## 2026-12-13 (adopted): real-device tests on the dedicated test partitions
+
+On the owner's explicit approval (Thomas, 2026-12-13): real-device tests may run on the dedicated,
+whitelisted test partitions only (`/dev/bcachefs-test2`, `-test3`, `-test4`, partitions of a 256 GB SD card
+in a USB reader on his host, passed into the dev container; the reader does not pass discard). Destructive
+I/O on those partitions is allowed (format, fill with test content, wipe); nothing else is. The
+partitions are taken only from `.devcontainer/testdrive.sh path [N]`, never from a hand-typed
+`/dev/sdX`, and only through `scripts/realdev.sh`, which refuses any other device. Our reader stays
+read-only (SAFE-1) and every real-device read run records device write counters and hashes before
+and after. The VM folder `/vm`, the host disks and every other device stay out of bounds. Reason: the
+first real-device evidence for phase 3, with a Linux oracle and a read-only Windows reader, before a
+real USB SSD is used next week. AGENTS.md section 1.1 names this exception.

@@ -67,6 +67,12 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
    write to `/dev/sd*`, `/dev/nvme*`, `/dev/loop*`, `/dev/mapper/*`,
    `/dev/disk/*`, or `/host-dev/*`. Do not run the host udev helper.
    A read of `/proc/partitions` or `lsblk` is fine; a write is not.
+   The one exception is the owner's approval of 2026-12-13
+   ([decisions.md](docs/agents/decisions.md)): the whitelisted test
+   partitions `/dev/bcachefs-testN` of the dedicated test drive, taken
+   only from `.devcontainer/testdrive.sh path` (never a hand-typed
+   device) and only through `scripts/realdev.sh`. Formatting them is
+   allowed; no other device is, and our own reader never writes to one.
 2. **Keep the upstream diff small and rebasable.** Windows behaviour
    goes in `os/windows_user/`. The only expected edits *outside* that
    directory are a `cfg` path hook (see layout) and, if unavoidable,
