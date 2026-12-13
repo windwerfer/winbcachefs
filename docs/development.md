@@ -80,6 +80,19 @@ ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `wo
 under the same names. A rebase that adds a rustix call to one of them fails the windows-gnu build
 until the name is added to both (decisions.md, 2026-12-06, the `sys` shim).
 
+**The RCU** (`os/windows_user/urcu_core.rs`, the grace periods; `urcu.rs`, liburcu's names over them).
+After a change to either, run both:
+
+```sh
+(cd crates/rcu-model && cargo test --locked)    # loom: every interleaving of small models, about 20 s; in CI
+cd bcachefs-tools                               # stress, 800 s, with the machine otherwise idle:
+cargo test --release --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel --lib -- \
+  --ignored --exact os::rcu_tests::stress
+```
+
+What each was shown to catch, and how the 800 s came about: decisions.md, 2026-12-13, "the RCU is checked by
+models". A new kind of mistake worth a test is worth breaking the code for, to see the test fail.
+
 The Linux oracle is a plain upstream build: `git worktree add --detach /var/tmp/bcw/upstream-pin
 <pinned sha>`, then `RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/bcw/oracle-target cargo
 build --release` in it (about 1.5 minutes); the worktree has no `rust-toolchain.toml` of ours, hence

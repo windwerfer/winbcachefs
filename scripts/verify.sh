@@ -3,8 +3,9 @@
 # usage: scripts/verify.sh [phase]
 #   phase 0: hygiene + our tooling gate, and the port's windows-gnu check
 #   phase 1: phase 0 plus engine tests (native, Wine), the bcw front end, the
-#            corpus differential test and the hostile corpus (needs the port
-#            and the Linux oracle; images under /var/tmp, never the repository)
+#            RCU's loom models, the corpus differential test and the hostile
+#            corpus (needs the port and the Linux oracle; images under
+#            /var/tmp, never the repository)
 #   phase 2 needs a Windows VM and is refused on the cloud box
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -47,6 +48,8 @@ case "$PHASE" in
         && cargo test --locked --target x86_64-pc-windows-gnu \
         && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu) \
       || fail "front end (crates/bcw) failed"
+    (cd crates/rcu-model && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked) \
+      || fail "the loom models of the RCU (crates/rcu-model) failed"
     mkdir -p "$CORPUS"
     # the lz4 and gzip rows' writer: the pin plus scripts/corpus/writer-fix.patch (G6)
     WRITER=$(scripts/corpus/build-writer.sh) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"

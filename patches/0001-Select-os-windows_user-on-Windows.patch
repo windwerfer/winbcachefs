@@ -1,4 +1,4 @@
-From 76025a6fe85a91481dc394f9d51db326912b5bdc Mon Sep 17 00:00:00 2001
+From 3fedacff86fde0081858881f6cb5d4d20932b695 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows

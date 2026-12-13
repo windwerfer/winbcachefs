@@ -10,8 +10,14 @@ constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real
   gone. `exit_tests.rs`, 200 child exits of 10 s each under Wine: **99 hung before, 0 after**. No other lock in a
   destructor showed up. Engine tests: 138 native, 158 under Wine. All patch headers already say Thomas Barth.
 
+- **B2, the RCU:** the grace periods are `urcu_core.rs`, no statics; `urcu.rs` keeps liburcu's names, callbacks and the
+  thread-local. `crates/rcu-model` runs it under loom: 9 models pass, every listed mutation fails at least one
+  (table in decisions.md, 2026-12-13). Found by loom: an orphan's read section had no fence (harmless on x86), added.
+  The "not settled" store is Release. 10,000 exiting threads leave the list empty (the old destructor left 6,319).
+  Stress: the slowest mutation was noticed within 7.5 s, so it runs 800 s.
+
 ## Next step
-B2: `urcu_core.rs`, `crates/rcu-model/`, the stress calibration (work in progress in the clone and in `crates/rcu-model/`).
+Stress run of 800 s on the final tree (pending), then B3, B4, B6: written, uncommitted in the clone and in `crates/bcw`.
 
 ---
 

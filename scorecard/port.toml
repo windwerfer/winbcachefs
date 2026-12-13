@@ -41,7 +41,7 @@ target = "Sync primitives: mutex, rwsem, spinlock, percpu_rwsem, rcu, srcu"
 status = "done"
 phase = 1
 gap = "G3"
-note = "Rust RCU (os/windows_user/urcu.rs) behind liburcu entry points; mutex/rwsem/percpu_rwsem reused; engine tests under Wine 150 passed, incl. the two former call_rcu failures (2026-12-06)"
+note = "Rust RCU (os/windows_user/urcu.rs, urcu_core.rs) behind liburcu entry points, 9 loom models (crates/rcu-model) and a calibrated stress test (decisions.md, 2026-12-13); mutex/rwsem/percpu_rwsem reused; engine tests under Wine 150 passed, incl. the two former call_rcu failures (2026-12-06)"
 
 [[item]]
 id = "PORT-1-2"

@@ -1,4 +1,4 @@
-From de65e7ce546bea67045f3f2f1cfc64c58f928046 Mon Sep 17 00:00:00 2001
+From 7c9cd074d982b341a3787eb64ff4cc756f3dc5a0 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 17:57:44 +0100
 Subject: [PATCH] windows_user: a passphrase from the console, a pipe or a file

@@ -44,6 +44,8 @@ jobs:
       # The image reader's own lockfile (crates/bcw): fs/ and its pins.
       - name: cargo audit (crates/bcw lockfile)
         run: cargo audit -f crates/bcw/Cargo.lock
+      - name: cargo audit (crates/rcu-model lockfile)
+        run: cargo audit -f crates/rcu-model/Cargo.lock
 
   # Root workspace only: upstream pins git dependencies on purpose, which the
   # `sources` check rejects. The port's lockfile is covered by cargo audit above.
@@ -59,6 +61,9 @@ jobs:
         with:
           tool: cargo-deny
       - name: cargo deny
+        run: cargo deny --all-features --locked check advisories bans licenses sources
+      - name: cargo deny (crates/rcu-model, by the same policy)
+        working-directory: crates/rcu-model
         run: cargo deny --all-features --locked check advisories bans licenses sources
       # The image reader links bcachefs-tools/fs, so its graph exists only once
       # the patch series is applied. Its policy is crates/bcw/deny.toml: the

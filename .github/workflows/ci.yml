@@ -158,6 +158,7 @@ jobs:
           workspaces: |
             bcachefs-tools
             crates/bcw
+            crates/rcu-model
           key: port-native
       # Skipped, not fixed: upstream's backtrace tests panic with "attempt to
       # subtract with overflow" (os/linux_user/stacktrace.rs:182) in a debug
@@ -174,6 +175,12 @@ jobs:
       # the Linux build is the oracle the Windows build is compared with.
       - name: Front end (crates/bcw), clippy and tests
         working-directory: crates/bcw
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      # docs/development.md, The RCU
+      - name: Loom models of the port's RCU (crates/rcu-model)
+        working-directory: crates/rcu-model
         run: |
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked

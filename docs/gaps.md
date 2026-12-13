@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G17: serde_json moved past three advisories) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G3: loom models and a stress test of the RCU) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -101,7 +101,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the shim's hand-written bindings (`shim_bindings.rs`), so `os/linux_user/{rcu,srcu}.rs` are reused
   unchanged. Readers publish the grace-period count they entered under; a grace period waits for
   every older reader; callbacks run exactly once on a thread of their own. Tests:
-  `os/windows_user/rcu_tests.rs` (6, under Wine: nesting, grace period waits for an older reader and
+  `crates/rcu-model` (loom, 9 models) and `os/windows_user/rcu_tests.rs` (under Wine: nesting, grace period waits for an older reader and
   not for newer ones, 500 callbacks exactly once, a callback waits for a reader, polling). The two
   `os::bio::iter` tests that hit the stub pass. Codecs: see below.
 - **Why not C:** there is no cross `pkg-config` for the windows-gnu target on the box, and no

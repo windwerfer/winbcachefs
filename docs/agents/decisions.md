@@ -383,3 +383,40 @@ same: a reader's destructor sets `gone`, and whoever next holds the list drops i
 - **Proof:** `os/windows_user/exit_tests.rs`: a child process returns from `main` while threads allocate percpu
   memory, read under RCU, come and go; 200 times, 10 s each. Under Wine 10 the tree before hung 99 times of
   200, this one never. Real Windows: not run.
+
+## 2026-12-13 (adopted): the RCU is checked by models; a reader's store is Release; loom is ours alone
+
+Decision 2 of the cleanup plan, done. The grace periods are in `os/windows_user/urcu_core.rs`, a struct without
+statics whose atomics and locks come from the including file. `urcu.rs` includes it over std's;
+`crates/rcu-model/`, outside upstream's workspace and lockfile, over loom's (MIT, a dev-dependency).
+
+**Models** (loom 0.7, at most 3 preemptions, about 20 s for all nine): one, two and nested sections; a reader that
+registers during the grace period; two readers; a reader that exits during it; an orphan; two updaters; a polled
+grace period. Each mistake put into the core by hand, and how many models fail:
+
+| Mistake | Models that fail |
+|---|---|
+| no fence after a reader's store | 8: all but the orphan |
+| the updater does not wait for readers | 8: all but the orphan |
+| no fences around the count's increment, itself relaxed | 9 |
+| the store that ends a section relaxed | 8 |
+| `gone` and the store before it relaxed | 8 |
+| `gone` never set | 2: exits, registers late |
+| orphans not waited for, or no fence after an orphan's count | 1: the orphan |
+| two grace periods at once | 1: two updaters |
+| `next()` names the running grace period, or `is_done()` relaxed | 1: polled |
+| the store that begins a section relaxed | **none** |
+
+- **Found:** an orphan's count (a read section on a thread whose thread-locals are gone) had no fence after it. On
+  x86 the locked increment is one; on a weaker machine the updater could miss the reader. It has one now.
+- **The store that begins a section is Release.** An updater may see only this store, not the 0 that ended the
+  section before. By C++20's rules a relaxed store would then not order that earlier section before the updater;
+  loom is more lenient and accepts it (last row). So the choice rests on the rules, not on a test. Free on x86.
+
+**Stress** (`rcu_tests.rs`, ignored, release mode, under Wine on 4 cores of x86). Time until a mistake was noticed, ten runs
+each: the updater does not wait, 8 to 18 ms; callbacks run early, 17 to 35 ms; no reader fence, 0.4 to 7.5 s. So it
+runs 800 s, more than 100 times the slowest. It covers those three and the length of the reader list; it says nothing
+of weaker machines, where more reorderings are possible: that is loom's part.
+
+**Threads that exit:** 10,000 threads beside back-to-back grace periods leave the reader list empty. With the former
+`try_lock` in the destructor, 6,319 of them stayed.

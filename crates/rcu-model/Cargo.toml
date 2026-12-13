@@ -1,0 +1,37 @@
+# Loom models of the port's RCU (os/windows_user/urcu_core.rs). Not a member of
+# the root workspace: it includes that file from bcachefs-tools/, which exists
+# only after scripts/apply-patches.sh. Not a member of upstream's either, so
+# that loom stays out of its lockfile.
+[package]
+name = "rcu-model"
+version = "0.1.0"
+description = "loom models of the Windows port's RCU"
+edition = "2024"
+rust-version = "1.89"
+license = "GPL-2.0-only"
+repository = "https://github.com/windwerfer/winbcachefs"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+loom = "0.7.3"
+
+# The models explore every interleaving: minutes unoptimised.
+[profile.test]
+opt-level = 3
+
+# The root workspace's lints (Cargo.toml there), which a crate outside it
+# cannot inherit.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+too_many_lines = "warn"
+too_many_arguments = "deny"
