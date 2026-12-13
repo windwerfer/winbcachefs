@@ -5,13 +5,16 @@ checksum made again: hostile and unclean variants of a corpus image (docs/harden
 Offsets are struct bch_sb's at upstream 11c35f7 (fs/format.rs): csum 0, version 16, version_min 18,
 u64s 124, flags[0] 144 (clean: bit 1, csum_type: bits 2-7), flags[5] 184 (version_incompat:
 bits 32-47, version_incompat_allowed: bits 48-63), features[0..2] 208, layout 240
-(nr_superblocks at +18, sb_offset[] at +24, in sectors), fields from 752. Only crc32c_nonzero
+(nr_superblocks at +18, sb_offset[] at +24, in sectors), fields from 752, each starting with its
+u64s and type (crypt: type 2, its kdf_flags at +16, scrypt's N, r and p as 16-bit powers of two). Only crc32c_nonzero
 (type 1, the default) is recomputed; any other type is refused, not guessed.
 """
 
 import struct
 
 SB_OFFSET = 4096
+SB_FIELDS = 752
+SB_FIELD_CRYPT = 2
 CSUM_CRC32C_NONZERO = 1
 
 
@@ -50,7 +53,7 @@ def csum_type(d, o):
 
 def checksum(d, o):
     u64s = struct.unpack_from("<I", d, o + 124)[0]
-    return crc32c(d[o + 16:o + 752 + u64s * 8])
+    return crc32c(d[o + 16:o + SB_FIELDS + u64s * 8])
 
 
 def fields(path):
@@ -105,4 +108,20 @@ def set_feature(path, bit):
     def change(d, o):
         off = o + 208 + 8 * (bit // 64)
         struct.pack_into("<Q", d, off, struct.unpack_from("<Q", d, off)[0] | 1 << (bit % 64))
+    patch(path, change)
+
+
+def set_scrypt_n(path, log2):
+    """scrypt's N for the passphrase's key: 2^@log2."""
+    def change(d, o):
+        at, end = o + SB_FIELDS, o + SB_FIELDS + struct.unpack_from("<I", d, o + 124)[0] * 8
+        while at < end:
+            u64s, kind = struct.unpack_from("<II", d, at)
+            if kind == SB_FIELD_CRYPT:
+                struct.pack_into("<H", d, at + 16, log2)
+                return
+            if not u64s:
+                break
+            at += u64s * 8
+        raise ValueError("%s: no crypt field in the superblock at %d" % (path, o))
     patch(path, change)

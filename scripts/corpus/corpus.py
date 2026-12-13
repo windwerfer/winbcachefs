@@ -27,12 +27,15 @@ kill lands varies, so that row is judged against the Linux build, not the genera
 import hashlib
 import json
 import os
+import pty
 import re
 import random
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 sys.dont_write_bytecode = True  # nothing written next to the scripts
@@ -43,6 +46,7 @@ import trees  # noqa: E402
 from trees import esc  # noqa: E402
 
 LOST_FOUND = b"lost+found"
+OPEN_REFUSED = 4  # bcw-core error.rs Class::Open
 # bcw's exit codes for a clean failure (bcw-core error.rs Class::CODES)
 CLEAN_CODES = {0, 2, 3, 4, 5, 6, 7, 8}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,6 +56,7 @@ MANIFEST_INLINE_MAX = 500
 MIN_SUPER_LINES = 20  # an oracle show-super shorter than this printed an error, not a superblock
 # upstream src/bcachefs.rs warns about the host kernel (no CONFIG_RUST), not about the image
 ORACLE_HOST_WARNING = ("WARNING:", "         please")
+PASSPHRASE = b"test-only passphrase\n"  # no secret: it protects generated trees
 KILL_AFTER = 0.4  # seconds into the unclean row's format, about a third of its run here
 
 
@@ -60,12 +65,18 @@ def R(kind, fmt=(), export=True, **kw):
     writer (needs the corpus writer), devices (image files), empty (formatted without a tree),
     unclean (the writer killed mid-format), aliases (casefolded lookups), dirents_min (nodes),
     tree (the row whose seed and manifest it takes, when not its own), fmt_dev (format arguments
-    before each device)."""
+    before each device), extents (patterns the oracle's `list -b extents` must show, else the row
+    tests nothing), locked (filled with its key in the clear, then locked with PASSPHRASE)."""
     spec = dict(kind=kind, fmt=list(fmt), export=export, writer=False, devices=1, empty=False,
-                unclean=False, aliases=False, dirents_min=0, tree=None, fmt_dev=[])
+                unclean=False, aliases=False, dirents_min=0, tree=None, fmt_dev=[],
+                extents=[], locked=False)
     spec.update(kw)
     return spec
 
+
+# format's own passphrase options leave the tree out (docs/gaps.md G11): lock() adds the passphrase.
+ENCRYPTED = ["--encrypted", "--no_passphrase"]
+CHACHA20 = rb"csum chacha20_poly1305"
 
 # Old milestones of docs/contracts/on-disk-format.md: upstream's format refuses --version with
 # --source ("populating ... upgrades it to the current version"), so those images are empty and
@@ -76,15 +87,19 @@ ROWS = {
     "v1.40-plain": R("plain"),
     # The pure oracle panics writing lz4 or gzip at 11c35f7 (docs/gaps.md G6): the corpus writer
     # (the pin plus writer-fix.patch) writes them, the pure oracle reads them.
-    "compress-lz4": R("compressible", ["--compression=lz4"], writer=True),
-    "compress-gzip": R("compressible", ["--compression=gzip"], writer=True),
-    "compress-zstd": R("compressible", ["--compression=zstd"]),
+    "compress-lz4": R("compressible", ["--compression=lz4"], writer=True, extents=[rb"compress lz4\b"]),
+    "compress-gzip": R("compressible", ["--compression=gzip"], writer=True, extents=[rb"compress gzip\b"]),
+    "compress-zstd": R("compressible", ["--compression=zstd"], extents=[rb"compress zstd\b"]),
     "names": R("names", export=False),
     **{"v%s-empty" % v: R("empty", ["--version=" + v], empty=True) for v in OLD_VERSIONS},
     "unclean": R("many", unclean=True),
     "casefold": R("casefold", ["--casefold"], aliases=True),
     "big-dir": R("bigdir", dirents_min=2),
     "multi-2dev": R("plain", devices=2),
+    "encrypted": R("plain", ENCRYPTED, tree="v1.40-plain", locked=True, extents=[CHACHA20]),
+    "encrypted-zstd": R("compressible", ENCRYPTED + ["--compression=zstd"], tree="compress-zstd", locked=True,
+                        extents=[CHACHA20, rb"compress zstd\b"]),
+    "encrypted-big-dir": R("bigdir", ENCRYPTED, tree="big-dir", dirents_min=2, locked=True, extents=[CHACHA20]),
 }
 
 # The rows on real partitions (scripts/corpus/realdev.py), never built as images by check.
@@ -104,8 +119,8 @@ DEVICE_ROWS = {
 SPECS = {**ROWS, **DEVICE_ROWS}
 
 # CI's rows (docs/development.md): each deterministic, needing no writer, and one per code path;
-# the refusal rows are made from v1.40-plain.
-SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev")
+# the refusal rows are made from v1.40-plain and encrypted.
+SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted")
 
 # Refusal rows (SAFE-5): a copy of a built row's image with its superblock changed. Every command
 # must exit with @code and say @msg, Wine and Linux alike; nothing may hang or crash. A newer minor
@@ -125,6 +140,9 @@ REFUSALS = {
     # The clean bit cleared on a cleanly written image: its journal holds nothing, so the btree
     # roots are gone (docs/contracts/test-images.md).
     "clean-bit-cleared": ("v1.40-plain", superblock.clear_clean, 6, rb"inode 1:4096", "refused_damaged"),
+    # scrypt's N 2^40: its memory cannot be had, and an allocation that fails aborts
+    "scrypt-huge": ("encrypted", lambda p: superblock.set_scrypt_n(p, 40), 4, rb"scrypt parameters",
+                    "refused_damaged"),
 }
 
 
@@ -156,6 +174,17 @@ def run_format(cmd):
         raise RuntimeError("format exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
 
 
+def lock(oracle, targets):
+    """PASSPHRASE set on a filesystem formatted with its key in the clear."""
+    r = run([oracle, "set-passphrase"] + targets, secret=PASSPHRASE)
+    if r.returncode:
+        raise RuntimeError("set-passphrase exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
+
+
+def secret(row):
+    return PASSPHRASE if SPECS[row]["locked"] else b""
+
+
 def build(row, d, oracle):
     """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
     spec = ROWS[row]
@@ -176,6 +205,8 @@ def build(row, d, oracle):
             raise RuntimeError("the format finished before it was killed: the image is clean")
     else:
         run_format(cmd)
+    if spec["locked"]:
+        lock(oracle, imgs)
     return imgs, m
 
 
@@ -230,9 +261,11 @@ class Tally:
         return ok
 
 
-def run(cmd, timeout=600):
-    """No stdin: upstream's tools would wait there for an encrypted filesystem's passphrase."""
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+def run(cmd, timeout=600, secret=b""):
+    """@secret on stdin, where bcw and upstream's tools read a locked filesystem's passphrase; without
+    one /dev/null, so they never wait for it."""
+    given = {"input": secret} if secret else {"stdin": subprocess.DEVNULL}
+    return subprocess.run(cmd, capture_output=True, timeout=timeout, **given)
 
 
 def sha(b):
@@ -274,10 +307,10 @@ def compare_generator(t, row, m, listing):
 
 def check_super(t, row, imgs, oracle, exe):
     """bcw's show-super is the oracle's, member by member, down to the oracle's device list."""
-    ws = run(["wine", exe, "show-super", arg(imgs, True)])
+    ws = run(["wine", exe, "show-super", arg(imgs, True)], secret=secret(row))
     want = []
     for img in imgs:
-        o = run([oracle, "show-super", img]).stdout.decode().splitlines()
+        o = run([oracle, "show-super", img], secret=secret(row)).stdout.decode().splitlines()
         o = [line for line in o if not line.startswith(ORACLE_HOST_WARNING)]
         k = next((i for i, line in enumerate(o) if re.match(r"Device \d+:", line)), len(o))
         want += o[:k]
@@ -286,8 +319,9 @@ def check_super(t, row, imgs, oracle, exe):
 
 
 def cat_both(t, row, imgs, native, exe, p, want):
-    a = esc(p)
-    wc, nc = run(["wine", exe, "cat", arg(imgs, True), a]), run([native, "cat", arg(imgs, False), a])
+    a, key = esc(p), secret(row)
+    wc = run(["wine", exe, "cat", arg(imgs, True), a], secret=key)
+    nc = run([native, "cat", arg(imgs, False), a], secret=key)
     return t.check(wc.returncode == 0 and sha(wc.stdout) == want == sha(nc.stdout),
                    "%s: cat %r: exit %d, %s" % (row, p, wc.returncode, wc.stderr[-300:]))
 
@@ -307,7 +341,7 @@ def check_data(t, row, imgs, m, listing, native, exe, work):
     spec, ok = SPECS[row], True
     out = os.path.join(work, row + ".export")
     shutil.rmtree(out, ignore_errors=True)
-    we = run(["wine", exe, "export", arg(imgs, True), out])
+    we = run(["wine", exe, "export", arg(imgs, True), out], secret=secret(row))
     files = sorted(p for p, e in m.items() if e["kind"] == "f")
     if spec["unclean"]:
         # what the kill left: Windows against Linux, file by file
@@ -345,7 +379,8 @@ def check_data(t, row, imgs, m, listing, native, exe, work):
 def check_row(t, row, imgs, m, oracle, native, exe, work):
     spec = SPECS[row]
     res = {"list": True, "hash": True, "super": True, "refused": None, "extra": True}
-    wl, nl = run(["wine", exe, "list", "-R", arg(imgs, True)]), run([native, "list", "-R", arg(imgs, False)])
+    wl = run(["wine", exe, "list", "-R", arg(imgs, True)], secret=secret(row))
+    nl = run([native, "list", "-R", arg(imgs, False)], secret=secret(row))
     res["list"] &= t.check(wl.returncode == 0, "%s: wine list exit %d: %s" % (row, wl.returncode, wl.stderr[-500:]))
     same = mask_fresh(wl.stdout) == mask_fresh(nl.stdout) if spec["empty"] else wl.stdout == nl.stdout
     res["list"] &= t.check(same and nl.returncode == 0, "%s: wine and native listings differ" % row)
@@ -359,17 +394,98 @@ def check_row(t, row, imgs, m, oracle, native, exe, work):
                                 and re.search(rb"Journal keys: [1-9]", r.stderr) is not None,
                                 "%s: not opened as unclean with journal keys to overlay" % row)
     if spec["dirents_min"]:
-        r = run([oracle, "list", "-b", "dirents", "-m", "nodes"] + imgs)
+        r = run([oracle, "list", "-b", "dirents", "-m", "nodes"] + imgs, secret=secret(row))
         n = r.stdout.count(b"type btree_ptr")
         res["extra"] &= t.check(n >= spec["dirents_min"], "%s: dirents in %d btree nodes, want %d or more"
                                 % (row, n, spec["dirents_min"]))
     return res
 
 
-def compressed_extents(oracle, imgs, algo):
-    """Whether the image really holds extents of @algo: else the row tests nothing."""
-    r = run([oracle, "list", "-b", "extents"] + imgs)
-    return re.search(rb"compress %s\b" % algo.encode(), r.stdout) is not None
+def check_extents(t, row, imgs, oracle):
+    """The image really holds the extents the row is named for."""
+    good = True
+    if SPECS[row]["extents"]:
+        r = run([oracle, "list", "-b", "extents"] + imgs, secret=secret(row))
+        for want in SPECS[row]["extents"]:
+            good &= t.check(re.search(want, r.stdout) is not None, "%s: no extent shows %r" % (row, want))
+    return good
+
+
+def type_passphrases(cmd, lines, timeout=120):
+    """@cmd on a terminal of its own (under Wine, Wine's console on it), each of @lines typed at a
+    prompt of its own once the terminal's echo is off (Wine turns it off as the read begins, after
+    the prompt): its exit code, its stdout (a pipe) and all the terminal showed."""
+    terminal, stdio = pty.openpty()
+    p = subprocess.Popen(cmd, stdin=stdio, stdout=subprocess.PIPE, stderr=stdio, start_new_session=True)
+    shown, typed, deadline = b"", 0, time.monotonic() + timeout
+    try:
+        while p.poll() is None or select.select([terminal], [], [], 0)[0]:
+            if time.monotonic() > deadline:
+                return "timeout", b"", shown
+            if select.select([terminal], [], [], 0.05)[0]:
+                shown += os.read(terminal, 1 << 16)
+            echo = termios.tcgetattr(stdio)[3] & termios.ECHO
+            if typed < len(lines) and shown.count(b"Enter passphrase:") > typed and not echo:
+                os.write(terminal, lines[typed].strip() + b"\r")
+                typed += 1
+        return p.returncode, p.stdout.read(), shown
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+        os.close(stdio)
+        os.close(terminal)
+
+
+def check_console(t, row, imgs, native, exe):
+    """At a terminal: asked again after a wrong passphrase, nothing typed is shown, then opened."""
+    wrong, good, outs = b"wrong " + PASSPHRASE, True, []
+    for name, cmd in (("wine", ["wine", exe, "list", arg(imgs, True)]), ("native", [native, "list", arg(imgs, False)])):
+        code, out, shown = type_passphrases(cmd, [wrong, PASSPHRASE])
+        outs.append(out)
+        good &= t.check(code == 0 and out and shown.count(b"Enter passphrase:") == 2
+                        and shown.count(b"incorrect passphrase") == 1, "%s: %s at a terminal: exit %s" % (row, name, code))
+        good &= t.check(PASSPHRASE.strip() not in shown, "%s: %s: the terminal showed the passphrase" % (row, name))
+    return good & t.check(outs[0] == outs[1], "%s: the listings read at a terminal differ" % row)
+
+
+def check_locked(t, row, imgs, oracle, native, exe, work):
+    """Without the passphrase, or with a wrong one, every command is refused by exit code and in
+    words, as the oracle's show-super refuses; with it in a file, the filesystem opens. No output
+    holds the passphrase."""
+    out, files = os.path.join(work, row + ".locked"), {}
+    for name, line in (("right", PASSPHRASE), ("wrong", b"wrong " + PASSPHRASE)):
+        files[name] = os.path.join(work, name + ".passphrase")
+        with open(files[name], "wb") as f:
+            f.write(line)
+    good, seen = True, []
+
+    def both(cmd, options, key):
+        w = run(["wine", exe] + [c.format(imgs=arg(imgs, True)) for c in cmd] + options, secret=key)
+        n = run([native] + [c.format(imgs=arg(imgs, False)) for c in cmd] + options, secret=key)
+        seen.extend((w.stdout, w.stderr, n.stdout, n.stderr))
+        return w, n
+
+    for what, options, key, msg in (
+            ("no passphrase", [], b"", b"no_encryption_key"),
+            ("a wrong passphrase", [], b"wrong " + PASSPHRASE, b"ENOKEY_passphrase_rejected"),
+            ("a wrong passphrase file", ["--passphrase-file", files["wrong"]], b"", b"incorrect passphrase")):
+        for cmd in (["show-super", "{imgs}"], ["list", "-R", "{imgs}"], ["cat", "{imgs}", "any"],
+                    ["export", "{imgs}", out]):
+            w, n = both(cmd, options, key)
+            good &= t.check(w.returncode == OPEN_REFUSED == n.returncode and not w.stdout and not os.path.exists(out)
+                            and msg in w.stderr,
+                            "%s: %s, %s: exit %d (native %d), want %d and %r"
+                            % (row, cmd[0], what, w.returncode, n.returncode, OPEN_REFUSED, msg))
+    for what, key, msg in (("no passphrase", b"", b"no_encryption_key"),
+                           ("a wrong passphrase", b"wrong " + PASSPHRASE, b"ENOKEY_passphrase_rejected")):
+        o = run([oracle, "show-super"] + imgs, secret=key)
+        good &= t.check(o.returncode != 0 and msg in o.stderr, "%s: the oracle's show-super, %s: exit %d"
+                        % (row, what, o.returncode))
+    w, n = both(["list", "-R", "{imgs}"], ["--passphrase-file", files["right"]], b"")
+    good &= t.check(w.returncode == 0 == n.returncode and w.stdout and w.stdout == n.stdout,
+                    "%s: list with a passphrase file: exit %d (native %d)" % (row, w.returncode, n.returncode))
+    return good & t.check(not any(PASSPHRASE.strip() in s for s in seen), "%s: the passphrase was printed" % row)
 
 
 def write_results(path, values, comment):
@@ -452,7 +568,7 @@ def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS))
     t = Tally()
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0, "images_unchanged": 0, "old_version_rows": 0,
-              "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0,
+              "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0, "encrypted_rows": 0,
               "refused_future": 0, "future_compatible_read": 0,
               "refused_damaged": 0, "output_limited": 0}
     for row in rows:
@@ -474,12 +590,13 @@ def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS))
         counts["images"] += 1
         t.check(manifest_matches(row, d), "%s: the generated manifest differs from scripts/corpus/manifests/%s"
                 % (row, row))
-        if row.startswith("compress-"):
-            algo = row.split("-", 1)[1]
-            if t.check(compressed_extents(oracle, imgs, algo), "%s: no %s extents in the image" % (row, algo)):
-                counts["compressed_rows_verified"] += 1
+        held = check_extents(t, row, imgs, oracle)
+        counts["compressed_rows_verified"] += held and any(b"compress" in e for e in spec["extents"])
         before = [file_sha(i) for i in imgs]
         r = check_row(t, row, imgs, m, oracle, native, exe, work)
+        if spec["locked"]:
+            r["extra"] &= held & check_locked(t, row, imgs, oracle, native, exe, d)
+            r["extra"] &= check_console(t, row, imgs, native, exe)
         unchanged = t.check([file_sha(i) for i in imgs] == before, "%s: the reads changed the image" % row)
         counts["images_unchanged"] += unchanged
         counts["list_match"] += r["list"]
@@ -488,7 +605,7 @@ def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS))
         counts["refused_correctly"] += bool(r["refused"])
         whole = r["list"] and r["hash"] and r["super"] and r["extra"] and unchanged
         for flag, key in (("empty", "old_version_rows"), ("unclean", "unclean_rows"), ("aliases", "casefold_rows"),
-                          ("dirents_min", "big_dir_rows")):
+                          ("dirents_min", "big_dir_rows"), ("locked", "encrypted_rows")):
             counts[key] += bool(spec[flag]) and whole
         counts["multi_device_rows"] += spec["devices"] > 1 and whole
         print("%-14s list %s  data %s  show-super %s  unchanged %s%s" % (
@@ -534,13 +651,13 @@ def mutate(src, dst, how):
             f.write(bytes([b[0] ^ (1 << (bit % 8))]))
 
 
-def hostile_one(exe, imgs, scratch, timeout):
+def hostile_one(exe, imgs, scratch, timeout, key):
     """'clean', or 'crash'/'hang' and what was seen."""
     out = os.path.join(scratch, "out")
     for cmd in (["list", "-R", arg(imgs, True)], ["export", arg(imgs, True), out]):
         shutil.rmtree(out, ignore_errors=True)
         try:
-            r = run(["wine", exe] + cmd, timeout=timeout)
+            r = run(["wine", exe] + cmd, timeout=timeout, secret=key)
         except subprocess.TimeoutExpired as e:
             subprocess.run(["wineserver", "-k"], capture_output=True)
             return "hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr))
@@ -584,7 +701,7 @@ def hostile_shard(row, imgs, exe, scratch, timeout):
         v = os.path.join(scratch, "v.img")
         mutate(imgs[0], v, how)
         s["variants"] += 1
-        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout)
+        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout, secret(row))
         if what:
             s["bad"].append("%s/%s %s" % (row, name, what))
         s[worst] += 1
