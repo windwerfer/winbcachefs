@@ -249,3 +249,9 @@ linked or shipped with it. We write our own FFI in a front-end crate and do not 
 `winfsp-sys` crates (GPL-3.0, no exception). The owner considers the exception sufficient and asks no
 written confirmation from the author. A WinFsp replacement of our own (a signed kernel driver) is out
 of scope unless WinFsp stops being maintained.
+
+## 2026-12-13 (adopted): weekly usage cap 0.40
+
+On the owner's decision (via the manager): the weekly Claude usage cap is 0.40 (was 0.80), the default
+WC in scripts/run-gated.sh. The five-hour rules are unchanged: start below 0.60, stop at 0.80,
+wrap-up cut at 0.90.

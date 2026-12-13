@@ -30,7 +30,7 @@ Upstream `bcachefs-tools` was cloned shallowly (gitignored) to
   (`/workspace/mw-release-notes/run-gated.sh`). An earlier loop used
   `--permission-mode acceptEdits` plus an explicit `allowedTools` list
   (`/home/box/claude-loop/run.sh`).
-- Usage gating: weekly cap default **0.80**; start only if five-hour
+- Usage gating: weekly cap default **0.40**; start only if five-hour
   utilization is below **0.60**; a session is assumed to use ~20% of the
   five-hour window (`run-gated.sh`, `rules-common.md`).
 - `cargo xtask ci` as a single gate; report only what actually ran;

@@ -10,8 +10,8 @@
 #   run-gated.sh <name> <prompt-file>
 #
 # Environment
-#   WEEKLY_CAP         seven_day start/stop cap. Default 0.80. Only applied
-#                      while now < CAP_UNTIL_EPOCH (otherwise 0.80).
+#   WEEKLY_CAP         seven_day start/stop cap. Default 0.40. Only applied
+#                      while now < CAP_UNTIL_EPOCH (otherwise 0.40).
 #   CAP_UNTIL_EPOCH    unix time; required for WEEKLY_CAP to take effect.
 #   FIVE_START         do not start if five_hour >= this. Default 0.60.
 #   FIVE_STOP          end the session if five_hour >= this. Default 0.80.
@@ -67,7 +67,7 @@ N=${1:?name}
 PR=${2:?prompt-file}
 ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 OUT=$ROOT/prompts
-WC=0.80
+WC=0.40
 if [ -n "${WEEKLY_CAP:-}" ] && [ -n "${CAP_UNTIL_EPOCH:-}" ] && [ "$(date +%s)" -lt "$CAP_UNTIL_EPOCH" ]; then
   WC=$WEEKLY_CAP
 fi

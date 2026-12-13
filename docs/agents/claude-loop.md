@@ -11,7 +11,7 @@ permissions, adapted for filesystem work.
 - **The manager writes the prompt, starts the run, verifies, and
   pushes.** Claude does not push.
 - **Usage is gated** before start and watched during the session, by
-  `scripts/run-gated.sh`. Default weekly cap 0.80; start only if
+  `scripts/run-gated.sh`. Default weekly cap 0.40; start only if
   five-hour utilization is below 0.60. While the session runs, a
   watchdog stops it at 80% of the five-hour window (or at the weekly
   cap) and resumes the same session for a short wrap-up. The manager
@@ -159,8 +159,8 @@ numbers, a timestamp, and the stop reason.
 
 | Variable | Default | Role |
 |---|---|---|
-| `WEEKLY_CAP` | 0.80 | seven_day cap for start and stop; only applied while `now < CAP_UNTIL_EPOCH` |
-| `CAP_UNTIL_EPOCH` | unset | required for `WEEKLY_CAP` to take effect; otherwise the cap is 0.80 |
+| `WEEKLY_CAP` | 0.40 | seven_day cap for start and stop; only applied while `now < CAP_UNTIL_EPOCH` |
+| `CAP_UNTIL_EPOCH` | unset | required for `WEEKLY_CAP` to take effect; otherwise the cap is 0.40 |
 | `FIVE_START` | 0.60 | do not start if `five_hour` is already at or above this |
 | `FIVE_STOP` | 0.80 | end the session at this five-hour utilization. `FIVE_STOP=0.85` is allowed only for sessions the manager knows will be small |
 | `FIVE_WRAPUP_STOP` | 0.90 | kill the wrap-up at this five-hour utilization |
