@@ -61,12 +61,14 @@ clone's, `crates/bcw`'s and `fuzz`'s lockfiles (`cargo audit`, 2026-12-07):
 |---|---|---|---|---|
 | RUSTSEC-2026-0385 | `ctutils` 0.4.2 | vulnerability (non-constant-time masks) | >= 0.4.4 | bumped to 0.4.4 in the lock patch and our two lockfiles |
 | RUSTSEC-2026-0486 | `rustix` 1.1.4 | unsound (xattr, zero-length buffer) | >= 1.1.6 | bumped to 1.1.6 likewise |
+| RUSTSEC-2026-0649, -0650, -0659 | `serde_json` 1.0.150 | vulnerability | >= 1.0.157 (-0659: 1.0.156) | bumped to 1.0.157 in the lock patch, 2026-12-13; upstream's CLI only, not in `bcw` |
 | RUSTSEC-2026-0543 | `chrono` 0.4.45 | unmaintained (warning) | none | upstream's CLI only, not in `bcw`; left |
 | RUSTSEC-2024-0436 | `paste` 1.0.15 | unmaintained (warning) | none | upstream's; left |
 | (yanked) | `clipboard-win` 5.4.1 | yanked (warning) | none | upstream's CLI (`rustyline`) only; left |
 
-The two bumps are one-line lockfile moves (`cargo update -p ctutils --precise 0.4.4`,
-`cargo update -p rustix@1.1.4 --precise 1.1.6`), patch releases with no new dependencies, licences
-already allowed (Apache-2.0 OR MIT; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT), MSRV 1.87
-and 1.65. They widen upstream's lock in the series by two entries; the audit ignores that used to
+The three bumps are one-entry lockfile moves (`cargo update -p ctutils --precise 0.4.4`,
+`cargo update -p rustix@1.1.4 --precise 1.1.6`, `cargo update -p serde_json --precise 1.0.157`), patch
+releases with no new dependencies, licences already allowed (Apache-2.0 OR MIT; Apache-2.0 WITH
+LLVM-exception OR Apache-2.0 OR MIT; MIT OR Apache-2.0), MSRV 1.87, 1.65 and 1.71. They widen
+upstream's lock in the series by three entries; the audit ignores that used to
 cover them (docs/gaps.md G17) are gone. ctutils 0.4.9 is newer but is not needed for the fix.
