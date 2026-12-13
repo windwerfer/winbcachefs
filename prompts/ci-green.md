@@ -13,7 +13,7 @@ or tmux sessions.
 ## Read first
 AGENTS.md (rules, esp. sections 1, 4, 5, 6), HANDOFF.md top section, docs/gaps.md,
 docs/development.md, docs/agents/layout.md, log/devlog.md, deny.toml, and the workflows:
-.github/workflows/{ci,build,audit}.yml. The four failures are on 76146d0:
+.github/workflows/{ci,build,audit}.yml. The four failures are on 67a23db:
   CI:    https://github.com/windwerfer/winbcachefs/actions/runs/47619814212
   Build: https://github.com/windwerfer/winbcachefs/actions/runs/47619814214
 You have no web tool; the symptoms are spelled out below. Do not install packages or use
@@ -28,7 +28,7 @@ If a system package, licence, or other owner decision is needed, do not work aro
 record it and use NEED_MANAGER.
 
 ## Goal (definition of done)
-Fix these four CI failures on 76146d0 and leave everything else alone. Main must not stay
+Fix these four CI failures on 67a23db and leave everything else alone. Main must not stay
 red for wiring or for known, documented upstream/stub issues. Do not fake green: do not
 hide unknown failures, and do not silently disable auditing.
 

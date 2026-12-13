@@ -16,8 +16,8 @@ top one, do not add new ones) and one devlog entry, no revision tables.
 
 ## Read first
 HANDOFF.md: ONLY its top note ("Update after the stop") is current. The "Uncommitted" section below
-it is out of date: everything it lists was committed (9b033a3, 3ede293, 96b8b55 and the CI fixes up
-to 5bbf767, all green on GitHub). The tree is clean at 0d0d0a1. Then prompts/phase1-slice3b.md (the
+it is out of date: everything it lists was committed (1ace8a8, bfaaaaf, ba471ac and the CI fixes up
+to 9c54736, all green on GitHub). The tree is clean at 989e2cb. Then prompts/phase1-slice3b.md (the
 full brief; its steps D and E, rules, environment, local gates and the owner's quality direction
 apply unchanged), docs/contracts/code-quality.md, AGENTS.md, docs/agents/{claude-loop,decisions,layout}.md,
 log/devlog.md.

@@ -345,7 +345,7 @@ them after every upstream rebase and drop the ones that no longer apply.
     The other jobs never format.
   - On 26.04, Wine 10 installs `wineserver` in `/usr/lib/x86_64-linux-gnu/wine`, not `/usr/bin`,
     so the job adds that directory to `PATH` for `wineserver -w` and `corpus.py`'s `wineserver -k`
-    (e45b7ff). Goes away when Ubuntu's package links it into `/usr/bin` again.
+    (7c787c2). Goes away when Ubuntu's package links it into `/usr/bin` again.
   - `update-alternatives ... x86_64-w64-mingw32-gcc-posix`: Rust's std for windows-gnu needs the
     posix-threads MinGW (winpthreads); Ubuntu's default alternative is the win32-threads one.
   - `-C target-feature=+crt-static` for windows-gnu: bcw.exe and the test binaries then run under

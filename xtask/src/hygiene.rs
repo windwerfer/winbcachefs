@@ -27,7 +27,7 @@ pub const IDENTITIES: &[Identity] = &[
         author: "windwerfer <windwerfer@gmail.com>",
         until: None,
     },
-    // the agents' identity up to 79001d7
+    // the agents' identity up to c9055ca
     Identity {
         author: "Thomas Grok Bot Barth <windwerfer@gmail.com>",
         until: Some(1_797_183_518),

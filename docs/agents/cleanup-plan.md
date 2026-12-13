@@ -1,7 +1,7 @@
 # Cleanup plan (proposal, 2026-12-13)
 
-Step 1 of the cleanup: the 14 points of the outside review (made on 39194a3, 2026-12-07) checked against
-the tree at b1e2b44, with a proposed fix for each. **Nothing here is implemented or decided.** Effort is
+Step 1 of the cleanup: the 14 points of the outside review (made on a167371, 2026-12-07) checked against
+the tree at ff27ef4, with a proposed fix for each. **Nothing here is implemented or decided.** Effort is
 agent session size: S under 30 min, M one session, L several. "Upstream diff" means lines outside
 `os/windows_user`, against the pin 11c35f7.
 
@@ -433,8 +433,8 @@ I recommend A unless B is true in practice (decision 7).
 
 ```text
 $ cargo xtask verify --range origin/main..HEAD
-verify: FAIL commit b1e2b44f86: author is 'windwerfer <...>', expected 'Thomas Grok Bot Barth <...>'
-verify: FAIL commit 4c99875e17: author is 'Thomas Barth <...>', expected 'Thomas Grok Bot Barth <...>'
+verify: FAIL commit ff27ef4b3f: author is 'windwerfer <...>', expected 'Thomas Grok Bot Barth <...>'
+verify: FAIL commit b1b60b2d22: author is 'Thomas Barth <...>', expected 'Thomas Grok Bot Barth <...>'
 ```
 
 | Where | Change |
@@ -451,9 +451,9 @@ verify: FAIL commit 4c99875e17: author is 'Thomas Barth <...>', expected 'Thomas
 | `/var/tmp/bcw/env.sh`, outside the repository | exports the old name: a session that sources it commits under it |
 
 `docs/contracts/` has no hit. For the gate I recommend: required is `Thomas Barth <windwerfer@gmail.com>`; a second
-list allows `windwerfer <windwerfer@gmail.com>`, the owner's own commits by hand (b1e2b44 is one, and history is not
-rewritten). The old name is not needed: `origin/main` here is at 79001d7, so no old-name commit is unpushed.
-The alternative is that the owner sets `git config user.name "Thomas Barth"`; b1e2b44 still needs the exception.
+list allows `windwerfer <windwerfer@gmail.com>`, the owner's own commits by hand (ff27ef4 is one, and history is not
+rewritten). The old name is not needed: `origin/main` here is at c9055ca, so no old-name commit is unpushed.
+The alternative is that the owner sets `git config user.name "Thomas Barth"`; ff27ef4 still needs the exception.
 
 - **Proof:** the command above passes; a hygiene test accepts the new name and refuses the old.
 - **Effort S, risk low. First of all.**

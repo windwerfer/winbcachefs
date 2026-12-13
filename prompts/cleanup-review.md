@@ -9,7 +9,7 @@ leave half-done work uncommitted and listed in HANDOFF; never `git stash`. Do no
 touch scripts/run-gated.sh. The weekly usage cap is 0.40: be economical, read what each point needs and no more.
 
 ## What this session is, and is not
-An outside review (by the owner's own Claude, on state 39194a3 from 2026-12-07) found the 14 points below. The
+An outside review (by the owner's own Claude, on state a167371 from 2026-12-07) found the 14 points below. The
 code has moved on since (phase 3, G11, real-device results). **This session only analyses and proposes.**
 - **No code changes. No doc changes except the three files named under Output.** Do not edit os/, patches/,
   crates/, scripts/, README, ROADMAP, AGENTS.md, contracts or the scorecard. Do not "fix the small ones on the

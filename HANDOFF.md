@@ -7,7 +7,7 @@ what is true (A3). The plan is [docs/agents/cleanup-plan.md](docs/agents/cleanup
 ## Done
 - **Step 0:** the nine decisions and the history-file rule are one entry in `docs/agents/decisions.md`.
 - **A1, gate:** `xtask/src/hygiene.rs` has one table, `IDENTITIES`. The old agent name is valid only for commits up to
-  79001d7's commit time, so `git::Commit` carries the time. Tests: agent name, owner's hand-commit name, old name
+  c9055ca's commit time, so `git::Commit` carries the time. Tests: agent name, owner's hand-commit name, old name
   before and after its last commit, wrong names. `verify --range origin/main..HEAD` passes (failed before).
 - **A1, text and D7:** AGENTS.md, README, claude-loop, glossary: the owner pushes; the manager is the owner's assistant.
   `scripts/lib.sh` (`upstream_field`, `export_identity`) serves the four scripts that repeated them. Proof: the series
@@ -40,15 +40,15 @@ python3 -I scripts/corpus/test_corpus.py          # 9 passed
 Engine tests were not run: no Rust of the port changed. No device was touched.
 
 ## Commits
-- 9635d87 Decisions: the cleanup plan is agreed
-- 6a95a3b xtask: accept the new commit identity, the old one only in history
-- 3dc61c3 scripts: one place for the pin's fields and the commit identity
-- c52c4a6 Docs: the new commit identity; the owner pushes
-- 2306dae corpus: an empty unclean listing is a failure, an early kill is built again
-- 3d5da0d Shortcut audit: D7 is fixed
-- eec3ec7 README, ROADMAP, SECURITY: say what is tested and what is not
-- 683e63a Write support is not planned; hour estimates and other projects' names removed
-- cb21a57 History files: neutral words for other projects' names
+- 9a58946 Decisions: the cleanup plan is agreed
+- de3822f xtask: accept the new commit identity, the old one only in history
+- ddc31d2 scripts: one place for the pin's fields and the commit identity
+- 5fbbfe4 Docs: the new commit identity; the owner pushes
+- 0e51b49 corpus: an empty unclean listing is a failure, an early kill is built again
+- fbba3ec Shortcut audit: D7 is fixed
+- 6c727d3 README, ROADMAP, SECURITY: say what is tested and what is not
+- d5edc44 Write support is not planned; hour estimates and other projects' names removed
+- 9bf556c History files: neutral words for other projects' names
 - and the HANDOFF commits
 
 ## Next step
@@ -70,8 +70,8 @@ fixes. No code changed. The plan is [docs/agents/cleanup-plan.md](docs/agents/cl
   hangs the exit under Wine (19 of 20), one that only sets a flag does not (0 of 120); a constructor's panic prints 56
   lines, a plain exit one; a hand-made loom model of the RCU core passes, and fails when its fence or its wait is removed;
   `compare_generator` raises on an empty listing, and kills at 0.12 s or earlier produce one.
-- **`cargo xtask verify --range origin/main..HEAD` fails now:** the gate demands the old commit identity, and 4c99875,
-  b1e2b44 and this session's commit do not have it. Session A1 fixes it.
+- **`cargo xtask verify --range origin/main..HEAD` fails now:** the gate demands the old commit identity, and b1b60b2,
+  ff27ef4 and this session's commit do not have it. Session A1 fixes it.
 - **README.md and SECURITY.md state false things** (no code yet; no code writes to a disk). Session A3.
 
 ## Open
@@ -94,7 +94,7 @@ fixes. No code changed. The plan is [docs/agents/cleanup-plan.md](docs/agents/cl
 ## Verify
 ```sh
 cargo xtask verify                              # only the commit-identity check fails, see above
-git --no-pager log --stat b1e2b44..HEAD           # c6786b4 has the plan, HANDOFF and devlog; the next commit a link fix
+git --no-pager log --stat ff27ef4..HEAD           # f764b56 has the plan, HANDOFF and devlog; the next commit a link fix
 ```
 
 ## Next step
@@ -162,7 +162,7 @@ Ran here (dev container, Wine 10.0): engine tests native 138, Wine 157 plus the 
 patches at the pin gives the tree tested here (`01d80ccf`) and checks for Linux and windows-gnu.
 
 ## Commits
-`baf151a` series, `c4b2ced` bcw, `cbe1e09` corpus rows, `acf2d96` realdev, and the one with these records.
+`79c2928` series, `46c772f` bcw, `4973c11` corpus rows, `12db2f4` realdev, and the one with these records.
 
 ## Next step
 The manager pushes and decides on the hostile rerun. Then raw Windows disks (G4), or the prompt on a real
@@ -228,7 +228,7 @@ series at the pin gives the tree tested here (`d725b97b`). `cargo xtask ci`, `ve
 `roadmap --check`.
 
 ## Commits
-7949a15 (port), bf78432 (realdev.sh and the cases), bffd27f (members left out, lock), faca017 (no stdin), and the commit
+3f3a3a7 (port), c65f138 (realdev.sh and the cases), 1238ca2 (members left out, lock), d5fcb75 (no stdin), and the commit
 with this section (results and records). Nothing uncommitted. Not pushed.
 
 ## Next step
@@ -243,10 +243,10 @@ Brief: phase 1 dependency check: are the dependencies we add ourselves up to dat
 and the Windows tables of the series' last patch, which is 0009, not 0010: the polish folded one).
 
 ## Done
-- d71272f docs/agents/dependencies.md: every direct dependency we add (serde, toml, libfuzzer-sys;
+- 99674b9 docs/agents/dependencies.md: every direct dependency we add (serde, toml, libfuzzer-sys;
   windows-sys, miniz_oxide, ruzstd, crossterm's windows feature) and what they pull in, with locked
   and latest version, compatibility, licence, MSRV, advisories; skipped updates; advisories.
-- 29ef3f4: ctutils 0.4.2 -> 0.4.4 (RUSTSEC-2026-0385,
+- f8b9511: ctutils 0.4.2 -> 0.4.4 (RUSTSEC-2026-0385,
   vulnerability) and rustix 1.1.4 -> 1.1.6 (RUSTSEC-2026-0486, unsound) in the lock patch 0009,
   crates/bcw/Cargo.lock and fuzz/Cargo.lock; the audit ignores in audit.yml, crates/bcw/deny.toml
   and fuzz/deny.toml are gone; G17 rewritten. Fresh-apply tree ee7fd4e88b32e74b79e574b1de92d72638bbf0a7.
@@ -268,7 +268,7 @@ and the Windows tables of the series' last patch, which is 0009, not 0010: the p
 ## After this session (manager, 2026-12-07)
 - Hostile rerun on the polish `bcw.exe` (`/var/tmp/bcw/hostile5`, sha256 0e1401c2...): 15 rows,
   480 variants, 480 clean, 0 crash, 0 hang.
-- CI, Build and CodeQL on `deb3477` were green. The first GitHub TOOL-3 run applied the series
+- CI, Build and CodeQL on `6eca8cf` were green. The first GitHub TOOL-3 run applied the series
   and listed the `os/windows_user` sites (job "Unsafe report" on
   https://github.com/windwerfer/winbcachefs/actions/runs/47771612779).
 - Re-verified after the lockfile bumps: native 138, Wine 154 (+28), bcw 11 native + 11 Wine,
@@ -296,18 +296,18 @@ Brief: the phase 1 polish brief (quality review H1-H3, M1, M6-M8, L*; shortcut a
 W/E items; D1/D2 only if clean; docs).
 
 ## Done (committed)
-- 6d3ab9f H1, H2, M6, M7 (part): Cargo comments move with their deps (linux-keyutils optional behind
+- 397fcb1 H1, H2, M6, M7 (part): Cargo comments move with their deps (linux-keyutils optional behind
   `std` again, as upstream); old 0003 folded into the futex patch: nine patches; messages rewrapped.
-- 4b81665 U1: `scripts/unsafe-report.sh` applies the series at HEAD and in a worktree at the base;
+- 94d507f U1: `scripts/unsafe-report.sh` applies the series at HEAD and in a worktree at the base;
   `cargo xtask unsafe-report --base-dir DIR`; gitlink baseline removed. TOOL-3 done (local run).
-- 3852afa U2, U3 (+ tests): unreadable range fails the commit check; base floors fail on any read
+- 3b13f5c U2, U3 (+ tests): unreadable range fails the commit check; base floors fail on any read
   error, skip only when absent.
-- fac09bf H3: lossless paths: `path_to_cstr()` = `as_encoded_bytes()` (Unix unchanged, upstream's two
+- 7c3fb2a H3: lossless paths: `path_to_cstr()` = `as_encoded_bytes()` (Unix unchanged, upstream's two
   lines become one, no cfg; Windows WTF-8), `os/windows_user/path.rs` decodes WTF-8 for `read_file()`
   and blkdev open; bcw passes image paths the same way. Regression tests fail on the old code.
-- 6c2e2b3 series step 3: D1 (+M3, M4) `os/windows_user/win32.rs` shared by futex.rs and sys.rs via
+- 91af9f6 series step 3: D1 (+M3, M4) `os/windows_user/win32.rs` shared by futex.rs and sys.rs via
   `#[path]`, no upstream edit; M1, M8, M7 rest (libc in fs and futex), L1, L2, L3, L5, L6, L10.
-- b9d54f7 U4, U5, E1, E2, E3, W1, W2, W4.
+- 2194308 U4, U5, E1, E2, E3, W1, W2, W4.
 - Docs commit (this one): decisions.md entry 2026-12-07 (D1 taken without an upstream edit; D2 left
   open), quality-review.md status table, shortcut-audit.md fixed rows, G1 / PORT-0-3 remeasured
   (+121/-46 in 19 upstream files, 0001 alone +85/-28 in 16), SAFE-6 note.
@@ -344,24 +344,24 @@ audit items (D3-D13 tooling de-duplication).
 
 ## Goal
 Brief: prompts/phase1-slice3b.md steps D and E plus the hostile rerun on the final bcw.exe (the
-slice 3b finish brief). Earlier slice 3b state (C4/C5 committed as 9b033a3, 3ede293; CI green on
-5bbf767) is in git; this section replaces the old top note.
+slice 3b finish brief). Earlier slice 3b state (C4/C5 committed as 1ace8a8, bfaaaaf; CI green on
+9c54736) is in git; this section replaces the old top note.
 
 ## Done (committed)
 - D, fixes (each gated; list in docs/agents/shortcut-audit.md "Fixed"):
-  - 08ae8b7 series: prompt.rs EOF blank line, FILE_SHARE_* from windows-sys (new feature
+  - cc52b09 series: prompt.rs EOF blank line, FILE_SHARE_* from windows-sys (new feature
     Win32_Storage_FileSystem in 0010), one EIO arm. Fresh apply tree f838f6f4.
-  - 484760f series: compress.rs copied() once instead of three copies. Fresh apply tree
+  - bebb1e3 series: compress.rs copied() once instead of three copies. Fresh apply tree
     0b40ed3d612a035dfaf165a76df346e638aa1f28 (the current one).
-  - 8309abd bcw: export panicked on Windows for an mtime past FILETIME's end (shown under Wine:
+  - ae0abea bcw: export panicked on Windows for an mtime past FILETIME's end (shown under Wine:
     "overflow when adding duration to SystemTime"); host_time() + regression test.
-  - 6a5c5e0 bcw: SubvolInum::ROOT, kind() once per entry (an error was swallowed).
-  - de21fbb fuzz: clean exits from Class::CODES (exit 8 was reported as a crash).
-  - 49df22b CI/corpus: restating and history comments gone; G17 records the runner workarounds
+  - 406d435 bcw: SubvolInum::ROOT, kind() once per entry (an error was swallowed).
+  - 61994af fuzz: clean exits from Class::CODES (exit 8 was reported as a crash).
+  - 413e3df CI/corpus: restating and history comments gone; G17 records the runner workarounds
     (ubuntu-26.04, Wine 10 wineserver PATH, posix MinGW, crt-static).
-  - c0039a4 docs/agents/shortcut-audit.md (open: U1-U5, D1-D13, W1-W6, E1-E7); TOOL-3 back to
+  - df9930e docs/agents/shortcut-audit.md (open: U1-U5, D1-D13, W1-W6, E1-E7); TOOL-3 back to
     partial: CI's unsafe report never applies the series, so it scans xtask only (U1).
-- E: 8dbf7e2 docs/agents/quality-review.md (verdict + H1-H3, M1-M8, L1-L11).
+- E: c42d673 docs/agents/quality-review.md (verdict + H1-H3, M1-M8, L1-L11).
 
 ## Tested (this box, Wine 10)
 Wine engine tests 150 passed (+28 in the second binary) after each series fix; bcw clippy ok,
@@ -372,7 +372,7 @@ os/windows_user and the windows target table only).
 
 ## Hostile rerun (done)
 - On the final bcw.exe (/var/tmp/bcw/hostile4/bcw.exe, sha256 8c67cf61..., HEAD's crates/bcw and
-  series; nothing after 6a5c5e0 changed bcw), 22:11-22:37 UTC, under Wine 10 on this box:
+  series; nothing after 406d435 changed bcw), 22:11-22:37 UTC, under Wine 10 on this box:
   15 rows, 480 variants, 480 clean, 0 crash, 0 hang (/var/tmp/bcw/hostile4.log,
   /var/tmp/bcw/hostile4/hostile-results.toml). Identical to scorecard/hostile-results.toml, so no
   scorecard change. Command: `WINEPREFIX=/var/tmp/bcw/hostile4/wineprefix WINEDEBUG=-all python3 -I
@@ -407,14 +407,14 @@ U1-U3.
 Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), items 1-8 in order.
 
 ## Done (committed)
-- 4ab419d item 1a: ROADMAP W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
-- 7aa89ce item 1b: `corpus.py hostile` sharded per row (32 seeded variants, seed per row), resumable
+- 98e0a3b item 1a: ROADMAP W7 kept out until the hostile run completes; 12646 -> 10466 (gaps G6 too).
+- faaa042 item 1b: `corpus.py hostile` sharded per row (32 seeded variants, seed per row), resumable
   via a JSONL state file; a shard keyed by image and bcw.exe hashes.
-- 3bdf6de item 2: `cargo xtask drift` (step of `cargo xtask ci`; build.yml port-windows after apply),
+- 9800c0c item 2: `cargo xtask drift` (step of `cargo xtask ci`; build.yml port-windows after apply),
   nightly `.github/workflows/canary.yml` + `scripts/canary.sh` + `cargo xtask canary-record`, rows
   TOOL-12 and CANARY-1, `APPLY_UPSTREAM_REF` in apply-patches.sh. actionlint ok. Canary tried only
   against a local copy of the pin (apply/check/drift ok), never against master or on GitHub.
-- f7a586d item 3 (code part): series is now 0001 upstream edits only, 0002 new files only, 0003-0009
+- 9e9f15d item 3 (code part): series is now 0001 upstream edits only, 0002 new files only, 0003-0009
   the old 0004-0010 minus Cargo hunks, 0010 Cargo tables + Cargo.lock; `scripts/regen-lock-patch.sh`.
   Fresh apply at the pin gives tree de112194e3ed85c332b6a7581de77a656d4d8aad = old series' tree.
   The clone keeps the old branch as `windows-user-v1`.
@@ -444,8 +444,8 @@ Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), i
 # HANDOFF: phase 1 slice 2, stopped by the usage watchdog (2026-12-06, 13:24 UTC)
 
 ## State
-- Committed this session: 76d96bc, 47c69c1, 65e6b52, fe3835e, cb80beb, 224b951, 3e30eb3, (handoff), 68e2773,
-  7b0fd48, a0d2920, plus this handoff/devlog commit. Details: the section below.
+- Committed this session: c9171ef, 9ef558d, 537b32f, dcbeb39, b612639, 4b5cedd, 861cbce, (handoff), 45283e2,
+  3d1ea90, 93ec8e1, plus this handoff/devlog commit. Details: the section below.
 - Last full `scripts/verify.sh 1` (BCW_CORPUS=/var/tmp/bcw/images/corpus-verify): xtask gates ok, native
   engine tests 138 passed, Wine engine tests 150 passed, bcw tests 8 native + 8 Wine, differential
   **15 images, 10466/10466 checks** (deterministic count; the earlier 12646 counted the unclean row per
@@ -453,7 +453,7 @@ Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), i
 - Hostile rerun (step 4) was cut off too: **190 of 480 variants run, 190 clean, 0 crash, 0 hang**
   (rows v1.40-plain through v1.0-empty, /var/tmp/bcw/hostile2.log). `scorecard/hostile-results.toml`
   still holds slice 1's 96/96. SAFE-2 and W7 not flipped.
-- Floors raised (a0d2920) to the 10466 run.
+- Floors raised (93ec8e1) to the 10466 run.
 
 ## Uncommitted (half-done, not stashed)
 - `ROADMAP.md`: W1-W5, W8 set to "yes (Wine)", W6 blocked, W12 Wine note, status line, phase row, current
@@ -474,24 +474,24 @@ Brief: prompts/phase1-slice3.md (review findings in /var/tmp/bcw/review.json), i
 # HANDOFF: phase 1, second slice: corpus rows, safety items, floors (2026-12-06)
 
 ## Goal
-Brief: the phase 1 slice 2 prompt (commit e101f5b): lz4/gzip rows, the missing corpus rows, SAFE-3/4/5/7,
+Brief: the phase 1 slice 2 prompt (commit 67efcdc): lz4/gzip rows, the missing corpus rows, SAFE-3/4/5/7,
 a hostile rerun over every row, floors and the W1-W8 rows.
 
 ## Done
-- **lz4 and gzip** (76d96bc, W5): the oracle's panic is upstream's: in userspace lz4 and deflate need no
+- **lz4 and gzip** (c9171ef, W5): the oracle's panic is upstream's: in userspace lz4 and deflate need no
   workspace, `Mempool::with_size(1, 0)` never counts as made (`is_made()` is `size != 0`), the first
   compressed write derefs it. `scripts/corpus/build-writer.sh` builds the pin plus
   `scripts/corpus/writer-fix.patch` (`size.max(1)`) to /var/tmp/bcw/writer-target and writes only those
   rows; the pure oracle reads them (19 lz4, 16 gzip extents plus incompressible ones).
-- **bcw** (65e6b52): opens with `norecovery` as upstream's `list`/`dump` (an unclean open whose journal is
+- **bcw** (537b32f): opens with `norecovery` as upstream's `list`/`dump` (an unclean open whose journal is
   empty hung for ever in the allocator; journal keys are still overlaid); several member files as one
   PATH-style argument (`a.img;b.img` on Windows); symlinks over 4096 bytes refused. 4 new unit tests.
-- **Corpus rows** (fe3835e): six old milestones (empty: upstream refuses `--version` with `--source`),
+- **Corpus rows** (dcbeb39): six old milestones (empty: upstream refuses `--version` with `--source`),
   `unclean` (oracle SIGKILLed 0.4 s into format), `casefold`, `big-dir` (5000 entries, 10 dirent nodes),
   `multi-2dev`; refusal rows (SAFE-5). Manifests committed (big ones as sha256). Every image hashed before
   and after the reads. Corpus modules split: `trees.py`, `superblock.py` (crc32c, patching), `corpus.py`.
-- **Fuzz** (224b951, SAFE-4/7): `fuzz/` crate, five targets, `fuzz/seed.py`, `.github/workflows/fuzz.yml`.
-- **Docs** (3e30eb3): test-images rows, G6/G7, hardening review (SAFE-3).
+- **Fuzz** (4b5cedd, SAFE-4/7): `fuzz/` crate, five targets, `fuzz/seed.py`, `.github/workflows/fuzz.yml`.
+- **Docs** (861cbce): test-images rows, G6/G7, hardening review (SAFE-3).
 - Differential (bcw.exe under Wine 10 against bcw on Linux, the pure oracle 1.39.7 and the generator, this
   box): **15 images, 12646/12646 checks**; refusal rows 6/6 as expected.
 
@@ -522,7 +522,7 @@ a hostile rerun over every row, floors and the W1-W8 rows.
 `cd fuzz && cargo fuzz run --sanitizer none --features libfuzzer <target> -- -max_total_time=60`.
 
 ## Commits
-76d96bc, 47c69c1, 65e6b52, fe3835e, cb80beb, 224b951, 3e30eb3, and the scorecard/floors/handoff commits after.
+c9171ef, 9ef558d, 537b32f, dcbeb39, b612639, 4b5cedd, 861cbce, and the scorecard/floors/handoff commits after.
 
 ## Next step
 Hostile rerun and floors (in progress at the time of writing).
@@ -532,11 +532,11 @@ Hostile rerun and floors (in progress at the time of writing).
 # HANDOFF: phase 1, first slice: the image reader under Wine (2026-12-06)
 
 ## Goal
-Brief: prompts/phase1.md (commit c028647). RCU, Win32 layer, read-only backend, codecs, the `bcw` front
+Brief: prompts/phase1.md (commit b8ff7af). RCU, Win32 layer, read-only backend, codecs, the `bcw` front
 end, a corpus generator with a differential test, floors, a hostile minimum.
 
 ## Done
-- Commits 441ff2c..46d5089 (see Commits): Rust RCU (`urcu.rs`); futex, clocks, sysinfo, mmap, gettid over
+- Commits fc5475e..82b5484 (see Commits): Rust RCU (`urcu.rs`); futex, clocks, sysinfo, mmap, gettid over
   `windows-sys`; module constructor from `.CRT$XCU`; read-only image backend; lz4 (own decoder), zlib
   (`miniz_oxide`), zstd (`ruzstd`) decompression; a Windows-safe exit; `crates/bcw` (+ `crates/bcw-core`):
   `show-super`, `list`, `cat`, `export`; `scripts/corpus/corpus.py` (generate, check, hostile);
@@ -572,7 +572,7 @@ each row covers.
 `cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && scripts/verify.sh 1`; `actionlint`.
 
 ## Commits
-7b564ff..46d5089 (Claude), plus the manager's fix-up commit that follows.
+7fb3ba3..82b5484 (Claude), plus the manager's fix-up commit that follows.
 
 ## Next step
 Phase 1 slice 2: find a way to get lz4 and gzip images (format with the oracle's `--compression` per file
@@ -585,7 +585,7 @@ via `bcachefs set-file-option`, or `image create`, or hand-written extents; the 
 # HANDOFF: CI green after the phase 0 push (2026-12-06)
 
 ## Goal
-Brief: prompts/ci-green (commit 16e8187). Fix the four CI failures on 76146d0 (cargo audit, native
+Brief: prompts/ci-green (commit f5801cf). Fix the four CI failures on 67a23db (cargo audit, native
 port tests, Wine tests, windows-latest MSVC) without hiding unknown failures; small wording cleanup.
 
 ## Done
@@ -637,7 +637,7 @@ passed / 1 ignored / 2 filtered out, lib 138 passed. The CI Wine command (box pr
 /var/tmp/bcw/wineprefix, runner `wine`): exit 0, 131 passed / 3 filtered out, doctests 28 passed.
 
 ## Commits
-ab40b01 (workflows), 3acc73a (G17), a9d7321 (wording, TOOL-11), 90e59ce (handoff, devlog), plus this SHA list.
+946dbe1 (workflows), 3b624aa (G17), b756b5c (wording, TOOL-11), 46e4dbb (handoff, devlog), plus this SHA list.
 
 ## Next step
 Push (manager), watch CI and Build on the new head; then phase 1 (the owner's answers are in the next section).
@@ -671,7 +671,7 @@ Phase 0 spike (brief: prompts/phase0-spike.md): layout follow-through, then get 
 building for `x86_64-pc-windows-gnu` as far as reasonable and record what stops it.
 
 ## Done
-- **Layout (commit 5345111).** `UPSTREAM` (sha 11c35f7035c6becab6132aaeb0d829ade1ce0101, url),
+- **Layout (commit 4309a10).** `UPSTREAM` (sha 11c35f7035c6becab6132aaeb0d829ade1ce0101, url),
   `patches/`, `scripts/apply-patches.sh` (shallow clone of the pin if `bcachefs-tools/` is missing,
   `git am` onto branch `windows-user`, refuses a dirty clone, idempotent) and
   `scripts/export-patches.sh`. `cargo xtask port-status` is true only with a valid `UPSTREAM` and at

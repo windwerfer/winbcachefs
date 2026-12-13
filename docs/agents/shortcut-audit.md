@@ -3,24 +3,24 @@
 The register that [code-quality](../contracts/code-quality.md) rules 3 and 6 refer to: every
 shortcut found in our own code and the patch series, fixed or open. Audit of 2026-12-06 (slice 3b,
 step D) over `crates/`, `xtask/`, `fuzz/`, `scripts/` (not `run-gated.sh`), `.github/workflows/`,
-`os/windows_user/` and `patches/`. Line numbers are at commit 49df22b. Size: S under 30 min,
+`os/windows_user/` and `patches/`. Line numbers are at commit 413e3df. Size: S under 30 min,
 M up to half a day, L more.
 
 ## Fixed
 
 | Commit | What |
 |---|---|
-| 08ae8b7 | `os/windows_user/prompt.rs` ended in a blank line (`git diff --check`, `git am` warning); `blkdev.rs` spelled `FILE_SHARE_*` as the literals 1 and 7 (now windows-sys's names, feature `Win32_Storage_FileSystem`); `sys.rs` `errno()` had an `ERROR_HANDLE_EOF` arm equal to the catch-all |
-| 484760f | `compress.rs`: the copy-in, decode, copy-out sequence was written out three times (lz4, zlib, zstd); now `copied()` |
-| 8309abd | `crates/bcw` export: `UNIX_EPOCH + Duration` panicked on Windows for an mtime past FILETIME's end (a hostile inode); negative mtimes were clamped to the epoch. `host_time()`, regression test |
-| 6a5c5e0 | `crates/bcw`: a copy of upstream's root inode (`SubvolInum::ROOT`); `kind()` computed twice per exported entry, the first error swallowed by `matches!`; two unexplained literals in `engine.rs` |
-| de21fbb | `fuzz/fuzz_targets/common.rs`: its own copy of bcw's exit codes missed 8 (`TooBig`), so an export over the output cap counted as a crash; now `Class::CODES` |
-| 49df22b | CI workarounds with no recorded reason (ubuntu-26.04 for `port-corpus`, Wine 10's `wineserver` PATH entry, the posix MinGW alternative, `+crt-static`): now in [gaps](../gaps.md) G17; comments that restated or narrated history in the workflows and `corpus.py` removed |
-| 4b81665 | U1: the CI `unsafe` job applies the series at HEAD and, in a worktree, at the base (`scripts/unsafe-report.sh`), and `unsafe-report --base-dir` compares the two checkouts; the gitlink baseline is gone. The upstream-file edits of patch 0001 are not scanned (one `unsafe`, upstream's percpu mmap, moved into `linux_user/mod.rs`'s `sys::mm`) |
-| 3852afa | U2: a failing `git log` over an explicit range fails the commit-identity gate. U3: floors "only go up" fails on any error reading the base floors and skips only when the file is absent there; tests for both |
-| b9d54f7 | U4: `verify.sh` phase 0 fails on a failed windows-gnu check. U5: a bad fuzz iteration count exits 2 with a usage line. E1: `corpus.py` ignores only `FileNotFoundError`. E2: the fuzz harness ignores only `NotFound` from `remove_dir_all`. E3: `scorecard --check` reports a read error instead of "stale". W1, W2: `ORACLE_HOST_WARNING` (upstream `src/bcachefs.rs`'s CONFIG_RUST warning, about the host) and `MIN_SUPER_LINES` named. W4: the writer build's output is no longer hidden, and its fetch runs only when the commit is missing, without `\|\| true` |
-| 6c2e2b3 | D1: `os/windows_user/win32.rs`, compiled into the futex crate and bcachefs-kernel by `#[path]`, holds the `WaitOnAddress`/`WakeByAddress*` and performance-counter calls once (decisions.md, 2026-12-07; no upstream edit) |
-| 3dc61c3 | D7: `scripts/lib.sh` has `upstream_field` and the commit identity, sourced by the four scripts that repeated them. The two Rust readers of `UPSTREAM` (`xtask/src/port.rs`, `crates/bcw/src/lib.rs`) stay: one validates it, the other embeds it at compile time |
+| cc52b09 | `os/windows_user/prompt.rs` ended in a blank line (`git diff --check`, `git am` warning); `blkdev.rs` spelled `FILE_SHARE_*` as the literals 1 and 7 (now windows-sys's names, feature `Win32_Storage_FileSystem`); `sys.rs` `errno()` had an `ERROR_HANDLE_EOF` arm equal to the catch-all |
+| bebb1e3 | `compress.rs`: the copy-in, decode, copy-out sequence was written out three times (lz4, zlib, zstd); now `copied()` |
+| ae0abea | `crates/bcw` export: `UNIX_EPOCH + Duration` panicked on Windows for an mtime past FILETIME's end (a hostile inode); negative mtimes were clamped to the epoch. `host_time()`, regression test |
+| 406d435 | `crates/bcw`: a copy of upstream's root inode (`SubvolInum::ROOT`); `kind()` computed twice per exported entry, the first error swallowed by `matches!`; two unexplained literals in `engine.rs` |
+| 61994af | `fuzz/fuzz_targets/common.rs`: its own copy of bcw's exit codes missed 8 (`TooBig`), so an export over the output cap counted as a crash; now `Class::CODES` |
+| 413e3df | CI workarounds with no recorded reason (ubuntu-26.04 for `port-corpus`, Wine 10's `wineserver` PATH entry, the posix MinGW alternative, `+crt-static`): now in [gaps](../gaps.md) G17; comments that restated or narrated history in the workflows and `corpus.py` removed |
+| 94d507f | U1: the CI `unsafe` job applies the series at HEAD and, in a worktree, at the base (`scripts/unsafe-report.sh`), and `unsafe-report --base-dir` compares the two checkouts; the gitlink baseline is gone. The upstream-file edits of patch 0001 are not scanned (one `unsafe`, upstream's percpu mmap, moved into `linux_user/mod.rs`'s `sys::mm`) |
+| 3b13f5c | U2: a failing `git log` over an explicit range fails the commit-identity gate. U3: floors "only go up" fails on any error reading the base floors and skips only when the file is absent there; tests for both |
+| 2194308 | U4: `verify.sh` phase 0 fails on a failed windows-gnu check. U5: a bad fuzz iteration count exits 2 with a usage line. E1: `corpus.py` ignores only `FileNotFoundError`. E2: the fuzz harness ignores only `NotFound` from `remove_dir_all`. E3: `scorecard --check` reports a read error instead of "stale". W1, W2: `ORACLE_HOST_WARNING` (upstream `src/bcachefs.rs`'s CONFIG_RUST warning, about the host) and `MIN_SUPER_LINES` named. W4: the writer build's output is no longer hidden, and its fetch runs only when the commit is missing, without `\|\| true` |
+| 91af9f6 | D1: `os/windows_user/win32.rs`, compiled into the futex crate and bcachefs-kernel by `#[path]`, holds the `WaitOnAddress`/`WakeByAddress*` and performance-counter calls once (decisions.md, 2026-12-07; no upstream edit) |
+| ddc31d2 | D7: `scripts/lib.sh` has `upstream_field` and the commit identity, sourced by the four scripts that repeated them. The two Rust readers of `UPSTREAM` (`xtask/src/port.rs`, `crates/bcw/src/lib.rs`) stay: one validates it, the other embeds it at compile time |
 
 ## Open
 

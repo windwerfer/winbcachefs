@@ -79,7 +79,7 @@ id = "TOOL-11"
 target = "Headless Claude loop with usage gating run end to end"
 status = "done"
 phase = 0
-note = "scripts/run-gated.sh; the first gated session (phase 0 spike, 2026-12-06 06:25-06:45 UTC, ~20 min, commits 5345111..76146d0) ran end to end, not blocked by the usage cap"
+note = "scripts/run-gated.sh; the first gated session (phase 0 spike, 2026-12-06 06:25-06:45 UTC, ~20 min, commits 4309a10..67a23db) ran end to end, not blocked by the usage cap"
 
 [[item]]
 id = "CANARY-1"
