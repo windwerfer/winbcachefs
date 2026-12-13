@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
-usage: bcw <command> <image> [args]
+usage: bcw <command> [--passphrase-file FILE] <image> [args]
 
 Reads a bcachefs image file, read-only.
 
@@ -24,6 +24,9 @@ limit: --max-output BYTES (default 64 GiB) or --no-limit: the most cat or export
 writes, counting holes; past it nothing is written. Export writes holes and
 zero blocks sparse where the host can (not on Windows yet).
 
+An encrypted filesystem's passphrase is asked for on the console, or read as one
+line from a pipe or file on stdin; --passphrase-file reads it from FILE.
+
 An image on several files is given as a list, separated as in PATH (`;` on
 Windows, `:` elsewhere). Paths inside the image are /-separated; write a byte as \\xHH and a backslash as \\\\.
 Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error,
@@ -33,23 +36,31 @@ Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read erro
 /// claim an exabyte, and its holes would be written out as zeroes.
 pub const DEFAULT_MAX_OUTPUT: u64 = 64 << 30;
 
+/// The filesystem a command reads, and what unlocks it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    /// One path, or every member's, joined as in PATH.
+    pub image: PathBuf,
+    pub passphrase_file: Option<PathBuf>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     ShowSuper {
-        image: PathBuf,
+        source: Source,
     },
     List {
-        image: PathBuf,
+        source: Source,
         path: Vec<Vec<u8>>,
         recursive: bool,
     },
     Cat {
-        image: PathBuf,
+        source: Source,
         path: Vec<Vec<u8>>,
         max_output: u64,
     },
     Export {
-        image: PathBuf,
+        source: Source,
         dir: PathBuf,
         path: Vec<Vec<u8>>,
         max_output: u64,
@@ -86,7 +97,8 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
     };
     let cmd = cmd.to_str().unwrap_or("");
     let limited = matches!(cmd, "cat" | "export");
-    let (mut recursive, mut max_output) = (false, DEFAULT_MAX_OUTPUT);
+    let reads_image = matches!(cmd, "show-super" | "list" | "cat" | "export");
+    let (mut recursive, mut max_output, mut passphrase_file) = (false, DEFAULT_MAX_OUTPUT, None);
     let mut args = rest.iter();
     let mut rest: Vec<&OsString> = Vec::new();
     while let Some(a) = args.next() {
@@ -99,27 +111,36 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
                     .and_then(|v| v.parse().ok())
                     .ok_or_else(|| usage(format!("--max-output needs a byte count, not {v:?}")))?;
             }
+            Some("--passphrase-file") if reads_image => {
+                let file = args
+                    .next()
+                    .ok_or_else(|| usage("--passphrase-file needs a file"))?;
+                passphrase_file = Some(PathBuf::from(file));
+            }
             Some(s) if s.starts_with('-') => return Err(usage(format!("unknown option {a:?}"))),
             _ => rest.push(a),
         }
     }
     let n = rest.len();
-    let image = || PathBuf::from(rest[0]);
+    let source = || Source {
+        image: PathBuf::from(rest[0]),
+        passphrase_file: passphrase_file.clone(),
+    };
     let path = |i: usize| rest.get(i).map_or(Ok(Vec::new()), |a| image_path(a));
     match (cmd, n) {
-        ("show-super", 1) => Ok(Command::ShowSuper { image: image() }),
+        ("show-super", 1) => Ok(Command::ShowSuper { source: source() }),
         ("list", 1 | 2) => Ok(Command::List {
-            image: image(),
+            source: source(),
             path: path(1)?,
             recursive,
         }),
         ("cat", 2) => Ok(Command::Cat {
-            image: image(),
+            source: source(),
             path: path(1)?,
             max_output,
         }),
         ("export", 2 | 3) => Ok(Command::Export {
-            image: image(),
+            source: source(),
             dir: PathBuf::from(rest[1]),
             path: path(2)?,
             max_output,
@@ -141,6 +162,13 @@ mod tests {
         a.iter().map(OsString::from).collect()
     }
 
+    fn image(a: &str) -> Source {
+        Source {
+            image: a.into(),
+            passphrase_file: None,
+        }
+    }
+
     fn parsed(a: &[&str]) -> Result<Command> {
         parse(&args(a))
     }
@@ -153,13 +181,13 @@ mod tests {
         assert_eq!(
             parsed(&["show-super", "a.img"]),
             Ok(Command::ShowSuper {
-                image: "a.img".into()
+                source: image("a.img")
             })
         );
         assert_eq!(
             parsed(&["list", "-R", "a.img", "/d/e"]),
             Ok(Command::List {
-                image: "a.img".into(),
+                source: image("a.img"),
                 path: vec![b"d".to_vec(), b"e".to_vec()],
                 recursive: true
             })
@@ -167,7 +195,7 @@ mod tests {
         assert_eq!(
             parsed(&["list", "a.img"]),
             Ok(Command::List {
-                image: "a.img".into(),
+                source: image("a.img"),
                 path: vec![],
                 recursive: false
             })
@@ -175,7 +203,7 @@ mod tests {
         assert_eq!(
             parsed(&["cat", "a.img", "x/\\xff\\\\y"]),
             Ok(Command::Cat {
-                image: "a.img".into(),
+                source: image("a.img"),
                 path: vec![b"x".to_vec(), b"\xff\\y".to_vec()],
                 max_output: DEFAULT_MAX_OUTPUT
             })
@@ -183,12 +211,40 @@ mod tests {
         assert_eq!(
             parsed(&["export", "a.img", "out"]),
             Ok(Command::Export {
-                image: "a.img".into(),
+                source: image("a.img"),
                 dir: "out".into(),
                 path: vec![],
                 max_output: DEFAULT_MAX_OUTPUT
             })
         );
+    }
+
+    #[test]
+    fn passphrase_files() {
+        let file = |a: &[&str]| match parsed(a) {
+            Ok(
+                Command::ShowSuper { source }
+                | Command::List { source, .. }
+                | Command::Cat { source, .. }
+                | Command::Export { source, .. },
+            ) => source.passphrase_file,
+            _ => None,
+        };
+        for a in [
+            &["show-super", "--passphrase-file", "p", "a.img"][..],
+            &["list", "a.img", "--passphrase-file", "p"],
+            &["cat", "--passphrase-file", "p", "a.img", "f"],
+            &["export", "a.img", "--passphrase-file", "p", "out"],
+        ] {
+            assert_eq!(file(a), Some("p".into()), "{a:?}");
+        }
+        assert_eq!(file(&["list", "a.img"]), None);
+        for a in [
+            &["list", "a.img", "--passphrase-file"][..],
+            &["version", "--passphrase-file", "p"],
+        ] {
+            assert_eq!(parsed(a).unwrap_err().class, Class::Usage, "{a:?}");
+        }
     }
 
     #[test]

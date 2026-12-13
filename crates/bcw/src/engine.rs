@@ -3,6 +3,7 @@
 //! changes (no write is ever issued, the journal replays in memory), as
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
+use crate::unlock;
 use bcachefs_kernel::c;
 use bcachefs_kernel::data::{
     extents::ReadFlags,
@@ -22,6 +23,7 @@ use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::os_str::{OsStr, OsStrExt};
 use bcachefs_kernel::util::sleep::Sleep;
 use bcachefs_kernel::util::task::{Join, WaitSync, waiter};
+use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
 use std::ffi::CString;
 use std::path::Path;
@@ -92,26 +94,28 @@ pub struct Image {
 }
 
 impl Image {
-    /// @image opened read-only, its journal replayed in memory.
-    pub fn open(image: &Path) -> Result<Image> {
-        Self::open_with(image, read_only_opts())
+    /// @source opened read-only, its journal replayed in memory.
+    pub fn open(source: &Source) -> Result<Image> {
+        Self::open_with(source, read_only_opts())
     }
 
-    /// @image's superblock and members only: no btree read, no version check,
+    /// @source's superblock and members only: no btree read, no version check,
     /// as upstream's show-super opens one.
-    pub fn open_super(image: &Path) -> Result<Image> {
+    pub fn open_super(source: &Source) -> Result<Image> {
         let mut o = read_only_opts();
         o.set_nostart(true);
         o.set_no_version_check(true);
-        Self::open_with(image, o)
+        Self::open_with(source, o)
     }
 
-    fn open_with(image: &Path, mut opts: Opts) -> Result<Image> {
+    fn open_with(source: &Source, mut opts: Opts) -> Result<Image> {
+        let image = &source.image;
         let devs = devices(image)?;
         process_init();
-        let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, None).map_err(|e| {
-            engine_error(Class::Open, &format!("{}: not opened", image.display()), &e)
-        })?;
+        let key = unlock::user_key(&devs, &opts, source.passphrase_file.as_deref())?;
+        let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, key.as_ref()).map_err(
+            |e| engine_error(Class::Open, &format!("{}: not opened", image.display()), &e),
+        )?;
         Ok(Image { fs })
     }
 

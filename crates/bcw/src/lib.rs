@@ -5,6 +5,7 @@
 //! (`bcw_core::error::Class`), never a panic of ours.
 
 pub mod engine;
+mod unlock;
 
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
@@ -63,26 +64,26 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             )
             .as_bytes(),
         ),
-        Command::ShowSuper { image } => {
-            let img = Image::open_super(&image)?;
+        Command::ShowSuper { source } => {
+            let img = Image::open_super(&source)?;
             write_out(out, img.super_text()?.as_bytes())
         }
         Command::List {
-            image,
+            source,
             path,
             recursive,
-        } => list(&Image::open(&image)?, &path, recursive, out),
+        } => list(&Image::open(&source)?, &path, recursive, out),
         Command::Cat {
-            image,
+            source,
             path,
             max_output,
-        } => cat(&Image::open(&image)?, &path, max_output, out),
+        } => cat(&Image::open(&source)?, &path, max_output, out),
         Command::Export {
-            image,
+            source,
             dir,
             path,
             max_output,
-        } => export(&Image::open(&image)?, &path, &dir, max_output, err),
+        } => export(&Image::open(&source)?, &path, &dir, max_output, err),
     }
 }
 

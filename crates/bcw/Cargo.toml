@@ -17,6 +17,7 @@ publish = false
 [dependencies]
 bcachefs-kernel = { path = "../../bcachefs-tools/fs" }
 bcw-core = { path = "../bcw-core" }
+zeroize = "1"
 
 # As bcachefs-tools' own workspace has it: fs/'s fork of num-traits.
 [patch.crates-io]
@@ -25,6 +26,12 @@ num-traits = { git = "https://github.com/koverstreet/num-traits.git", rev = "34e
 # As bcachefs-tools': a panic in fs/ is not to be caught and carried on from.
 [profile.release]
 panic = "abort"
+
+# A passphrase's key takes scrypt 2^21 block mixes: many seconds unoptimised,
+# and the corpus checks unlock once per command.
+[profile.dev.package]
+scrypt = { opt-level = 3 }
+salsa20 = { opt-level = 3 }
 
 # The root workspace's lints (Cargo.toml there), which a crate outside it
 # cannot inherit.
