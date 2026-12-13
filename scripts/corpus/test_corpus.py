@@ -6,6 +6,7 @@ usage: python3 -I scripts/corpus/test_corpus.py
 """
 
 import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,23 @@ class FormatKilled(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "finished before it was killed"):
             self.format_killed(1, clean=1)
         self.assertEqual((len(self.delays), self.calls), (1, 0))
+
+
+STDIN = "import os, sys; sys.stdout.write('%d ' % os.fstat(0).st_mode); sys.stdout.write(sys.stdin.read())"
+
+
+class RunStdin(unittest.TestCase):
+    def stdin(self, **given):
+        """Whether the command's stdin was a pipe, and what it read there to the end."""
+        r = corpus.run([sys.executable, "-I", "-c", STDIN], timeout=60, **given)
+        mode, text = r.stdout.split(b" ", 1)
+        return stat.S_ISFIFO(int(mode)), text
+
+    def test_without_a_secret_it_is_an_empty_pipe(self):
+        self.assertEqual(self.stdin(), (True, b""))
+
+    def test_a_secret_is_written_to_it(self):
+        self.assertEqual(self.stdin(secret=corpus.PASSPHRASE), (True, corpus.PASSPHRASE))
 
 
 if __name__ == "__main__":

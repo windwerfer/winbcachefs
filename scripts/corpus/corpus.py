@@ -287,10 +287,10 @@ class Tally:
 
 
 def run(cmd, timeout=600, secret=b""):
-    """@secret on stdin, where bcw and upstream's tools read a locked filesystem's passphrase; without
-    one /dev/null, so they never wait for it."""
-    given = {"input": secret} if secret else {"stdin": subprocess.DEVNULL}
-    return subprocess.run(cmd, capture_output=True, timeout=timeout, **given)
+    """@secret on stdin, where bcw and upstream's tools read a locked filesystem's passphrase. Without
+    one stdin is an empty pipe, so they refuse at once: on /dev/null upstream asks
+    systemd-ask-password instead, and may wait for it."""
+    return subprocess.run(cmd, capture_output=True, timeout=timeout, input=secret)
 
 
 def sha(b):
