@@ -1,3 +1,56 @@
+# HANDOFF: CI fixes (2026-12-13)
+
+## Goal
+Brief `prompts/ci-fixes.md`: cargo audit red (1), the corpus script hanging on GitHub's runner (2), the canary red (3),
+the Assisted-by rule in the docs (4).
+
+## Done
+- **1, cargo audit:** serde_json 1.0.150 to 1.0.157 (the newest) in patch 0010, one lockfile entry, no new dependency
+  (`cargo update -p serde_json`, then `scripts/regen-lock-patch.sh`, which keeps the bump). Upstream's CLI only: neither
+  `crates/bcw` nor `fuzz` has the crate. `cargo audit` on the lockfile: 3 vulnerabilities before, 0 after; 3 allowed
+  warnings stay (chrono, paste, clipboard-win). A fresh apply gives the clone's tree, 5f78ebb7. The export also changed
+  the `From <hash>` line of seven other patches; left out of the commit, as their content is the same.
+- **2, corpus stdin:** `corpus.run` gives an empty pipe instead of `/dev/null`, so a locked image is refused at once ("end
+  of file on stdin"). It was the only place: `realdev.py` calls the same function, and `console-test.sh` uses
+  `/dev/null` for `script`, not for a tool on an image. Two new unit tests (the pipe, the passphrase).
+- **3, canary:** the step is `continue-on-error`; the summary's title and a warning give its outcome, and `canary.txt`
+  has the first errors as `reason=` lines. Run here on upstream master ef1adad0: apply fails at patch 0001
+  (`fs/mod.rs`, `percpu.rs`, `sched.rs`), exit 1, reasons written; `canary-record` still reads the file (row not
+  recorded: that is for a run on GitHub).
+- **4, docs:** AGENTS.md, claude-loop, layout, and a decisions entry that supersedes the one of 2026-12-05.
+
+## Open
+- **Not proved:** all three CI fixes on GitHub itself (nothing pushed; the hang was not reproduced here, and the
+  workflow file was not run or linted).
+- A canary that fails before its step (apt, toolchain), or runs into the 60 minutes, is still red: there is no result then.
+- The old agent name stays in `hygiene.rs`'s table: dropping it also takes its time limit and a test, so it was not trivial.
+- Patch headers 0001-0009 keep the old name until session B exports the series.
+
+## Verify
+```sh
+cargo xtask ci                                    # pass
+cargo xtask verify; cargo xtask verify --range origin/main..HEAD   # ok
+cargo xtask scorecard --check; cargo xtask roadmap --check         # current
+python3 -I scripts/corpus/test_corpus.py          # 11 passed
+cargo audit -f bcachefs-tools/Cargo.lock          # exit 0, 3 allowed warnings
+# native engine tests (the command of scripts/verify.sh 1): 138 passed, 0 failed; doc tests 28 passed, 5 ignored
+# in bcachefs-tools/: cargo check --locked --bin bcachefs    # pass (the crate that uses serde_json)
+# the corpus check of the brief: 18 images, 20658 of 20658
+```
+Not run: the engine tests under Wine, the hostile corpus (no port code changed). No device was touched.
+
+## Commits
+- 0d42278 corpus: an empty pipe on stdin, not /dev/null, without a passphrase
+- d827011 Lock patch: serde_json 1.0.157 past its advisories
+- a7d239d Docs: AI work is marked by two Assisted-by trailers
+- bc195f6 Canary: a failed run warns instead of failing the workflow
+- and the HANDOFF commit
+
+## Next step
+The owner may push, then look at the audit, corpus and canary jobs. Cleanup session B is started separately by the manager.
+
+---
+
 # HANDOFF: cleanup session A, "true and green" (2026-12-13)
 
 ## Goal
