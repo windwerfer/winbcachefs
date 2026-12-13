@@ -268,3 +268,28 @@ read-only (SAFE-1) and every real-device read run records device write counters 
 and after. The VM folder `/vm`, the host disks and every other device stay out of bounds. Reason: the
 first real-device evidence for phase 3, with a Linux oracle and a read-only Windows reader, before a
 real USB SSD is used next week. AGENTS.md section 1.1 names this exception.
+
+## 2026-12-13 (adopted): a device's size is where its reads end, until raw devices come
+
+Measured with a small read-only Windows program under Wine 10.0 on a whitelisted partition
+(`Z:\dev\bcachefs-test4`) and on an image file. Wine opens a Linux block device as an ordinary disk
+file; `ReadFile` works at any offset and length, aligned or not, and stops exactly at the last byte
+(`ERROR_HANDLE_EOF` from there on). But `GetFileInformationByHandle` fails with
+`ERROR_INVALID_PARAMETER`, `GetFileSizeEx` and a seek to the end say 0, and
+`IOCTL_DISK_GET_LENGTH_INFO` and the geometry ioctls fail with `ERROR_NOT_SUPPORTED`. So
+`os/windows_user/blkdev.rs` takes a file's size from its metadata as before, and when there is no file
+information finds the last readable sector by doubling and bisection (about 50 reads of 512 bytes);
+nothing readable is `ENOTBLK`. The logical block size stays 512: these reads are buffered, so the
+device's own sector size does not constrain them. This is no raw-device support: `\\.\` paths stay
+refused, and on real Windows `IOCTL_DISK_GET_LENGTH_INFO` and sector-aligned reads take this function's
+place (G4). Cost upstream: none, the change is inside the series' own `blkdev.rs`.
+
+## 2026-12-13 (adopted): `scripts/realdev.sh` hands out device paths, nothing else does
+
+Test partitions are named by number. `scripts/realdev.sh` turns a number into a path through
+`.devcontainer/testdrive.sh` and refuses it unless it is listed there, is named `/dev/bcachefs-testN`, is
+the node itself and not a symlink, is a block device, and is a partition on USB (a node keeps its
+number when the card is pulled, and another disk may then answer to it). The runner
+(`scripts/corpus/realdev.py`) accepts no path: it asks `realdev.sh path N`, so the guard also holds
+when it is started directly. The case rows live in `corpus.py` beside the image rows and share its
+comparisons.

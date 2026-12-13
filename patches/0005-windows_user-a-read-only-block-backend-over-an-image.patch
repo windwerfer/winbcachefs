@@ -1,4 +1,4 @@
-From daaefdb0349647a477de085f2c8981f933ea6eb2 Mon Sep 17 00:00:00 2001
+From cef2fd1c812121b7c0dacb0d4c5bfa2d5d479f43 Mon Sep 17 00:00:00 2001
 From: Thomas Grok Bot Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
@@ -6,24 +6,28 @@ Subject: [PATCH] windows_user: a read-only block backend over an image file
 Positional reads through std's FileExt::seek_read(), synchronous, the
 bio completed before submit_bio() returns. A write open is refused with
 EACCES, which fs/ answers with a read-only nochanges open; write and
-discard bios fail. A raw \\.\ device is refused: only image files are
-read. The size is the file's, the logical block 512.
+discard bios fail. A raw \\.\ device is refused. The size is the
+file's, the logical block 512.
+
+Wine opens a Linux block device by its Z:\dev path as a file, but gives
+it no file information, size 0 and no length ioctl: its size is where
+its reads end, found by bisection.
 
 A path comes as path_to_cstr() makes it, WTF-8, and path.rs turns it
 back into the same Windows path, unpaired surrogates included; bytes
 that are not WTF-8 are EINVAL, never a different name.
 ---
- os/windows_user/blkdev.rs | 221 +++++++++++++++++++++++++++++++++++---
+ os/windows_user/blkdev.rs | 273 ++++++++++++++++++++++++++++++++++++--
  os/windows_user/mod.rs    |   1 +
- os/windows_user/path.rs   |  77 +++++++++++++
- 3 files changed, 285 insertions(+), 14 deletions(-)
+ os/windows_user/path.rs   |  77 +++++++++++
+ 3 files changed, 337 insertions(+), 14 deletions(-)
  create mode 100644 os/windows_user/path.rs
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
-index 795c1bb..2a53d92 100644
+index 795c1bb..75cc41f 100644
 --- a/os/windows_user/blkdev.rs
 +++ b/os/windows_user/blkdev.rs
-@@ -1,17 +1,22 @@
+@@ -1,17 +1,27 @@
  // SPDX-License-Identifier: GPL-2.0
  
 -//! Block devices: an image file, then a raw device. linux_user's is io_uring
@@ -31,12 +35,13 @@ index 795c1bb..2a53d92 100644
 -//! a worker) over a handle, which is not bound yet - opening fails loudly.
 -//! Keeps linux_user's surface, minus the file descriptor, which fs/ must stop
 -//! naming.
-+//! Block devices, read-only: an image file, by ordinary positional reads.
++//! Block devices, read-only: an image file, or a device that opens as one
++//! (Wine's Z:\dev), by ordinary positional reads.
 +//! linux_user's is io_uring over a file descriptor and writes as well; here
 +//! nothing opens a device for writing and a bio that would write fails, so
 +//! there is no write path to reach. A raw disk (\\.\PhysicalDriveN) is
-+//! refused: only image files are read. IO is synchronous: a bio completes
-+//! before submit_bio() returns, as linux_user's does without io_uring.
++//! refused. IO is synchronous: a bio completes before submit_bio() returns,
++//! as linux_user's does without io_uring.
  
  use crate::c;
 -use crate::os::kobject::Kobject;
@@ -48,21 +53,25 @@ index 795c1bb..2a53d92 100644
 +use std::fs::File;
 +use std::os::windows::fs::{FileExt, OpenOptionsExt};
 +use std::path::Path;
++use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
 +use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
++
++/// The last sector a file offset, an i64 of bytes, reaches
++const MAX_SECTOR: u64 = (i64::MAX >> 9) as u64;
  
  #[repr(C)]
  pub struct blk_holder_ops {
-@@ -21,6 +26,9 @@ pub struct blk_holder_ops {
+@@ -21,6 +31,9 @@ pub struct blk_holder_ops {
  pub struct BlockDevice {
      name: String,
      dev:  dev_t,
 +    file: File,
-+    /// Bytes, as the file was when opened: nothing here changes it
++    /// Bytes, as it was when opened: nothing here changes it
 +    size: u64,
      kobj: Kobject,
  }
  
-@@ -32,11 +40,52 @@ impl BdevFile {
+@@ -32,11 +45,89 @@ impl BdevFile {
      }
  }
  
@@ -70,6 +79,46 @@ index 795c1bb..2a53d92 100644
 +fn is_raw_device(path: &Path) -> bool {
 +    let p = path.as_os_str().as_encoded_bytes();
 +    p.starts_with(br"\\.\") || p.starts_with(br"\\?\GLOBALROOT") || p.starts_with(b"//./")
++}
++
++/// @file's size in bytes, None if it's neither a file nor a device with data.
++/// Windows has no file information for a device (ERROR_INVALID_PARAMETER).
++fn size(file: &File) -> std::io::Result<Option<u64>> {
++    match file.metadata() {
++        Ok(m) => Ok(m.is_file().then(|| m.len())),
++        Err(e) if e.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) =>
++            Ok(Some(readable_size(file)?).filter(|&size| size != 0)),
++        Err(e) => Err(e),
++    }
++}
++
++/// Where @file's reads end, in whole sectors: the size of a device, which
++/// Wine reports as 0 and answers no IOCTL_DISK_GET_LENGTH_INFO for.
++fn readable_size(file: &File) -> std::io::Result<u64> {
++    let mut buf = [0u8; 512];
++    let mut readable = |sector: u64| match read_at(file, buf.as_mut_ptr(), buf.len(), sector << 9) {
++        Ok(()) => Ok(true),
++        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
++        Err(e) => Err(e),
++    };
++
++    /* every sector below @start is readable, @end isn't */
++    let (mut start, mut end) = (0, 0);
++    while readable(end)? {
++        start = end + 1;
++        end = end * 2 + 1;
++        if end > MAX_SECTOR {
++            return Err(std::io::ErrorKind::InvalidInput.into());
++        }
++    }
++    while start < end {
++        let mid = start + (end - start) / 2;
++        match readable(mid)? {
++            true  => start = mid + 1,
++            false => end = mid,
++        }
++    }
++    Ok(start << 9)
 +}
 +
 +/// @path, a file, opened for reading: bdev_file_open_by_path(). Write access
@@ -97,10 +146,7 @@ index 795c1bb..2a53d92 100644
 +        .share_mode(share)
 +        .open(&path)
 +        .map_err(|e| super::sys::errno(&e))?;
-+    let meta = file.metadata().map_err(|e| super::sys::errno(&e))?;
-+    if !meta.is_file() {
-+        return Err(Errno::ENOTBLK);
-+    }
++    let size = size(&file).map_err(|e| super::sys::errno(&e))?.ok_or(Errno::ENOTBLK)?;
 +
 +    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
 +
@@ -108,7 +154,7 @@ index 795c1bb..2a53d92 100644
 +        name: name.into(),
 +        dev:  dev_t::NONE,
 +        file,
-+        size: meta.len(),
++        size,
 +        kobj: ::pin_init::zeroed(),
 +    })))
  }
@@ -117,7 +163,7 @@ index 795c1bb..2a53d92 100644
  pub fn dev(bdev: &BlockDevice) -> dev_t {
      bdev.dev
  }
-@@ -55,22 +104,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
+@@ -55,22 +146,26 @@ pub fn lookup(_path: &CStr) -> Result<dev_t, Errno> {
      Err(Errno::EINVAL)
  }
  
@@ -148,7 +194,7 @@ index 795c1bb..2a53d92 100644
  }
  
  pub fn rotational(_bdev: &BlockDevice) -> bool {
-@@ -91,12 +144,152 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
+@@ -91,12 +186,162 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
  
  pub fn init() {}
  
@@ -274,6 +320,16 @@ index 795c1bb..2a53d92 100644
 +        drop(f);
 +        assert_eq!(std::fs::read(&p).unwrap(), data);
 +        std::fs::remove_file(&p).unwrap();
++    }
++
++    #[test]
++    fn a_device_ends_where_its_reads_do() {
++        for (len, want) in [(0, 0), (511, 0), (512, 512), (1024, 1024), (1536, 1536), (70_000, 69_632),
++                            (1 << 20, 1 << 20), ((1 << 20) + 512, (1 << 20) + 512)] {
++            let p = image("size", &vec![1u8; len]);
++            assert_eq!(readable_size(&File::open(&p).unwrap()).unwrap(), want, "{len} bytes");
++            std::fs::remove_file(&p).unwrap();
++        }
 +    }
 +
 +    #[test]

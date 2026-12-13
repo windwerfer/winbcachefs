@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (Windows status table) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (block devices Wine opens as files) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -75,6 +75,7 @@ read reach. Real: implemented and tested under Wine. Loud: fails with a message 
 | RCU (`rcu_read_lock` ... `call_rcu`, polling) | real: our own | `urcu.rs` via `shim_bindings.rs` |
 | module init (`bcachefs_init`) | real: `.CRT$XCU` constructor | `module.rs` |
 | block devices: image files | real, read-only by construction | `blkdev.rs` |
+| block devices: a Linux partition by its Wine path (`Z:\dev\...`) | real under Wine, read-only; the size is where reads end (decision 2026-12-13) | `blkdev.rs` |
 | block devices: raw `\\.\` devices | refused with `EOPNOTSUPP` and a message (phase 3) | `blkdev.rs` |
 | decompression (lz4, zlib, zstd) | real | `compress.rs` |
 | compression | loud stub (write support, phase 5) | `compress.rs` |
@@ -108,3 +109,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 |---|---|---|
 | 2026-12-05 | major | First version: module table read from `os/linux_user` at 11c35f7 |
 | 2026-12-06 | minor | Windows status: which entry points are real, which stay loud (decision 2026-12-06) |
+| 2026-12-13 | minor | Block devices that Wine opens as files (decision 2026-12-13) |
