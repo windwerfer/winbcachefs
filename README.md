@@ -10,46 +10,65 @@
   <a href="https://github.com/windwerfer/winbcachefs/security/code-scanning"><img alt="CodeQL" src="https://github.com/windwerfer/winbcachefs/actions/workflows/codeql.yml/badge.svg?branch=main&style=flat-square"></a>
 </p>
 
-Use [bcachefs](https://bcachefs.org) volumes on Windows.
+A read-only reader for [bcachefs](https://bcachefs.org) filesystems, for Windows. **Experimental.**
 
 winbcachefs is a **userspace port of upstream
 [bcachefs-tools](https://github.com/koverstreet/bcachefs-tools) to Windows**.
 bcachefs-tools already runs the whole filesystem in userspace (`fs/`, almost all
 Rust). The port adds a Windows OS layer, `os/windows_user`, next to
-`os/linux_user`, so the same engine can read bcachefs images and, later, disks.
-A read-only mount through [WinFsp](https://winfsp.dev) comes after that. The aim
-is to offer the work upstream through
-[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983).
-It is **not** a Windows kernel driver.
+`os/linux_user`, so the same engine runs in a Windows program. It is **not** a
+Windows kernel driver.
+
+Today it is a command-line program, `bcw.exe`, that shows the superblock of a
+bcachefs image, lists its files and copies them out. It never writes to the
+filesystem it reads.
 
 ## Status
 
-**Phase 0 has not started. This repository holds the project rules, the
-devcontainer and the tooling and CI only. There is no filesystem code yet.**
+**Tested only under Wine on Linux, against the Linux tools: 18 test images, and
+partitions of one SD card. Not tested on real Windows.**
 
-| Phase | What | State |
-|---|---|---|
-| 0 | Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | not started |
-| 1 | Windows image reader (`bcachefs` reading an image file), tested under Wine | not started |
-| 2 | Read-only WinFsp mount, in a real Windows VM | not started |
-| 3 | Real devices (read-only) and the hard features: encryption, multi-device | in progress: test partitions read under Wine |
-| 4 | Offer the port upstream (issue #983) | not started |
-| 5 | Write support (experimental) | not started |
+Works under Wine, each with its evidence in the [scorecard](docs/scorecard.md):
 
-The one-page plan, with the stage gates that must pass before this project may call itself
-alpha or beta, is [ROADMAP.md](ROADMAP.md). The ranked list of what is missing is
-[docs/gaps.md](docs/gaps.md), and the generated, evidence-based checklist is
-[docs/scorecard.md](docs/scorecard.md).
+| What | Scorecard rows |
+|---|---|
+| Show the superblock, list directories, read files, export a whole tree | [READ-1, READ-3, READ-4, READ-6](docs/scorecard.md#read-path-and-image-reader-phase-1) |
+| Files compressed with lz4, gzip or zstd | [FEAT-3](docs/scorecard.md#bcachefs-feature-parity) |
+| Encrypted filesystems, with the passphrase (the prompt of a real Windows console is untested) | [FEAT-8](docs/scorecard.md#bcachefs-feature-parity) |
+| Filesystems on several devices, erasure coding | [FEAT-9, FEAT-11](docs/scorecard.md#bcachefs-feature-parity) |
+| Images that were not cleanly unmounted | [READ-7](docs/scorecard.md#read-path-and-image-reader-phase-1) |
 
-This is experimental software for a filesystem that upstream itself still marks
-as fast-moving. Nothing here touches a real disk, and until a read-only mount has
-been tested on scratch drives you should not point it at data you care about.
+Not there yet: a read-only mount (a drive letter in Explorer), disks on real
+Windows (`\\.\` paths are refused), snapshots and subvolumes, hardlinks and
+extended attributes. The plan, with the gates that must pass before this project
+may call itself alpha or beta, is [ROADMAP.md](ROADMAP.md); the ranked list of what
+is missing is [docs/gaps.md](docs/gaps.md).
+
+## Is it safe for my data?
+
+The reader opens everything read-only. The evidence, all of it from Linux:
+
+- the Windows backend refuses every write ([SAFE-1](docs/scorecard.md#safety-and-hardening));
+- every test image has the same hash before and after the reads
+  ([results](scorecard/corpus-results.toml));
+- on the SD card, the kernel's write counters and the hashes of the first and last
+  GiB of each partition did not change ([results](scorecard/realdev-results.toml)).
+
+**A warning about Windows itself:** Windows does not know bcachefs and may offer to
+format such a disk when you plug it in. Say no. We have not tested what real
+Windows does with a bcachefs disk.
+
+Our test script, `scripts/realdev.sh`, formats partitions of one dedicated test
+card; nothing else in this repository writes to a disk.
+
+This is experimental software for a filesystem that is itself moving fast. Do not
+rely on it as your only way to your data.
 
 ## Documents
 
 | Document | What it answers |
 |---|---|
-| [ROADMAP.md](ROADMAP.md) | Phases, stage gates, current focus, estimates |
+| [ROADMAP.md](ROADMAP.md) | Phases, stage gates, current focus |
 | [docs/gaps.md](docs/gaps.md) | Every known shortfall, ranked |
 | [docs/scorecard.md](docs/scorecard.md) | What is done, partial or missing, with evidence (generated) |
 | [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace |
@@ -58,14 +77,17 @@ been tested on scratch drives you should not point it at data you care about.
 | [docs/hardening.md](docs/hardening.md), [docs/performance.md](docs/performance.md) | Hostile images; how a number may be measured |
 | [docs/development.md](docs/development.md) | Commands |
 
-## How it is developed
+## How AI is used
 
-The code is written by AI coding agents (Claude Code) under strict rules and a
-human owner, with no human code review in the loop. That is why the rules and the
-checks matter: see [AGENTS.md](AGENTS.md) for the rules,
-[docs/agents/decisions.md](docs/agents/decisions.md) for the frozen decisions and
-[docs/agents/claude-loop.md](docs/agents/claude-loop.md) for how sessions run and
-are verified. The owner pushes to `main`; the agent sessions never do.
+Almost all code and documentation here is written by AI agents (Claude Code).
+Thomas Barth directs the work: he decides what is built, sets the rules, and makes
+every release and every push. He reviews the results and the plans, but not every
+line of code.
+
+Because of that, we rely on checks anyone can repeat: every claim of "works" links to
+a test result, the output is compared with the Linux tools byte for byte, and the
+rules the agents follow are in [AGENTS.md](AGENTS.md). This is not a substitute for
+an audit, and there has not been one.
 
 ## How this code is checked
 
@@ -74,10 +96,10 @@ Every push to `main` runs these checks, and anyone can read the results in the
 
 - **Formatting, lints and tests.** `cargo fmt --check`, `cargo clippy -D warnings`
   and `cargo test` for our own Rust (`xtask`, which is `unsafe`-free and cannot
-  use `unwrap`/`panic` outside tests), with about 95% line coverage.
+  use `unwrap`/`panic` outside tests), and the corpus script's own tests.
 - **Repository hygiene** (`cargo xtask verify`): required files exist, documentation
   links resolve, no disk images or large files are committed, no token or private
-  key is committed, every commit carries the project identity and no AI
+  key is committed, every commit has an accepted author and no AI
   attribution trailer, every progress document has a dated status line (a
   contract also a revision history), the gap list is consistent, and the generated
   scorecard and ROADMAP stage-gate table are current.
@@ -92,11 +114,11 @@ Every push to `main` runs these checks, and anyone can read the results in the
   with Clippy and coverage reports and its quality gate.
 - **Unsafe code.** Every change is compared with the previous commit and any new
   `unsafe` site is reported in the job summary.
-- **The port, once it exists.** The checks that matter most are written but are
-  *skipped, with the reason shown*, until the port is added to this repository:
-  native Linux build and tests, the `x86_64-pc-windows-gnu` cross build, tests
-  of the Windows build under Wine, and a `windows-latest` MSVC build. Nothing is
-  reported green that did not run.
+- **The port.** On Linux: the native build and upstream's engine tests, the
+  `x86_64-pc-windows-gnu` cross build, the Windows build's tests under Wine, and
+  `bcw.exe` under Wine against the Linux tools on a subset of the test images (the
+  full set runs locally, `scripts/verify.sh 1`). On `windows-latest`: a compile check
+  only (`cargo check`, MSVC); **no test runs on Windows yet**.
 - **Real disks.** Agents work on image files, and on the whitelisted partitions of one dedicated
   test card, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
   the owner.

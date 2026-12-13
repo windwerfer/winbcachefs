@@ -31,8 +31,8 @@ belong upstream at [koverstreet/bcachefs-tools](https://github.com/koverstreet/b
 - **Dependency and licence checks.** `cargo audit` (RustSec) and `cargo deny`
   (advisories, bans, licences, sources) run on every push and weekly, so new
   advisories against existing pins are caught. The Build workflow waits for them.
-  GitHub's dependency review runs on pull requests. The `bcachefs-tools` lockfile is
-  audited too once the port is added; `cargo deny` covers only our own workspace
+  GitHub's dependency review runs on pull requests. The lockfile of the
+  patched `bcachefs-tools` is audited too; `cargo deny` covers only our own workspace
   because upstream pins git dependencies on purpose.
 - **CI supply chain.** Third-party GitHub Actions are pinned to full commit SHAs, the
   `actionlint` binary is checked against a pinned SHA-256, and Dependabot proposes
@@ -42,22 +42,30 @@ belong upstream at [koverstreet/bcachefs-tools](https://github.com/koverstreet/b
   job and in `HANDOFF.md`.
 - **Secrets.** `cargo xtask verify` fails the build if a tracked file looks like a
   token or private key.
-- **Disks.** Development and tests use image files only. No code in this repository
-  writes to a real block device.
+- **Disks.** The reader opens everything read-only, and the Windows backend refuses
+  every write ([SAFE-1](docs/scorecard.md#safety-and-hardening)). One test script,
+  `scripts/realdev.sh`, does write: it formats the whitelisted partitions of one
+  dedicated test card with the Linux tools. Nothing else in this repository writes to a
+  block device.
+- **Hostile images.** bcachefs images are untrusted input: a malformed image must
+  produce an error, never a crash or memory corruption. What has been run, under
+  Wine: 480 truncated and bit-flipped variants of 15 test images, with no crash and one
+  hang that did not reproduce (SAFE-2; before the encrypted images and the real partitions were added), images with
+  future versions and unknown features, which are refused (SAFE-5), and five fuzz
+  targets for about a minute each (SAFE-4). Evidence: the
+  [scorecard](docs/scorecard.md#safety-and-hardening); open points:
+  [docs/hardening.md](docs/hardening.md).
 
-## What this project does not do yet
+## What this project does not do
 
-There is no filesystem code in this repository yet, so there is nothing to be
-vulnerable. The port checks (native build, Windows cross build, Wine tests, MSVC
-build) are written but skipped until the port is added, and the workflows say so.
-bcachefs images are untrusted input: a malformed image must produce an error, never
-a crash or memory corruption, and fuzzing of the image reader is planned but not yet
-in place.
+There has been no audit. Nothing has been tested on real Windows: CI only compiles the
+port there. The fuzz targets do not remake the btree and journal checksums, so most of
+their mutations stop at the checksum check.
 
-## Security model (intended)
+## Security model
 
-Read-only first. Image files only until a read-only WinFsp mount has been tested on
-scratch drives. Write support comes last and will be experimental.
+The program is read-only. Windows itself is outside this promise: it does not know
+bcachefs and may offer to format such a disk, which we have not tested.
 
 This policy describes current practice. It is not a formal audit, a guarantee, or a
 bug-bounty programme.
