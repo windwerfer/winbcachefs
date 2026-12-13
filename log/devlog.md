@@ -1,7 +1,7 @@
 # Dev log (append-only)
 
 - 2026-12-05: Rules adopted, xtask tooling crate and full CI added (CI, Build, Audit, CodeQL, dependency review, SonarCloud skeleton). No port code yet.
-- 2026-12-05: PhotoCraft study folded in: ROADMAP, gaps (G1-G16), parity, architecture, contracts (os-backend, on-disk-format, test-images, windows-semantics), performance method, hardening, generated scorecard (69 rows) and `cargo xtask scorecard`; verify now checks progress docs. Open: the spike itself (G1), toolchain missing on the box.
+- 2026-12-05: Study of another project folded in: ROADMAP, gaps (G1-G16), parity, architecture, contracts (os-backend, on-disk-format, test-images, windows-semantics), performance method, hardening, generated scorecard (69 rows) and `cargo xtask scorecard`; verify now checks progress docs. Open: the spike itself (G1), toolchain missing on the box.
 
 - 2026-12-06: Phase 0 spike (one session, ~20 min wall-clock, 06:25-06:45 UTC; layout step ended 06:27, cross-build 06:27-06:44 UTC; corrected 2026-12-06: the box clock was Europe/Berlin, not UTC). Port is now a patch series: `UPSTREAM` (11c35f7), `patches/` (4), `scripts/{apply,export}-patches.sh`; xtask `port-status` and CI port jobs gate on them. `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel` passes (stubs); the `bcachefs` CLI does not (286 errors in `src/`). Wine: engine test exe 131 pass / 2 fail (RCU stub `call_rcu`) / 1 skipped (`no_torn_reads`, minutes under Wine). Linux oracle (pure 11c35f7) 1.39.7 at /var/tmp/bcw/oracle-target/release/bcachefs. Report below; open: CLI shape, RCU, codecs, real stubs.
 

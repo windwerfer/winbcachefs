@@ -654,10 +654,10 @@ Answer the three questions above, then: Rust RCU and decompressors (G3), the rea
 
 ---
 
-# HANDOFF: progress documents adopted from PhotoCraft (2026-12-05)
+# HANDOFF: progress documents adopted from another project (2026-12-05)
 
 ## Goal
-Deep study of /workspace/photocraft as the model for a large multi-week AI project; fold the parts
+Deep study of another project as the model for a large multi-week AI project; fold the parts
 that fit into winbcachefs's rules and docs.
 
 ## Done
@@ -701,7 +701,7 @@ that fit into winbcachefs's rules and docs.
 Newest section on top; older sections stay below.
 
 ## Goal
-Adopt the proposed rules into the repo and add all of MirrorWire's CI, adapted:
+Adopt the proposed rules into the repo and add all of another project's CI, adapted:
 tooling crate, workflows, SonarCloud, badges, SECURITY.md.
 
 ## Done

@@ -73,7 +73,7 @@ never in a message without one.
      front end or library without changing upstream; at least a short time-limited run per target
      is evidence of that run only (say how long). If cargo-fuzz or nightly is not installed, write
      the targets, make them build as plain seeded-mutation tests, and say so.
-   - SAFE-7: a fuzz CI workflow modelled on MirrorWire's if one is readable under /workspace
+   - SAFE-7: a fuzz CI workflow modelled on another project's if one is readable under /workspace
      (read only), time-limited, findings as artifacts; run actionlint. Only after SAFE-4 targets
      exist.
 4. **Hostile run again** over every image of the corpus including the new rows (truncated and

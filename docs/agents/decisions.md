@@ -145,7 +145,7 @@ scratch drive, on Thomas's machine, with an explicit go-ahead.
 
 The project is derived from bcachefs-tools and is GPL-2.0 (not
 or-later, matching upstream SPDX). Reading upstream is required.
-MirrorWire's clean-room rule does not apply here.
+Another project's clean-room rule does not apply here.
 
 ## 2026-12-05 (adopted): userspace port, not a kernel driver
 
@@ -188,9 +188,9 @@ Author: `Thomas Grok Bot Barth <windwerfer@gmail.com>`. No
 `.claude/settings.json` sets `includeCoAuthoredBy: false` and empty
 attribution strings.
 
-## 2026-12-05 (adopted): progress-documents standard, taken from PhotoCraft
+## 2026-12-05 (adopted): progress-documents standard, taken from another project
 
-On the owner's request after a study of PhotoCraft: `ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`,
+On the owner's request after a study of another project: `ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`,
 `docs/architecture.md`, `docs/performance.md`, `docs/hardening.md` and `docs/contracts/*` carry a
 dated status line and a revision history, checked by `cargo xtask verify`. Reason: a project worked
 by many fresh sessions needs documents whose staleness is visible and whose gaps are ranked, or each
@@ -200,7 +200,7 @@ session re-derives the plan.
 
 Row statuses are kept in `scorecard/*.toml`; `docs/scorecard.md` is generated and CI checks it is
 current. Hand-written documents link row ids and never copy a status. A `done` row names its
-evidence. Reason: PhotoCraft's parity documents and its scorecard disagreed in places; one source
+evidence. Reason: another project's parity documents and its scorecard disagreed in places; one source
 cannot.
 
 ## 2026-12-05 (adopted): no invented numbers; estimates are labelled
