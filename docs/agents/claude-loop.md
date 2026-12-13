@@ -21,8 +21,8 @@ A manager loop with conservative permissions, adapted for filesystem work.
   `---` line) contains `NEED_MANAGER`, do not start the next task.
 - **Worktrees** if the main checkout is dirty or two tasks might edit
   the same tree.
-- Commit identity and no AI attribution are in AGENTS.md and
-  `.claude/settings.json`.
+- Commit identity and the two `Assisted-by` trailers are in AGENTS.md
+  section 4; `.claude/settings.json` turns Claude Code's own lines off.
 - **Doc bookkeeping is capped** at one HANDOFF section and one
   devlog entry per session; statuses go in `scorecard/*.toml` (the
   scorecard and the ROADMAP stage gates are generated from them), and
@@ -88,8 +88,8 @@ A good prompt includes:
    layout, the relevant upstream file.
 3. **One** task, with a definition of done.
 4. Verify commands for this phase.
-5. Git rules: identity, no AI attribution, no push, non-interactive
-   git. Commit after each finished step. Keep the newest HANDOFF
+5. Git rules: identity, the two `Assisted-by` trailers, no push,
+   non-interactive git. Commit after each finished step. Keep the newest HANDOFF
    section current as you go (state and exact next step), not only at
    the end; append devlog. Leave half-done work uncommitted and listed
    in HANDOFF; do not stash it (a usage stop may end the session).

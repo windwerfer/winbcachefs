@@ -146,8 +146,15 @@ A red `main` is fixed before anything else.
   this one, the owner's commits by hand (`windwerfer`), the agents'
   former name in old history, and Dependabot's own pull-request commits
   (the manager reviews those).
-- **No AI attribution in commits:** no `Co-Authored-By` AI trailer, no
-  "Generated with" line. `.claude/settings.json` turns it off.
+- **AI work is marked by two trailers and nothing else.** Every commit
+  an agent makes ends with a blank line and exactly:
+  ```
+  Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
+  Assisted-by: Grok (project management and review)
+  ```
+  No `Co-Authored-By` AI trailer, no "Generated with" line
+  (`.claude/settings.json` turns Claude Code's own off, `cargo xtask
+  verify` refuses them).
 - Small, focused commits, imperative subject, one topic each. Only
   commit states that pass the gates. Formatting-only and move-only
   changes get their own commit.

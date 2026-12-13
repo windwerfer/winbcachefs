@@ -351,3 +351,17 @@ The plan is [cleanup-plan.md](cleanup-plan.md). Its nine owner decisions:
    assistant (Proto): it writes briefs and verifies sessions. Thomas is the owner, and **he pushes**.
    Supersedes "the manager pushes to main" (2026-12-05); straight to `main`, no force-push stand.
 9. Nothing is pushed before the identity gate knows the new names.
+
+## 2026-12-13 (adopted): AI work is marked by Assisted-by trailers
+
+13 Dec 2026, owner: all commits authored Thomas Barth; AI work marked only by the two Assisted-by
+trailers; history rewritten to match. The trailers, at the end of every commit an agent makes:
+
+```
+Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
+Assisted-by: Grok (project management and review)
+```
+
+Supersedes "commit identity and no AI attribution" (2026-12-05) and, in point 8 of the cleanup plan's
+decisions above, "no AI attribution stands". `Co-Authored-By` AI trailers and "Generated with" lines
+stay refused by `cargo xtask verify`; it does not require the new trailers.

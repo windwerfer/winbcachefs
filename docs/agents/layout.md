@@ -49,7 +49,7 @@ winbcachefs/                  # our repo (this project)
   HANDOFF.md                       # newest session section on top
   LICENSE                          # GPL-2.0
   README.md
-  .claude/settings.json            # attribution off, no Co-Authored-By
+  .claude/settings.json            # Claude Code's own attribution off (AGENTS.md 4)
   .devcontainer/                   # the dev container: toolchains, Wine, QEMU, the test partitions
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
   UPSTREAM                         # pinned upstream SHA and URL
