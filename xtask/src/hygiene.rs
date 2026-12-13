@@ -8,35 +8,13 @@ use crate::git::Commit;
 /// The identity agents commit under (AGENTS.md §4).
 pub const REQUIRED_AUTHOR: &str = "Thomas Barth <windwerfer@gmail.com>";
 
-/// An author the commit check accepts.
-#[derive(Debug)]
-pub struct Identity {
-    pub author: &'static str,
-    /// Commit time (Unix seconds) of the last commit it is valid for.
-    pub until: Option<i64>,
-}
-
-/// Every accepted author (docs/agents/decisions.md, 2026-12-13).
-pub const IDENTITIES: &[Identity] = &[
-    Identity {
-        author: REQUIRED_AUTHOR,
-        until: None,
-    },
+/// Every author the commit check accepts (docs/agents/decisions.md, 2026-12-13).
+pub const IDENTITIES: &[&str] = &[
+    REQUIRED_AUTHOR,
     // the owner's commits by hand
-    Identity {
-        author: "windwerfer <windwerfer@gmail.com>",
-        until: None,
-    },
-    // the agents' identity up to c9055ca
-    Identity {
-        author: "Thomas Grok Bot Barth <windwerfer@gmail.com>",
-        until: Some(1_797_183_518),
-    },
+    "windwerfer <windwerfer@gmail.com>",
     // its own pull-request commits are dependency bumps, not agent work
-    Identity {
-        author: "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
-        until: None,
-    },
+    "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
 ];
 
 /// Files every checkout must have.
@@ -205,10 +183,7 @@ pub fn commit_violations(commit: &Commit) -> Vec<String> {
     let Commit {
         author, message, ..
     } = commit;
-    let accepted = IDENTITIES
-        .iter()
-        .any(|i| i.author == author && i.until.is_none_or(|t| commit.time <= t));
-    if !accepted {
+    if !IDENTITIES.contains(&author.as_str()) {
         v.push(format!(
             "author is '{author}', expected '{REQUIRED_AUTHOR}'"
         ));

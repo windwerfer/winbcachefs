@@ -217,7 +217,6 @@ fn git_helpers_parse_logs_and_fail_cleanly() {
     let commits = git::commits(t.path(), None).unwrap();
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].author, xtask_lib::hygiene::REQUIRED_AUTHOR);
-    assert!(commits[0].time > 0);
     assert!(git::rev_exists(t.path(), "HEAD"));
     assert!(!git::rev_exists(t.path(), "nope"));
     assert!(git::parse_log("").is_empty());

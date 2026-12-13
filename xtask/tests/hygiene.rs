@@ -71,53 +71,33 @@ fn disk_images_are_forbidden() {
     }
 }
 
-fn commit(author: &str, time: i64, message: &str) -> Commit {
+fn commit(author: &str, message: &str) -> Commit {
     Commit {
         sha: "0".repeat(40),
         author: author.to_owned(),
-        time,
         message: message.to_owned(),
     }
 }
 
 #[test]
-fn every_identity_is_accepted_only_while_it_is_valid() {
-    for id in IDENTITIES {
-        let last = id.until.unwrap_or(i64::MAX);
-        assert!(commit_violations(&commit(id.author, last, "msg")).is_empty());
-        if id.until.is_some() {
-            assert_eq!(
-                commit_violations(&commit(id.author, last + 1, "msg")).len(),
-                1
-            );
-        }
-    }
-}
-
-#[test]
-fn the_agreed_names_are_in_the_table() {
-    const LAST_OLD_COMMIT: i64 = 1_797_183_518;
-    let agent = "Thomas Barth <windwerfer@gmail.com>";
-    let owner = "windwerfer <windwerfer@gmail.com>";
-    let former = "Thomas Grok Bot Barth <windwerfer@gmail.com>";
-    let ok = |author, time| commit_violations(&commit(author, time, "msg")).is_empty();
-    assert_eq!(REQUIRED_AUTHOR, agent);
-    assert!(ok(agent, LAST_OLD_COMMIT + 1));
-    assert!(ok(owner, LAST_OLD_COMMIT + 1));
-    assert!(ok(former, LAST_OLD_COMMIT));
-    assert!(!ok(former, LAST_OLD_COMMIT + 1));
+fn only_the_agreed_authors_are_accepted() {
+    let ok = |author| commit_violations(&commit(author, "msg")).is_empty();
+    assert_eq!(REQUIRED_AUTHOR, "Thomas Barth <windwerfer@gmail.com>");
+    assert!(IDENTITIES.iter().all(|author| ok(author)));
+    assert!(ok("windwerfer <windwerfer@gmail.com>"));
     for wrong in [
         "Someone <a@b.c>",
+        "Someone <windwerfer@gmail.com>",
         "Thomas Barth <a@b.c>",
         "dependabot <49699333+dependabot@users.noreply.github.com>",
     ] {
-        assert!(!ok(wrong, LAST_OLD_COMMIT), "{wrong}");
+        assert!(!ok(wrong), "{wrong}");
     }
 }
 
 #[test]
 fn ai_attribution_in_a_message_is_refused() {
-    let of = |message| commit_violations(&commit(REQUIRED_AUTHOR, 0, message));
+    let of = |message| commit_violations(&commit(REQUIRED_AUTHOR, message));
     assert!(of("Add things\n\nBody text").is_empty());
     let bad = "msg\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nGenerated with a tool";
     assert_eq!(of(bad).len(), 2);

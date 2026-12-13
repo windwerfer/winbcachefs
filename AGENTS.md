@@ -143,9 +143,8 @@ A red `main` is fixed before anything else.
 - Commit identity: `Thomas Barth <windwerfer@gmail.com>`, author and
   committer. Never `bot@users.noreply.github.com` or a bot account as
   author. The accepted authors are the table in `xtask/src/hygiene.rs`:
-  this one, the owner's commits by hand (`windwerfer`), the agents'
-  former name in old history, and Dependabot's own pull-request commits
-  (the manager reviews those).
+  this one, the owner's commits by hand (`windwerfer`), and Dependabot's
+  own pull-request commits (the manager reviews those).
 - **AI work is marked by two trailers and nothing else.** Every commit
   an agent makes ends with a blank line and exactly:
   ```

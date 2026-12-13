@@ -8,8 +8,6 @@ use std::process::Command;
 pub struct Commit {
     pub sha: String,
     pub author: String,
-    /// Committer time, Unix seconds.
-    pub time: i64,
     pub message: String,
 }
 
@@ -63,16 +61,15 @@ pub fn tracked_files(root: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Parse the output of `git log --format=%H%x1f%an <%ae>%x1f%ct%x1f%B%x1e`.
+/// Parse the output of `git log --format=%H%x1f%an <%ae>%x1f%B%x1e`.
 #[must_use]
 pub fn parse_log(raw: &str) -> Vec<Commit> {
     raw.split('\x1e')
         .filter_map(|rec| {
             let rec = rec.trim_start_matches('\n');
-            let mut parts = rec.splitn(4, '\x1f');
+            let mut parts = rec.splitn(3, '\x1f');
             let sha = parts.next()?.trim();
             let author = parts.next()?.trim();
-            let time = parts.next()?.trim().parse().ok()?;
             let message = parts.next()?.trim_end();
             if sha.is_empty() {
                 return None;
@@ -80,7 +77,6 @@ pub fn parse_log(raw: &str) -> Vec<Commit> {
             Some(Commit {
                 sha: sha.to_owned(),
                 author: author.to_owned(),
-                time,
                 message: message.to_owned(),
             })
         })
@@ -92,7 +88,7 @@ pub fn parse_log(raw: &str) -> Vec<Commit> {
 /// # Errors
 /// When git fails, for example on an unknown revision.
 pub fn commits(root: &Path, range: Option<&str>) -> Result<Vec<Commit>, String> {
-    let fmt = "--format=%H%x1f%an <%ae>%x1f%ct%x1f%B%x1e";
+    let fmt = "--format=%H%x1f%an <%ae>%x1f%B%x1e";
     let raw = match range {
         Some(r) => git(root, &["log", fmt, r])?,
         None => git(root, &["log", fmt, "-1"])?,

@@ -429,3 +429,9 @@ Percpu's free slots (entry above) stay a patch of their own between them, as a c
 should. The first three need nothing of the port and can be judged, or taken, without it. The tree is the
 same before and after the split. Rule 2 of the code-quality contract says "the patches that open the
 series" instead of "patch 0001"; [layout](layout.md#the-shape-of-the-series) lists them.
+
+## 2026-12-13 (adopted under the cleanup B brief): one agent identity, without a past
+
+The history was rewritten to `Thomas Barth`, and no patch or commit has the agents' former name. Its row in
+`xtask/src/hygiene.rs`, the time limit only it had, and their test are gone. Supersedes the sentence in point 8 of the
+cleanup plan's decisions that kept it valid.
