@@ -73,6 +73,8 @@ case "${1:-}" in
     WRITER=$("$ROOT/scripts/corpus/build-writer.sh")
     (cd "$ROOT/crates/bcw" && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu)
     mkdir -p /var/tmp/bcw/realdev
+    exec 9>/var/tmp/bcw/realdev/lock
+    flock -n 9 || die "another run is using the test partitions"
     exec python3 -I "$ROOT/scripts/corpus/realdev.py" /var/tmp/bcw/realdev "$ORACLE" "$WRITER" \
         "$CARGO_TARGET_DIR/debug/bcw" "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" \
         "$ROOT/scorecard/realdev-results.toml" "$@"

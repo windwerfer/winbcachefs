@@ -31,15 +31,17 @@ GIB = 1 << 30
 # The partitions of a case by how many it needs: the small one alone, the two equal ones, all.
 PARTITIONS = {1: ["4"], 2: ["2", "3"], 3: ["2", "3", "4"]}
 PASSPHRASE = b"test-only passphrase\n"  # no secret: it protects a generated tree
-OPEN_REFUSED = 4  # bcw-core error.rs Class::Open
+OPEN_REFUSED, READ_FAILED = 4, 6  # bcw-core error.rs Class::Open, Class::Read
 
 # What the oracle's `list -b extents` must show, else the case proves nothing.
 EXTENTS = {
     "dev-zstd": rb"compress zstd\b", "dev-lz4": rb"compress lz4\b",
     "dev-crc32c": rb"csum crc32c\b", "dev-crc64": rb"csum crc64\b", "dev-xxhash": rb"csum xxhash\b",
-    "dev-replicas": rb"durability: 2\b", "dev-ec": rb"stripe_ptr: ",
+    "dev-replicas-small": rb"durability: 2\b", "dev-ec": rb"stripe_ptr: ",
     "dev-encrypted-nopass": rb"csum chacha20_poly1305",
 }
+# ... its `list -b inodes -m nodes`
+NODES = {"dev-replicas": rb"durability: 2\b"}
 # ... and its show-super
 SUPER = {"dev-" + c: rb"metadata_checksum: .*\[%s\]" % c.encode() for c in ("crc32c", "crc64", "xxhash")}
 
@@ -103,36 +105,59 @@ def check_evidence(t, row, devs, oracle):
     if row in EXTENTS:
         r = run([oracle, "list", "-b", "extents"] + devs)
         t.check(re.search(EXTENTS[row], r.stdout) is not None, "%s: no extent shows %r" % (row, EXTENTS[row]))
+    if row in NODES:
+        r = run([oracle, "list", "-b", "inodes", "-m", "nodes"] + devs)
+        t.check(re.search(NODES[row], r.stdout) is not None, "%s: no btree node shows %r" % (row, NODES[row]))
     if row in SUPER:
         r = run([oracle, "show-super", devs[0]])
         t.check(re.search(SUPER[row], r.stdout) is not None, "%s: show-super lacks %r" % (row, SUPER[row]))
 
 
-def check_locked(t, row, devs, native, exe, work):
-    """No way to unlock yet (docs/gaps.md G11): every read refused, by exit code and in words."""
+def check_locked(t, row, devs, oracle, native, exe, work):
+    """No way to unlock yet (docs/gaps.md G11): every command refused, by exit code and in words.
+    The oracle's show-super, given no passphrase, refuses as well."""
     out = os.path.join(work, row + ".export")
-    for cmd in (["list", "-R", arg(devs, True)], ["cat", arg(devs, True), "any"], ["export", arg(devs, True), out]):
-        w = run(["wine", exe] + cmd)
-        t.check(w.returncode == OPEN_REFUSED and not w.stdout and not os.path.exists(out)
-                and b"panicked" not in w.stderr,
-                "%s: %s: exit %d: %s" % (row, cmd[0], w.returncode, w.stderr[-300:]))
-        print("  %s: exit %d: %s" % (cmd[0], w.returncode, w.stderr.decode(errors="replace").strip()[-200:]))
-    n = run([native, "list", "-R", arg(devs, False)])
-    t.check(n.returncode == OPEN_REFUSED, "%s: native list exit %d" % (row, n.returncode))
+    for cmd in (["show-super", "{devs}"], ["list", "-R", "{devs}"], ["cat", "{devs}", "any"], ["export", "{devs}", out]):
+        w = run(["wine", exe] + [c.format(devs=arg(devs, True)) for c in cmd])
+        n = run([native] + [c.format(devs=arg(devs, False)) for c in cmd])
+        t.check(w.returncode == OPEN_REFUSED == n.returncode and not w.stdout and not os.path.exists(out)
+                and b"no_encryption_key" in w.stderr,
+                "%s: %s: exit %d (native %d): %s" % (row, cmd[0], w.returncode, n.returncode, w.stderr[-300:]))
+    o = run([oracle, "show-super"] + devs)
+    t.check(o.returncode != 0 and b"no_encryption_key" in o.stderr, "%s: the oracle's show-super: exit %d" % (row, o.returncode))
 
 
-def check_degraded(t, row, devs, m, native, exe, work):
-    """Each member left out in turn: one copy, or the stripe's other blocks, still give every file."""
+def check_degraded(t, row, devs, m, native, exe):
+    """Each member left out in turn. The listing (it reads symlink targets, which are data) and each
+    file are right, or refused as bcw on Linux refuses them, never wrong: a stripe gives them all,
+    two copies those format wrote twice. The files read, per member left out."""
+    def refused(r):
+        return row != "dev-ec" and r.returncode == READ_FAILED and b"no_device_to_read_from" in r.stderr
+
+    files, counts = sorted(p for p, e in m.items() if e["kind"] == "f"), []
+    bulk = 0
     for gone in devs:
         left = [d for d in devs if d != gone]
         what = "%s without %s" % (row, os.path.basename(gone))
         wl, nl = run(["wine", exe, "list", "-R", arg(left, True)]), run([native, "list", "-R", arg(left, False)])
-        t.check(wl.returncode == 0 and wl.stdout == nl.stdout, "%s: list exit %d (native %d): %s"
-                % (what, wl.returncode, nl.returncode, wl.stderr[-300:]))
+        t.check((wl.returncode == 0 or refused(wl)) and (wl.returncode, wl.stdout) == (nl.returncode, nl.stdout),
+                "%s: list exit %d (native %d): %s" % (what, wl.returncode, nl.returncode, wl.stderr[-300:]))
         if wl.returncode == 0:
             listing = corpus.parse_listing(wl.stdout.decode())
             corpus.compare_generator(t, row, m, listing)
-            corpus.check_data(t, row, left, m, listing, native, exe, work)
+        got = 0
+        for p in files:
+            a = corpus.esc(p)
+            w, n = run(["wine", exe, "cat", arg(left, True), a]), run([native, "cat", arg(left, False), a])
+            right = w.returncode == 0 and corpus.sha(w.stdout) == m[p]["sha256"]
+            t.check(w.returncode == n.returncode and (right or refused(w)),
+                    "%s: cat %r: exit %d (native %d): %s" % (what, p, w.returncode, n.returncode, w.stderr[-300:]))
+            got += right
+            bulk += right and p.startswith(b"bulk/")
+        counts.append(got)
+    if row in EXTENTS:
+        t.check(bulk, "%s: no large file read with a member left out" % row)
+    return counts
 
 
 def run_case(row, work, oracle, writer, native, exe, full):
@@ -163,12 +188,11 @@ def run_case(row, work, oracle, writer, native, exe, full):
     read_before = [dev.sectors()[0] for dev in devices]
     start = time.monotonic()
     if row == "dev-encrypted":
-        check_locked(t, row, devs, native, exe, d)
-        corpus.check_super(t, row, devs, oracle, exe)
+        check_locked(t, row, devs, oracle, native, exe, d)
     else:
         corpus.check_row(t, row, devs, m, oracle, native, exe, d)
         if spec["devices"] > 1:
-            check_degraded(t, row, devs, m, native, exe, d)
+            res["files_read_per_member_left_out"] = check_degraded(t, row, devs, m, native, exe)
     res["compare_seconds"] = round(time.monotonic() - start)
     res["read_sectors"] = [dev.sectors()[0] - r for dev, r in zip(devices, read_before)]
     t.check(all(res["read_sectors"]), "%s: a partition was never read: %s" % (row, res["read_sectors"]))

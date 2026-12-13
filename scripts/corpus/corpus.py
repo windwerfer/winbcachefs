@@ -59,9 +59,10 @@ def R(kind, fmt=(), export=True, **kw):
     """A row: generator @kind, extra format arguments, whether export must succeed, and flags:
     writer (needs the corpus writer), devices (image files), empty (formatted without a tree),
     unclean (the writer killed mid-format), aliases (casefolded lookups), dirents_min (nodes),
-    tree (the row whose seed and manifest it takes, when not its own)."""
+    tree (the row whose seed and manifest it takes, when not its own), fmt_dev (format arguments
+    before each device)."""
     spec = dict(kind=kind, fmt=list(fmt), export=export, writer=False, devices=1, empty=False,
-                unclean=False, aliases=False, dirents_min=0, tree=None)
+                unclean=False, aliases=False, dirents_min=0, tree=None, fmt_dev=[])
     spec.update(kw)
     return spec
 
@@ -93,7 +94,9 @@ DEVICE_ROWS = {
     "dev-lz4": R("compressible", ["--compression=lz4"], writer=True, tree="compress-lz4"),
     **{"dev-" + c: R("bulk", ["--data_checksum=" + c, "--metadata_checksum=" + c], tree="dev-bulk")
        for c in ("crc32c", "crc64", "xxhash")},
+    # format writes most file data once on big members (docs/gaps.md G12): the small one has both copies
     "dev-replicas": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk"),
+    "dev-replicas-small": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk", fmt_dev=["--fs_size=128M"]),
     "dev-ec": R("bulk", ["--replicas=2", "--erasure_code"], devices=3, tree="dev-bulk"),
     "dev-encrypted-nopass": R("bulk", ["--encrypted", "--no_passphrase"], tree="dev-bulk"),
     "dev-encrypted": R("empty", ["--encrypted"], empty=True),
@@ -143,7 +146,8 @@ def generate(row, d):
 
 def format_cmd(row, oracle, tree, targets):
     spec = SPECS[row]
-    return [oracle, "format"] + ([] if spec["empty"] else ["--source=" + tree]) + spec["fmt"] + targets
+    devs = [a for t in targets for a in spec["fmt_dev"] + [t]]
+    return [oracle, "format"] + ([] if spec["empty"] else ["--source=" + tree]) + spec["fmt"] + devs
 
 
 def run_format(cmd):
