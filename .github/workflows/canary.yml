@@ -1,8 +1,9 @@
 name: Canary
 
 # Nightly and non-blocking: does the patch series still apply on upstream
-# master, and does the engine still check for windows-gnu? Gates nothing; the
-# result is the canary-result artifact, which the manager records into
+# master, and does the engine still check for windows-gnu? Gates nothing: a
+# failed canary is a warning, the run stays green. The result and its reason are
+# in the job summary and the canary-result artifact, which the manager records into
 # scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. This job
 # never pushes.
 on:
@@ -37,12 +38,19 @@ jobs:
           toolchain: 1.100.0
           targets: x86_64-pc-windows-gnu
       - name: Apply on master, check for windows-gnu
+        id: canary
+        continue-on-error: true
         run: scripts/canary.sh canary.txt master
       - name: Summary
         if: always()
+        env:
+          OUTCOME: ${{ steps.canary.outcome }}
         run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::warning title=Upstream canary::$OUTCOME on upstream master; see the job summary"
+          fi
           {
-            echo "### Upstream canary"
+            echo "### Upstream canary: $OUTCOME"
             echo '```'
             cat canary.txt 2>/dev/null || echo "no result written"
             echo '```'

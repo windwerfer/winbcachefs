@@ -67,11 +67,11 @@ CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a 
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
 
-**Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand), never gates and
-never pushes: `scripts/canary.sh` applies the series on upstream master
+**Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand), never gates (a
+failed canary is a warning on a green run) and never pushes: `scripts/canary.sh` applies the series on upstream master
 (`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
-windows-gnu, and uploads `canary.txt` as the `canary-result`
-artifact. To record it: `gh run download -n canary-result` (manager), then
+windows-gnu, and writes the outcome, with the first errors as `reason=` lines, to `canary.txt`: in the
+job summary and the `canary-result` artifact. To record it: `gh run download -n canary-result` (manager), then
 `cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit.
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
