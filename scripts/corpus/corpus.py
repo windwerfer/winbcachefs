@@ -105,16 +105,20 @@ ROWS = {
 # The rows on real partitions (scripts/corpus/realdev.py), never built as images by check.
 DEVICE_ROWS = {
     "dev-plain": R("bulk", tree="dev-bulk"),
-    "dev-zstd": R("compressible", ["--compression=zstd"], tree="compress-zstd"),
-    "dev-lz4": R("compressible", ["--compression=lz4"], writer=True, tree="compress-lz4"),
-    **{"dev-" + c: R("bulk", ["--data_checksum=" + c, "--metadata_checksum=" + c], tree="dev-bulk")
+    "dev-zstd": R("compressible", ["--compression=zstd"], tree="compress-zstd", extents=[rb"compress zstd\b"]),
+    "dev-lz4": R("compressible", ["--compression=lz4"], writer=True, tree="compress-lz4",
+                 extents=[rb"compress lz4\b"]),
+    **{"dev-" + c: R("bulk", ["--data_checksum=" + c, "--metadata_checksum=" + c], tree="dev-bulk",
+                    extents=[rb"csum %s\b" % c.encode()])
        for c in ("crc32c", "crc64", "xxhash")},
     # format writes most file data once on big members (docs/gaps.md G12): the small one has both copies
     "dev-replicas": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk"),
-    "dev-replicas-small": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk", fmt_dev=["--fs_size=128M"]),
-    "dev-ec": R("bulk", ["--replicas=2", "--erasure_code"], devices=3, tree="dev-bulk"),
-    "dev-encrypted-nopass": R("bulk", ["--encrypted", "--no_passphrase"], tree="dev-bulk"),
-    "dev-encrypted": R("empty", ["--encrypted"], empty=True),
+    "dev-replicas-small": R("bulk", ["--replicas=2"], devices=2, tree="dev-bulk", fmt_dev=["--fs_size=128M"],
+                            extents=[rb"durability: 2\b"]),
+    "dev-ec": R("bulk", ["--replicas=2", "--erasure_code"], devices=3, tree="dev-bulk",
+                extents=[rb"stripe_ptr: "]),
+    "dev-encrypted-nopass": R("bulk", ENCRYPTED, tree="dev-bulk", extents=[CHACHA20]),
+    "dev-encrypted": R("bulk", ENCRYPTED, tree="dev-bulk", extents=[CHACHA20], locked=True),
 }
 SPECS = {**ROWS, **DEVICE_ROWS}
 
