@@ -231,7 +231,8 @@ class Tally:
 
 
 def run(cmd, timeout=600):
-    return subprocess.run(cmd, capture_output=True, timeout=timeout)
+    """No stdin: upstream's tools would wait there for an encrypted filesystem's passphrase."""
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
 
 
 def sha(b):
