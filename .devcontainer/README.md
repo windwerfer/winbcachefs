@@ -11,6 +11,8 @@ What runs where:
 - **WinFsp mount** (phase 3+): needs a real Windows kernel -> headless Windows VM via QEMU/KVM in this
   container, driven over SSH, with the test drive passed through.
 
-Test drive: plug in a DEDICATED USB SSD, then on the host: `sudo bash host/install-testdrive-rule.sh /dev/sdX`.
-In the container it appears as `/dev/bcachefs-test`; use `testdrive.sh path` to get it.
-Your system disk stays inaccessible (normal file permissions).
+Test drive: put in a DEDICATED drive (USB SSD or SD card), then on the host:
+`sudo bash .devcontainer/host/install-testdrive.sh /dev/sdX` (WIPES it). Partition 1 becomes the VM
+folder (`/mnt/vm` on the host, `/vm` in the container); partitions 2..N appear as `/dev/bcachefs-test2`
+.. `N`. Rebuild the container afterwards; it only starts while the drive is plugged in.
+Use `testdrive.sh path` to get the test partitions. Your system disk stays inaccessible.
