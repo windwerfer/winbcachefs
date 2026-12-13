@@ -16,20 +16,13 @@
         "--userns=keep-id:uid=1000,gid=1000",
         "--name", "bcachefs",
 
+        // Only the test drive whitelisted by the udev rule (matched by serial + size)
+        "--device", "/dev/bcachefs-test",
+
         // FUSE: for `bcachefs fusemount` (userspace engine, no kernel module needed)
         "--device", "/dev/fuse",
         // KVM: for the headless Windows VM (WinFsp tests, phase 3+)
         "--device", "/dev/kvm",
-
-        // Host /dev at /host-dev (NOT over the container's /dev). Hotplugged drives
-        // show up here live. Access is still limited by file permissions: only the
-        // test drive whitelisted by the udev rule is writable for your user.
-        "-v", "/dev:/host-dev:rslave,dev",
-        // Hide your host user's own terminals and shared memory (same uid as you, so
-        // they would otherwise be readable/writable from the container).
-        "--mount", "type=tmpfs,destination=/host-dev/pts",
-        "--mount", "type=tmpfs,destination=/host-dev/shm",
-        "--mount", "type=tmpfs,destination=/host-dev/mqueue",
 
         // respect timezone of host
         "-v", "/etc/localtime:/etc/localtime:ro"

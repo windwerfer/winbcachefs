@@ -20,3 +20,4 @@
 /fuzz/corpus/
 /fuzz/coverage/
 __pycache__/
+tmp/
