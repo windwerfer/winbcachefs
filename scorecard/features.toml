@@ -14,18 +14,18 @@ note = "contract: docs/contracts/on-disk-format.md; 0.14 is MetadataVersion::MIN
 [[item]]
 id = "FEAT-2"
 target = "Checksums: crc32c, crc64, xxhash and the legacy nonzero variants"
-status = "missing"
+status = "partial"
 phase = 1
 gap = "G3"
-note = "not started"
+note = "crc32c, crc64 and xxhash, data and metadata: whole trees on an SD-card partition read equal, bcw.exe under Wine (scripts/realdev.sh run dev-crc32c dev-crc64 dev-xxhash, 2026-12-13); crc32c_nonzero in every superblock; crc64_nonzero not exercised"
 
 [[item]]
 id = "FEAT-3"
 target = "Compression: lz4, gzip, zstd and incompressible extents"
-status = "missing"
+status = "done"
 phase = 1
 gap = "G3"
-note = "not started"
+note = "corpus rows compress-lz4/gzip/zstd (images) and dev-lz4, dev-zstd (SD-card partition): extents of each codec present, an incompressible file in each tree, every file equal, bcw.exe under Wine (2026-12-13)"
 
 [[item]]
 id = "FEAT-4"
@@ -62,18 +62,18 @@ note = "casefolding exists since format 1.24; interacts with the Windows name ru
 [[item]]
 id = "FEAT-8"
 target = "Encryption: passphrase unlock and chacha20-poly1305 data"
-status = "missing"
+status = "partial"
 phase = 3
 gap = "G11"
-note = "upstream unlocks through the Linux keyring (os/linux_user/keyring.rs); no Windows equivalent chosen"
+note = "chacha20-poly1305 extents read equal when the key is stored in the clear (dev-encrypted-nopass, 2026-12-13, Wine); a passphrase is refused cleanly with exit 4 (dev-encrypted): no unlock yet"
 
 [[item]]
 id = "FEAT-9"
 target = "Multi-device filesystems (member discovery, replicas)"
-status = "missing"
+status = "partial"
 phase = 3
 gap = "G12"
-note = "not started"
+note = "members given explicitly: two and three SD-card partitions read equal, bcw.exe under Wine (dev-replicas, dev-replicas-small, dev-ec, 2026-12-13); no member discovery"
 
 [[item]]
 id = "FEAT-10"
@@ -86,10 +86,10 @@ note = "reading must work wherever data lives; not started"
 [[item]]
 id = "FEAT-11"
 target = "Erasure coding stripes on read, degraded read with a missing device"
-status = "missing"
+status = "done"
 phase = 3
 gap = "G12"
-note = "not started"
+note = "dev-ec: 2+1 stripes over three SD-card partitions, every file read equal whole and with each member left out in turn, bcw.exe under Wine (2026-12-13); no larger stripes tried"
 
 [[item]]
 id = "FEAT-12"

@@ -4,13 +4,67 @@
 Brief: `prompts/phase3-realdev-sd.md`. The Linux oracle formats the whitelisted test partitions; `bcw.exe`
 under Wine reads them directly, equal to the manifest, bcw on Linux and the oracle, without a write.
 
-## State
-In progress: backend and harness committed; the cases are running. Results so far:
-`scorecard/realdev-results.toml`.
+## Done
+**11 cases, 1371 of 1371 checks, every partition unchanged.** Full record (hashes, write counters,
+sectors read): `scorecard/realdev-results.toml`. Format takes 1-6 s each.
+
+| Case | Partitions | Checks | Compare |
+|---|---|---:|---:|
+| dev-plain | 4 | 97 | 15 s |
+| dev-zstd, dev-lz4 | 4 | 33 each | 28 s, 47 s |
+| dev-crc32c, dev-crc64, dev-xxhash | 4 | 99 each | 15-20 s |
+| dev-replicas (full size) | 2, 3 | 222 | 83 s |
+| dev-replicas-small (128 MiB) | 2, 3 | 223 | 163 s |
+| dev-ec (2+1 stripes) | 2, 3, 4 | 360 | 262 s |
+| dev-encrypted-nopass (key in the clear) | 4 | 98 | 20 s |
+| dev-encrypted (passphrase) | 4 | 8 | 7 s |
+
+- **Failed: none. Unsupported:** unlocking with a passphrase: every command exits 4 with
+  `no_encryption_key`, no panic, as on Linux (G11).
+- **Unchanged:** in every case the kernel's write counter and the sha256 of the first and last GiB are the
+  same before and after the readers. For dev-plain the whole 30 GB partition as well:
+  `a5a85c0613a454f7f27caa4249fa69313c55cc27f12384c410b469fd9b14521f` both times, counter 683551 both times.
+- **Member left out:** dev-ec reads all 36 files without any one of its three members. The replica
+  cases read 13 and 16 (full size), 5 and 22 (small) of 36, the rest refused exactly as on Linux: upstream's
+  `format` writes most file data once (G12).
+- **Backend:** Wine gives a block device no file information, size 0 and no length ioctl, so `blkdev.rs`
+  takes the size from where reads end (patch 0005 only; nothing outside `os/windows_user` changed).
+- **Guard:** `scripts/realdev.sh` takes partition numbers, never paths; `selftest` shows 17 refusals.
+
+## Decisions
+Two entries of 2026-12-13 in `docs/agents/decisions.md`: a device's size is where its reads end;
+`scripts/realdev.sh` hands out device paths.
+
+## Open
+- The full-size replica case checks replicated *btree nodes*; which data extents get a second copy varies
+  per format, so `files_read_per_member_left_out` differs between runs. Full replication needs a writer
+  that runs reconcile. The `format` behaviour is an upstream issue candidate, not raised.
+- `list` stops at the first symlink target it cannot read when a member is missing (G5).
+- `\\.\PhysicalDrive` stays refused and W13 stays "no": none of this is real Windows.
+- The hostile run was not repeated. The engine-side change is only how a *device's* size is found; an image
+  file still takes its length from its metadata, so a rerun looks unnecessary. The manager decides.
+
+## Verify
+```sh
+export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target WINEPREFIX=/var/tmp/bcw/wineprefix WINEDEBUG=-all
+scripts/realdev.sh selftest
+scripts/realdev.sh run                         # ERASES partitions 2, 3, 4; every case, about 45 min
+scripts/realdev.sh run --full-hash dev-plain   # about 25 min
+```
+Ran here (dev container, Wine 10.0, SD card in a USB reader): engine tests native 138 and Wine 155
+passed; bcw clippy and tests native and Wine; the image differential 15 images, 10469 of 10469; after it
+only `corpus.py`'s `run()` changed (stdin closed), and the `--subset` rows passed again. A fresh apply of the
+series at the pin gives the tree tested here (`d725b97b`). `cargo xtask ci`, `verify`, `scorecard --check`,
+`roadmap --check`.
+
+## Commits
+7949a15 (port), bf78432 (realdev.sh and the cases), bffd27f (members left out, lock), faca017 (no stdin), and the commit
+with this section (results and records). Nothing uncommitted. Not pushed.
 
 ## Next step
-`scripts/realdev.sh run` for the cases missing from the results file, `scripts/realdev.sh run --full-hash
-dev-plain`, then the scorecard rows, gaps, ROADMAP and the whole image differential.
+G11: a passphrase prompt in `os/windows_user/prompt.rs`, then `dev-encrypted` turns from refused to read (it
+needs a writer that fills a passphrase-locked filesystem: `format` ignores `--source` there). Raw Windows
+disks (PORT-3-2) wait for a Windows machine.
 
 # HANDOFF: phase 1 dependency check (2026-12-07)
 

@@ -32,7 +32,7 @@ devcontainer and the tooling and CI only. There is no filesystem code yet.**
 | 0 | Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | not started |
 | 1 | Windows image reader (`bcachefs` reading an image file), tested under Wine | not started |
 | 2 | Read-only WinFsp mount, in a real Windows VM | not started |
-| 3 | Real devices (read-only) and the hard features: encryption, multi-device | not started |
+| 3 | Real devices (read-only) and the hard features: encryption, multi-device | in progress: test partitions read under Wine |
 | 4 | Offer the port upstream (issue #983) | not started |
 | 5 | Write support (experimental) | not started |
 
@@ -97,8 +97,9 @@ Every push to `main` runs these checks, and anyone can read the results in the
   native Linux build and tests, the `x86_64-pc-windows-gnu` cross build, tests
   of the Windows build under Wine, and a `windows-latest` MSVC build. Nothing is
   reported green that did not run.
-- **Real disks.** Agents work on image files only. Writing to a real device needs an
-  explicit go-ahead from the owner for a named scratch drive.
+- **Real disks.** Agents work on image files, and on the whitelisted partitions of one dedicated
+  test card, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
+  the owner.
 
 What this does *not* give you: an audit, a formal verification, or a promise that
 a Windows build is safe for your data. See [SECURITY.md](SECURITY.md).

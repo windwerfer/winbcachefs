@@ -1,6 +1,6 @@
 # bcachefs feature parity
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (erasure coding and encryption: what real partitions showed) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 Every bcachefs capability a Windows user could expect, what upstream's Linux userspace does today,
 how we mean to get there, and which scorecard rows measure it. The reference is **upstream's Linux
@@ -69,7 +69,7 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 | Capability | Upstream | Windows approach | Rows |
 |---|---|---|---|
 | Passphrase unlock | via the Linux keyring, `linux-keyutils` (verified: `os/linux_user/keyring.rs`) | in-process key held in zeroizing memory; never logged | FEAT-8 |
-| Authenticated data | ChaCha20-Poly1305 checksum types (verified) | engine reuse plus a crypto backend | FEAT-8 |
+| Authenticated data | ChaCha20-Poly1305 checksum types (verified) | engine reuse: decrypts once it has the key | FEAT-8 |
 
 ## Multi-device
 
@@ -77,7 +77,7 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 |---|---|---|---|
 | Member discovery | udev, blkid, device scan (verified: `src/udev.rs`, `src/device_scan.rs`) | explicit list of images or devices first, scanning later | FEAT-9 |
 | Targets and tiers (foreground, background, promote) | yes (unverified detail) | reads must work wherever data lives | FEAT-10 |
-| Erasure coding | `stripe` keys, format 1.37 `erasure_coding` (verified) | read and degraded read | FEAT-11 |
+| Erasure coding | `stripe` keys, format 1.37 `erasure_coding` (verified) | engine reuse: reads and degraded reads work over explicit members | FEAT-11 |
 
 ## Mount
 

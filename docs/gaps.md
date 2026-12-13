@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-07 · **Last updated:** 2026-12-07 · **Change:** minor (G17: upstream advisories fixed by two lockfile bumps, no ignores) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G4, G5, G11, G12: first reads of real partitions, under Wine) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -135,8 +135,15 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   bio fails and leaves the file unchanged, missing file `ENOENT`, raw device refused). End to end
   through `bcw` under Wine: the image file's sha256 and mtime are unchanged after `list`, `cat` and
   `export` (2026-12-06).
-- **Not done:** raw devices. `\\.\PhysicalDriveN` is refused with `EOPNOTSUPP` and a message
-  (phase 3: `CreateFileW` read-only, sector-aligned reads, the device's own sector size).
+- **Partitions under Wine (2026-12-13):** `bcw.exe` opens a Linux block device by its Wine path
+  (`Z:\dev\bcachefs-testN`). Wine gives it no file information and size 0, so the backend takes the size
+  from where its reads end (decision 2026-12-13). `scripts/realdev.sh run` compares it like an image on
+  the whitelisted SD-card partitions and proves the reads wrote nothing
+  ([test-images](contracts/test-images.md#real-devices-2026-12-13), results in
+  `scorecard/realdev-results.toml`).
+- **Not done:** raw Windows devices. `\\.\PhysicalDriveN` is refused with `EOPNOTSUPP` and a message
+  (phase 3: `CreateFileW` read-only, `IOCTL_DISK_GET_LENGTH_INFO`, sector-aligned reads, the device's
+  own sector size). Wine cannot test any of these.
 - **Impact:** phase 3 (devices) only.
 
 ### G5. Image reader
@@ -151,6 +158,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
   (no mangling until the phase 2 mapping, G8); symlinks and special files are skipped, each said
   on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
+- **Degraded listing:** `list` reads each symlink's target, which is file data, so with a member missing
+  one unreadable target ends the whole listing (exit 6), on Linux as under Wine (`dev-replicas`,
+  2026-12-13). Better: list the rest and say which target could not be read.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
   needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; snapshots
   by path (G6 `snapshots` row); speed (G16).
@@ -260,13 +270,30 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 ## Feature gaps
 
 ### G11. Encryption
-- **Missing:** unlocking and decrypting. Upstream unlocks through the Linux keyring
+- **Status (2026-12-13, Wine, SD card):** decrypting works, unlocking does not. A filesystem
+  formatted `--encrypted --no_passphrase` (its key stored in the clear) reads equal to the manifest
+  and to Linux, its extents `chacha20_poly1305`. With a passphrase every `bcw.exe` command, `show-super`
+  included, ends with exit 4 and `no_encryption_key` ("no console prompt on Windows yet"), no panic;
+  the oracle's `show-super` refuses the same way. Upstream's `format` ignores `--source` with a
+  passphrase (`cfg.initialize = false`, `src/commands/format.rs`), so content for the unlock tests needs
+  another writer.
+- **Missing:** unlocking: a passphrase prompt (`os/windows_user/prompt.rs`) and key derivation run under
+  Windows. Upstream unlocks through the Linux keyring
   (`os/linux_user/keyring.rs`, `linux-keyutils`) with a passphrase; data uses ChaCha20-Poly1305
   (`CsumType::chacha20_poly1305_80` / `_128`, `fs/format.rs`).
 - **Impact:** encrypted filesystems are unreadable until a Windows replacement for the keyring
   exists. The passphrase must never reach logs or the repository.
 
 ### G12. Multi-device, tiers, erasure coding, degraded reads
+- **Status (2026-12-13, Wine, SD card):** with the members given explicitly, two partitions with
+  `--replicas=2` and three with `--erasure_code` (2+1 stripes) read equal to the manifest and to Linux.
+  With each member left out in turn, erasure coding still gives every file; with two replicas a file is
+  right or refused exactly as on Linux, never wrong.
+- **Oracle limit, an upstream issue candidate (not raised, AGENTS.md 7):** `bcachefs format --source
+  --replicas=2` at 11c35f7 writes most file data *once* on two large members (all 210 extents of the
+  `dev-bulk` tree on two 50 GB files; `ptr: 255:0` and a pending `need_rb=data_replicas`), btree nodes
+  twice. Small members (`--fs_size=128M`) get most extents twice, which ones varies. So a filesystem
+  with every copy in place needs a writer that runs reconcile.
 - **Missing:** discovering member devices on Windows (upstream scans with udev and blkid), reading
   across replicas, targets and stripes, and a degraded read with a device missing.
 - **Impact:** a multi-device filesystem on Windows is unreadable until then.

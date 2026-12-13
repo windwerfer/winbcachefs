@@ -1,0 +1,194 @@
+# Written by scripts/corpus/realdev.py (scripts/realdev.sh run); do not edit.
+# bcw.exe under Wine on real partitions: no evidence about Windows itself (W13).
+
+[dev-plain]
+partitions = ["bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 1
+compare_seconds = 15
+read_sectors = [322188]
+unchanged = true
+checks = 97
+passes = 97
+written_sectors_before = [683551]
+written_sectors_after = [683551]
+sha256_first_gib_before = ["f1c6c7bdc8cb1189b5b01476dfad06db929f9d240c219a8b125fb5b10d2abb0c"]
+sha256_first_gib_after = ["f1c6c7bdc8cb1189b5b01476dfad06db929f9d240c219a8b125fb5b10d2abb0c"]
+sha256_last_gib_before = ["65f25f2cf25443805d7d60877511d85d834a61bbfee251156469d7cadd6aed6b"]
+sha256_last_gib_after = ["65f25f2cf25443805d7d60877511d85d834a61bbfee251156469d7cadd6aed6b"]
+sha256_whole_before = ["a5a85c0613a454f7f27caa4249fa69313c55cc27f12384c410b469fd9b14521f"]
+sha256_whole_after = ["a5a85c0613a454f7f27caa4249fa69313c55cc27f12384c410b469fd9b14521f"]
+
+[dev-zstd]
+partitions = ["bcachefs-test4"]
+files = 9
+bytes = 3199225
+format_seconds = 1
+compare_seconds = 28
+read_sectors = [184670]
+unchanged = true
+checks = 33
+passes = 33
+written_sectors_before = [98689]
+written_sectors_after = [98689]
+sha256_first_gib_before = ["380e34b893a1b6523683d06c469bd723f33cdd66bf0adc2bc23b4872c6154245"]
+sha256_first_gib_after = ["380e34b893a1b6523683d06c469bd723f33cdd66bf0adc2bc23b4872c6154245"]
+sha256_last_gib_before = ["05348dcdd03de5d569a779195afdbca3d454268dd110b4758e05c7e99bb94618"]
+sha256_last_gib_after = ["05348dcdd03de5d569a779195afdbca3d454268dd110b4758e05c7e99bb94618"]
+
+[dev-lz4]
+partitions = ["bcachefs-test4"]
+files = 9
+bytes = 3197209
+format_seconds = 1
+compare_seconds = 47
+read_sectors = [134878]
+unchanged = true
+checks = 33
+passes = 33
+written_sectors_before = [102547]
+written_sectors_after = [102547]
+sha256_first_gib_before = ["a537a5637f8ec38c209cbcc616e706da89cfd30e4bc06a9e73c0b7aa5d1edaee"]
+sha256_first_gib_after = ["a537a5637f8ec38c209cbcc616e706da89cfd30e4bc06a9e73c0b7aa5d1edaee"]
+sha256_last_gib_before = ["ff9b7ba141f80f44606eacb7739bb216c0707b6a4c51987431353acccc0a88cf"]
+sha256_last_gib_after = ["ff9b7ba141f80f44606eacb7739bb216c0707b6a4c51987431353acccc0a88cf"]
+
+[dev-crc32c]
+partitions = ["bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 2
+compare_seconds = 15
+read_sectors = [284300]
+unchanged = true
+checks = 99
+passes = 99
+written_sectors_before = [198663]
+written_sectors_after = [198663]
+sha256_first_gib_before = ["26127ac43880c0b1b0950bb26c1f11b3fcffb9a54026f9fb817735ab0eca2ad9"]
+sha256_first_gib_after = ["26127ac43880c0b1b0950bb26c1f11b3fcffb9a54026f9fb817735ab0eca2ad9"]
+sha256_last_gib_before = ["59e797ec37dfdf94f7bf43315bfce24223f885a23f916ce2ccae9489045a44fd"]
+sha256_last_gib_after = ["59e797ec37dfdf94f7bf43315bfce24223f885a23f916ce2ccae9489045a44fd"]
+
+[dev-crc64]
+partitions = ["bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 1
+compare_seconds = 17
+read_sectors = [304780]
+unchanged = true
+checks = 99
+passes = 99
+written_sectors_before = [294617]
+written_sectors_after = [294617]
+sha256_first_gib_before = ["3ce17e7648d9d639c05137b1f683017e63e8ef442325ccd9cc6d5cb25cf24d42"]
+sha256_first_gib_after = ["3ce17e7648d9d639c05137b1f683017e63e8ef442325ccd9cc6d5cb25cf24d42"]
+sha256_last_gib_before = ["0cdfa7569571df91b3a9936678af92276b7161062213f776952e4fb8545829d6"]
+sha256_last_gib_after = ["0cdfa7569571df91b3a9936678af92276b7161062213f776952e4fb8545829d6"]
+
+[dev-xxhash]
+partitions = ["bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 1
+compare_seconds = 20
+read_sectors = [295564]
+unchanged = true
+checks = 99
+passes = 99
+written_sectors_before = [390746]
+written_sectors_after = [390746]
+sha256_first_gib_before = ["904114f9d1e6def0480d86a32a8f11bcd99dbdc125e3991d74892dae44c89b51"]
+sha256_first_gib_after = ["904114f9d1e6def0480d86a32a8f11bcd99dbdc125e3991d74892dae44c89b51"]
+sha256_last_gib_before = ["d5f151389ceb0c4d1645fc91e69b44655ed27ee52bb47fa13518dfdd4ce2a2d3"]
+sha256_last_gib_after = ["d5f151389ceb0c4d1645fc91e69b44655ed27ee52bb47fa13518dfdd4ce2a2d3"]
+
+[dev-replicas]
+partitions = ["bcachefs-test2", "bcachefs-test3"]
+files = 36
+bytes = 48057026
+format_seconds = 4
+files_read_per_member_left_out = [13, 16]
+compare_seconds = 83
+read_sectors = [1239062, 1134246]
+unchanged = true
+checks = 222
+passes = 222
+written_sectors_before = [287767, 289236]
+written_sectors_after = [287767, 289236]
+sha256_first_gib_before = ["fd209d757007249a5bb6fc26a03202210b88d4c9af3d15405db0bd130c692b67", "224d60200e19b9e6fbdcaa7235a4ed2ab7cd4c3c8fe775396055818f964cd930"]
+sha256_first_gib_after = ["fd209d757007249a5bb6fc26a03202210b88d4c9af3d15405db0bd130c692b67", "224d60200e19b9e6fbdcaa7235a4ed2ab7cd4c3c8fe775396055818f964cd930"]
+sha256_last_gib_before = ["fe75fc769a3e3d3b674a048a16844528ea5477442066389bdf6a7cf451988ba5", "41880e8b5500c607214dac4d6cc8b70dbbd6ffca08c82ad23b8c9e759554363f"]
+sha256_last_gib_after = ["fe75fc769a3e3d3b674a048a16844528ea5477442066389bdf6a7cf451988ba5", "41880e8b5500c607214dac4d6cc8b70dbbd6ffca08c82ad23b8c9e759554363f"]
+
+[dev-replicas-small]
+partitions = ["bcachefs-test2", "bcachefs-test3"]
+files = 36
+bytes = 48057026
+format_seconds = 6
+files_read_per_member_left_out = [5, 22]
+compare_seconds = 163
+read_sectors = [543896, 516886]
+unchanged = true
+checks = 223
+passes = 223
+written_sectors_before = [368847, 370241]
+written_sectors_after = [368847, 370241]
+sha256_first_gib_before = ["0f4f20df526b30bc2ad899036eea417fb1d29d5c1667ad502ae9a41c44c403c3", "821b0d39791e027ac74ba24f25ce76936d94f27d503bd730b4cf81915abac1f1"]
+sha256_first_gib_after = ["0f4f20df526b30bc2ad899036eea417fb1d29d5c1667ad502ae9a41c44c403c3", "821b0d39791e027ac74ba24f25ce76936d94f27d503bd730b4cf81915abac1f1"]
+sha256_last_gib_before = ["4f30f017edeedf53cb78c248319a18900e89c273aac469c1843c29f2c6883f56", "ad5cbc0c2f44d03f495b22d53a22140861cee64f34cc9228ed29953bba630d47"]
+sha256_last_gib_after = ["4f30f017edeedf53cb78c248319a18900e89c273aac469c1843c29f2c6883f56", "ad5cbc0c2f44d03f495b22d53a22140861cee64f34cc9228ed29953bba630d47"]
+
+[dev-ec]
+partitions = ["bcachefs-test2", "bcachefs-test3", "bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 3
+files_read_per_member_left_out = [36, 36, 36]
+compare_seconds = 262
+read_sectors = [1704480, 1149304, 1466896]
+unchanged = true
+checks = 360
+passes = 360
+written_sectors_before = [417497, 420883, 587520]
+written_sectors_after = [417497, 420883, 587520]
+sha256_first_gib_before = ["35ffd94a522bdff47d007927136d1c00c2f0593dc8d86c93c2944d5c1903b22f", "39b2265e00eae2c4ec82c57a42349c3b49723c5293393f675321221e889f6b55", "acd90673e8895c2b07a84b4d1b21f8e1acee6198948c23e4b7aaf757218844dc"]
+sha256_first_gib_after = ["35ffd94a522bdff47d007927136d1c00c2f0593dc8d86c93c2944d5c1903b22f", "39b2265e00eae2c4ec82c57a42349c3b49723c5293393f675321221e889f6b55", "acd90673e8895c2b07a84b4d1b21f8e1acee6198948c23e4b7aaf757218844dc"]
+sha256_last_gib_before = ["f285380ad8ff3bea00ab37619a4642e24b3a90ce6572ff6b534a37d3435a459c", "44be58573bbde4f273b441556734876bd279cfe6f319ff08b4ea8f6efbe83b06", "3017d869488b6eccfdde6e7fb808deb0c5e28615184e0bd0eb949898985de634"]
+sha256_last_gib_after = ["f285380ad8ff3bea00ab37619a4642e24b3a90ce6572ff6b534a37d3435a459c", "44be58573bbde4f273b441556734876bd279cfe6f319ff08b4ea8f6efbe83b06", "3017d869488b6eccfdde6e7fb808deb0c5e28615184e0bd0eb949898985de634"]
+
+[dev-encrypted-nopass]
+partitions = ["bcachefs-test4"]
+files = 36
+bytes = 48057026
+format_seconds = 1
+compare_seconds = 20
+read_sectors = [280204]
+unchanged = true
+checks = 98
+passes = 98
+written_sectors_before = [537014]
+written_sectors_after = [537014]
+sha256_first_gib_before = ["bc194143f1c50253ebe3675ef787ed81e8ba8085960834d72349c8495ae13992"]
+sha256_first_gib_after = ["bc194143f1c50253ebe3675ef787ed81e8ba8085960834d72349c8495ae13992"]
+sha256_last_gib_before = ["ee0dd3f999c26ebaba08759b1f38e7dba2328845b040ce93cfe3e696cd8c88a3"]
+sha256_last_gib_after = ["ee0dd3f999c26ebaba08759b1f38e7dba2328845b040ce93cfe3e696cd8c88a3"]
+
+[dev-encrypted]
+partitions = ["bcachefs-test4"]
+files = 0
+bytes = 0
+format_seconds = 1
+compare_seconds = 7
+read_sectors = [3302]
+unchanged = true
+checks = 8
+passes = 8
+written_sectors_before = [683647]
+written_sectors_after = [683647]
+sha256_first_gib_before = ["b73a67fe536cdbd208c6da521a668225e4fa117b7fa85c6cd34bb03775bfd76f"]
+sha256_first_gib_after = ["b73a67fe536cdbd208c6da521a668225e4fa117b7fa85c6cd34bb03775bfd76f"]
+sha256_last_gib_before = ["7b5d486176cb852f29354038e2cdcdd8f3f13ccf0f8064aff80872dd25d9bdef"]
+sha256_last_gib_after = ["7b5d486176cb852f29354038e2cdcdd8f3f13ccf0f8064aff80872dd25d9bdef"]

@@ -122,10 +122,15 @@ compares `bcw.exe` under Wine, reading the device, exactly as `check` does for a
 | `dev-plain` | 4 | |
 | `dev-zstd`, `dev-lz4` | 4 | extents of that codec |
 | `dev-crc32c`, `dev-crc64`, `dev-xxhash` | 4 | data extents and the metadata option of that type |
-| `dev-replicas` (`--replicas=2`) | 2, 3 | extents with durability 2; read whole, and with each member left out |
-| `dev-ec` (`--replicas=2 --erasure_code`) | 2, 3, 4 | extents with a stripe pointer; read whole, and with each member left out |
+| `dev-replicas` (`--replicas=2`) | 2, 3 | btree nodes with durability 2; file data mostly has one copy, as upstream's `format` leaves it on members this big ([G12](../gaps.md#g12-multi-device-tiers-erasure-coding-degraded-reads)) |
+| `dev-replicas-small` (and `--fs_size=128M`) | 2, 3 | extents with durability 2 |
+| `dev-ec` (`--replicas=2 --erasure_code`) | 2, 3, 4 | extents with a stripe pointer |
 | `dev-encrypted-nopass` (`--no_passphrase`: the key is stored in the clear) | 4 | chacha20-poly1305 extents |
-| `dev-encrypted` (a passphrase) | 4 | `list`, `cat` and `export` refused with exit 4, `show-super` equal |
+| `dev-encrypted` (a passphrase) | 4 | every command refused with exit 4 and `no_encryption_key`, as the oracle's `show-super` refuses |
+
+A multi-device case is also read with each member left out: the listing (which reads symlink
+targets) and every file must be right, or refused (exit 6) exactly as bcw on Linux refuses them; with
+erasure coding nothing may be refused.
 
 **The device must not change.** After the format, every case records each partition's kernel write
 counter (`/sys/dev/block/MAJ:MIN/stat`, sectors written) and the sha256 of its first and last GiB (the

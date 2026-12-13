@@ -9,7 +9,7 @@ target = "Read-only enforced by construction: the Windows backend refuses any wr
 status = "done"
 phase = 1
 gap = "G4"
-note = "os/windows_user/blkdev.rs refuses write opens, bios and discards (test reads_an_image_and_refuses_writes)"
+note = "os/windows_user/blkdev.rs refuses write opens, bios and discards (test reads_an_image_and_refuses_writes); on real partitions the kernel's write counter and the first and last GiB are unchanged by every case (scorecard/realdev-results.toml, 2026-12-13)"
 
 [[item]]
 id = "SAFE-2"

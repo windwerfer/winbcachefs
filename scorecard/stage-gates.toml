@@ -81,18 +81,18 @@ id = "W11"
 target = "Read an encrypted filesystem"
 status = "missing"
 phase = 3
-note = "none yet"
+note = "Wine, SD card: chacha20-poly1305 data read equal when the key is stored in the clear; a passphrase is refused cleanly, no unlock yet (G11) (2026-12-13)"
 
 [[item]]
 id = "W12"
 target = "Read a multi-device filesystem"
 status = "missing"
 phase = 3
-note = "under Wine only: the multi-2dev row (two member files) reads equal; not on real Windows"
+note = "Wine, SD card: two partitions (replicas=2) and three (erasure coded) read equal, erasure coded also with any one member missing (2026-12-13); not on real Windows"
 
 [[item]]
 id = "W13"
 target = "Read a real USB device, read-only"
 status = "missing"
 phase = 3
-note = "none yet"
+note = "Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); that is no evidence for real Windows, where raw disks are still refused"

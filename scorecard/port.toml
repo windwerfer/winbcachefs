@@ -68,12 +68,28 @@ gap = "G4"
 note = "os/windows_user/blkdev.rs: image file by positional reads, writes and discards refused; raw devices refused until phase 3"
 
 [[item]]
+id = "PORT-3-1"
+target = "Block device: a Linux partition opened by its Wine path, read-only"
+status = "done"
+phase = 3
+gap = "G4"
+note = "os/windows_user/blkdev.rs takes the size from where reads end (test a_device_ends_where_its_reads_do); scripts/realdev.sh run on SD-card partitions, write counters and hashes unchanged (scorecard/realdev-results.toml, 2026-12-13); Wine only"
+
+[[item]]
+id = "PORT-3-2"
+target = "Block device: raw Windows disks (PhysicalDriveN), read-only"
+status = "missing"
+phase = 3
+gap = "G4"
+note = "refused with EOPNOTSUPP; needs IOCTL_DISK_GET_LENGTH_INFO, sector-aligned reads and a real Windows machine"
+
+[[item]]
 id = "PORT-1-5"
 target = "Checksum, compression and crypto glue (crc32c, lz4, zlib, zstd, chacha20-poly1305)"
 status = "partial"
 phase = 1
 gap = "G3"
-note = "lz4 (own safe decoder), zlib (miniz_oxide) and zstd (ruzstd) decompression, verified on the zstd row only: the oracle cannot format lz4 or gzip images at 11c35f7 (gaps G6); crc/xxhash/chacha reused"
+note = "lz4 (own safe decoder), zlib (miniz_oxide) and zstd (ruzstd) decompression, crc and xxhash, verified by the corpus and realdev rows; chacha20-poly1305 decrypts with a key stored in the clear (dev-encrypted-nopass); passphrase key derivation not exercised"
 
 [[item]]
 id = "PORT-1-6"
