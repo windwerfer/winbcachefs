@@ -118,7 +118,7 @@ scripts/verify.sh 0   # both, plus the phase checks
 ```
 
 The devcontainer for development on Linux is in
-[.devcontainer-bcachefs/](.devcontainer-bcachefs/README.md).
+[.devcontainer/](.devcontainer/README.md).
 
 ## License
 

@@ -50,7 +50,7 @@ winbcachefs/                  # our repo (this project)
   LICENSE                          # GPL-2.0
   README.md
   .claude/settings.json            # attribution off, no Co-Authored-By
-  .devcontainer-bcachefs/          # already present; copy to .devcontainer on Fedora later
+  .devcontainer/                   # the dev container: toolchains, Wine, QEMU, the test partitions
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
   UPSTREAM                         # pinned upstream SHA and URL
   patches/                         # git format-patch series: the port (tracked)
