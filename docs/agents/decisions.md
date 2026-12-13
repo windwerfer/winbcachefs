@@ -326,3 +326,28 @@ unmounted image or partition puts the key under a passphrase, given on stdin. On
 data and metadata are already encrypted with the same key. Both steps are the pure oracle's, so no
 writer of our own is involved. The passphrase is a constant in `scripts/corpus/corpus.py`; it protects
 a generated tree.
+
+## 2026-12-13 (adopted): the cleanup plan, agreed by the manager for the owner
+
+The plan is [cleanup-plan.md](cleanup-plan.md). Its nine owner decisions:
+
+1. Percpu's destructor takes no lock (about 12 lines in upstream's `percpu.rs`): yes, session B.
+2. loom as a test-only dependency of a crate of ours: yes, session B.
+3. Patch 0001 is split into three: yes, session B.
+4. D2 stays as it is, watched by a list of followed upstream files: yes.
+5. The document move (point 8): yes, session D. `docs/agents/prior-art.md` is deleted,
+   `scripts/run-gated.sh` may be edited, hour estimates leave `docs/gaps.md` as well as the ROADMAP.
+   **Append-only history files** (this one, `log/devlog.md`, `HANDOFF.md`, `prompts/*.md`): only the
+   names of the owner's other projects, and paths that only point at one, are replaced with a neutral
+   word. Nothing else in an old entry changes.
+6. The project is **read-only; write support is not planned**. Supersedes "read-only first; write
+   support later and experimental" (2026-12-05). Documents give it no phase, gate or time.
+7. The README says how AI is used: the owner "reviews the results and the plans, but not every line
+   of code".
+8. **Identity and roles.** Agents commit as `Thomas Barth <windwerfer@gmail.com>`; the owner's commits
+   by hand may be `windwerfer <windwerfer@gmail.com>`. `Thomas Grok Bot Barth <windwerfer@gmail.com>`
+   stays valid for the history that has it, not for new commits. Supersedes the author line of "commit
+   identity and no AI attribution" (2026-12-05); no AI attribution stands. The manager is the owner's
+   assistant (Proto): it writes briefs and verifies sessions. Thomas is the owner, and **he pushes**.
+   Supersedes "the manager pushes to main" (2026-12-05); straight to `main`, no force-push stand.
+9. Nothing is pushed before the identity gate knows the new names.
