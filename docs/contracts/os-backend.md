@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (passphrase prompt; no keyring) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (read-only for good: write support not planned) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -22,8 +22,8 @@ column is a plan, to be confirmed or replaced by the spike (PORT-0-2).
 2. **A stub fails loudly.** It returns an error or logs once at `error` level naming the module
    and the call; it never reports success for work it did not do. Every stub is listed in the
    devlog and in HANDOFF when it lands.
-3. **The block backend is read-only until phase 5** (SAFE-1). No module here may open a device for
-   writing in a default build.
+3. **The block backend is read-only** (SAFE-1). No module here may open a device for writing; write
+   support is not planned.
 4. **No `unsafe` outside FFI.** Every `unsafe` site shows in the CI unsafe report.
 5. **Windows APIs are reached through one thin layer** inside `os/windows_user` so a later crate
    swap (`windows-sys` versus `windows`) touches one place.
@@ -78,7 +78,7 @@ read reach. Real: implemented and tested under Wine. Loud: fails with a message 
 | block devices: a Linux partition by its Wine path (`Z:\dev\...`) | real under Wine, read-only; the size is where reads end (decision 2026-12-13) | `blkdev.rs` |
 | block devices: raw `\\.\` devices | refused with `EOPNOTSUPP` and a message (phase 3) | `blkdev.rs` |
 | decompression (lz4, zlib, zstd) | real | `compress.rs` |
-| compression | loud stub (write support, phase 5) | `compress.rs` |
+| compression | loud stub (write support is not planned) | `compress.rs` |
 | write and discard bios | fail (`BLK_STS_IOERR`, `EROFS`) | `blkdev.rs` |
 | stack traces (`save_tsk`) | loud stub; symbols print as addresses | `stacktrace.rs` |
 | passphrase prompt | real: the console with echo off, or a line from a pipe or file | `prompt.rs`, `sys.rs` |
@@ -112,3 +112,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-06 | minor | Windows status: which entry points are real, which stay loud (decision 2026-12-06) |
 | 2026-12-13 | minor | Block devices that Wine opens as files (decision 2026-12-13) |
 | 2026-12-13 | minor | The passphrase prompt is real; no keyring (decision 2026-12-13) |
+| 2026-12-13 | minor | Rule 3: read-only without an end date; write support is not planned (decision 2026-12-13, the cleanup plan) |

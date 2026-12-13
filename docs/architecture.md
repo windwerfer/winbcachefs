@@ -1,6 +1,6 @@
 # Architecture
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (revision table dropped: decision 2026-12-06, doc bookkeeping cut) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (no write path planned; WinFsp decided) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 How winbcachefs is put together and which boundaries must hold. Where this document and the code
 disagree, the "Current state" section wins over the plan, and the disagreement is a bug report on
@@ -31,7 +31,7 @@ What exists on `main` today.
 ```text
 bcachefs-tools/            upstream, rebased; our changes are a branch (docs/agents/layout.md)
   fs/                      the filesystem engine. Reused unchanged.
-  os/linux_user/           upstream's Linux userspace port. Reference, never edited.
+  os/linux_user/           upstream's Linux userspace port. Reference; edited only by patch 0001.
   os/windows_user/         OUR OS port (new). Everything Windows-specific lives here.
   src/                     upstream's Linux command line. Reference; a subset may be carved out.
 winbcachefs/               this repository
@@ -52,29 +52,28 @@ sees belongs to the front end, not to `os/windows_user` and not to `fs/`.
 
 ## Design rules
 
-PhotoCraft adopted a table of "rules from day one", each cheap now and a rewrite later (its
-"avoid GIMP's hole" analysis: properties baked in as assumptions instead of data). These are ours:
+Rules from day one: each is cheap now and a rewrite later, because a property baked in as an
+assumption is hard to take out.
 
 | Property | Rule | Where |
 |---|---|---|
 | **Sector and block size** | Read from the superblock and the device at run time. Never assume 512 or 4096. A Windows raw device reports its own logical sector size; reads are aligned to it. | block backend |
 | **64-bit everywhere** | Offsets, sizes and inode numbers are `u64`. No `usize` stands for a file offset. The only supported target is x86_64. | all |
 | **Names are bytes** | A bcachefs name is a byte string. UTF-16 conversion happens once, in the front end, through the reversible mapping in [windows-semantics](contracts/windows-semantics.md). | front end |
-| **Read-only by construction** | No write path is compiled in the default build. The backend refuses writes (SAFE-1). Write support is a cargo feature that stays off until phase 5. | backend, features |
+| **Read-only by construction** | The backend refuses every write (SAFE-1). There is no write path in the port, and none is planned. | backend |
 | **Version-bound** | The supported format range is whatever `fs/` at the pin accepts ([on-disk-format](contracts/on-disk-format.md)). We add no format code and no version special cases. | policy |
 | **Stubs are loud** | An unimplemented OS module returns an error naming itself. A silent success is a corruption bug in waiting. | `os/windows_user` |
 | **Small upstream diff** | Outside `os/windows_user`, only the port hook and target-specific dependency tables. A reviewer must be able to read the whole diff against upstream in one sitting. | layout |
 | **Secrets stay out** | Passphrases and keys live in zeroizing memory, never in logs, argv, the repository or test output. | encryption |
 | **Failures are errors, not panics** | Input-driven failure returns `Result`; `panic = "abort"` upstream makes a panic a dead process. See [hardening](hardening.md). | all |
 
-The test of these rules, as in PhotoCraft: adding a new format version or a new OS module should
+The test of these rules: adding a new format version or a new OS module should
 touch a leaf, not the foundation.
 
 ## Oracle
 
 The Linux build of the same engine is the oracle for the Windows build, together with a generator
-whose output is known independently ([test-images](contracts/test-images.md)). PhotoCraft's CPU
-compositor plays the same role for its GPU path and its PSD corpus plays the role of our images.
+whose output is known independently ([test-images](contracts/test-images.md)).
 
 ## Open decisions
 
@@ -83,11 +82,11 @@ compositor plays the same role for its GPU path and its PSD corpus plays the rol
    `export`; upstream `src/` stays untouched.
 2. **Compression libraries.** *Answered 2026-12-06:* pure-Rust decompressors for lz4, zlib and zstd
    from permissive, maintained crates (each listed in the decision record); compression stays a loud
-   stub until phase 5.
+   stub (write support is not planned).
 3. **RCU.** *Answered 2026-12-06:* a small Rust RCU of our own behind the shim's entry points
    (`rcu_read_lock`, `call_rcu`, `synchronize_rcu`, polling), so `os/linux_user/{rcu,srcu}.rs` stay
    reused unchanged.
-4. **WinFsp.** Licence compatibility with GPL-2.0-only, then WinFsp versus ProjFS versus Dokan (G9).
-   The owner decides.
+4. **WinFsp.** *Answered 2026-12-07:* WinFsp under its FLOSS exception
+   ([winfsp-licence](winfsp-licence.md)).
 5. **Snapshots on Windows.** How subvolumes and snapshots appear in a drive letter (G8).
 6. **Corpus repository.** Its name and home (test-images contract); the owner creates it.

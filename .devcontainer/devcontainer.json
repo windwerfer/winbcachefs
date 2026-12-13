@@ -1,5 +1,5 @@
 {
-    // bcachefs -> Windows port workbench (rootless podman, same style as neurofeed).
+    // bcachefs -> Windows port workbench (rootless podman).
     // Use: copy this folder into a new project folder on the host as ".devcontainer",
     //      then "Reopen in Container". First start: bash .devcontainer/post-setup.sh
     // Real test drive: run host/install-testdrive.sh ON THE HOST once (see README.md).

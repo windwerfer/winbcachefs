@@ -1,13 +1,12 @@
 # How to run Claude Code on this project
 
-This follows MirrorWire's manager loop and neurofeed-egui's conservative
-permissions, adapted for filesystem work.
+A manager loop with conservative permissions, adapted for filesystem work.
 
 ## Principles
 
 - **One fresh session per task.** Do not `--continue` a previous
   session for a new step. Put the whole brief in `prompts/<task>.md`.
-  The brief is small and names a single step (neurofeed practice).
+  The brief is small and names a single step.
 - **The manager writes the prompt, starts the run and verifies; the
   owner (Thomas) pushes.** Claude does not push.
 - **Usage is gated** before start and watched during the session, by
@@ -31,10 +30,9 @@ permissions, adapted for filesystem work.
 
 ## Recommended invocation (this cloud box, phases 0–1)
 
-neurofeed-egui's permission set is the default here, even though
-MirrorWire currently uses `--dangerously-skip-permissions` on this
-same box. This is filesystem code; acceptEdits is enough to write the
-tree, and it avoids a blanket bypass if a prompt or hook ever goes
+The permission set is conservative on purpose: this is filesystem
+code, acceptEdits is enough to write the tree, and it avoids a blanket
+bypass if a prompt or hook ever goes
 wrong. `allowedTools` does not include a web/browser tool unless a
 task explicitly needs public docs.
 
@@ -74,17 +72,15 @@ blocking wait on the process, not a tight poll, until it exits or
 If a task is blocked on a permission prompt, the supervisor can rerun
 that **same** command only after deciding the mode should be looser;
 do not quietly switch to `--dangerously-skip-permissions` as a
-workaround. MirrorWire's skip-permissions path remains an option if
-acceptEdits proves unusable on this box, still bound by AGENTS.md
-device rules.
+workaround. Skipping permissions remains an option if acceptEdits
+proves unusable, still bound by AGENTS.md device rules.
 
 Copy `proposal/settings.json` to `.claude/settings.json` in the repo
 before the first run.
 
 ## Prompt shape
 
-A good prompt (see `/workspace/mw-release-notes/prompt-s-*.md` and
-`/home/box/claude-loop/next.md`) includes:
+A good prompt includes:
 
 1. Where to work (repo path, worktree, branch; "do not check out a
    branch another worktree holds").

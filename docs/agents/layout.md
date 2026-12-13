@@ -139,7 +139,7 @@ Parallel sessions use `/var/tmp/bcachefs-windows-target-<name>`.
 | 1 Image reader under Wine (`bcachefs list` and friends on a `.img`) | this cloud box, once mingw + Wine are installed | no, `.img` files | no |
 | 2 Read-only WinFsp mount | Thomas's machine / the dedicated box, headless Windows VM | yes, later; start with images passed into the VM | yes |
 | Upstream offer | manager, after results | — | — |
-| Write support | scratch images, then scratch USB only | yes | yes |
+| Write support | not planned (decision 2026-12-13) | — | — |
 
 If `/var/tmp` builds still threaten the box, or a Windows VM image is
 needed, stop and tell the manager to switch to Thomas's computer. A

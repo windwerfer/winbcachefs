@@ -1,43 +1,40 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G11: passphrase unlock works under Wine) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** major (read-only: write support not planned; hour estimates removed) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
-highest-ranked entry that nobody is working on. When you close part of one, update its evidence and
-estimate here, flip the matching rows in `scorecard/*.toml` (and regenerate
+highest-ranked entry that nobody is working on. When you close part of one, update its evidence
+here, flip the matching rows in `scorecard/*.toml` (and regenerate
 [scorecard.md](scorecard.md)), and bump the status line. `cargo xtask verify` checks that the
 table and the entries agree and that every scorecard row names a gap that exists here.
 
-Estimates are agent wall-clock hours for one agent working sequentially, including tests. They are
-**uncalibrated guesses**: PhotoCraft calibrated its hours against 1,004 merged PRs, and we have none.
-Recalibrate after phase 0 from `log/devlog.md` and the commit history, and say so in the revision
-history. **Human** marks what an agent cannot finish alone.
+**Human** marks what an agent cannot finish alone.
 
 Phases are defined in [ROADMAP.md](../ROADMAP.md#phases). Upstream facts below were read from
 bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 
 ## Summary
 
-| # | Gap | Kind | Blocks | Estimate | Parity |
-|---|---|---|---|---:|---|
-| G1 | `fs/` does not yet compile for Windows | port | phase 0 | ≈20 min (actual, spike) | [parity](parity.md#port-surface) |
-| G2 | OS port: threads, time, memory, stubs | port | phase 1 | 30–80 h | [os-backend](contracts/os-backend.md) |
-| G3 | Sync primitives and C libraries (liburcu, lz4, zlib, zstd) | port | phase 1 | 30–90 h | [os-backend](contracts/os-backend.md) |
-| G4 | Read-only block-device backend | port | phase 1 | 15–40 h | [os-backend](contracts/os-backend.md) |
-| G5 | Image reader (list, cat, export, show-super) | front end | phase 1 | 25–70 h | [parity](parity.md#read-path) |
-| G6 | Image corpus and the Linux oracle | testing | phase 1 | 12–30 h left | [test-images](contracts/test-images.md) |
-| G7 | Hostile images: limits, fuzzing, future versions | safety | phase 1 | 10–30 h left | [hardening](hardening.md) |
-| G8 | Windows semantics: names, case, time, attributes, links | front end | phase 2 | 30–70 h | [windows-semantics](contracts/windows-semantics.md) |
-| G9 | Read-only WinFsp mount and its licence | front end | phase 2 | 40–100 h + human | [parity](parity.md#mount) |
-| G10 | Windows VM rig and real hardware | testing | phases 2–3 | 10–30 h + human | [parity](parity.md#mount) |
-| G11 | Encryption: the prompt on real Windows | feature | phase 3 | 2–10 h | [parity](parity.md#encryption) |
-| G12 | Multi-device, tiers, erasure coding, degraded reads | feature | phase 3 | 30–80 h | [parity](parity.md#multi-device) |
-| G13 | Upstream churn and upstreaming (#983) | process | phase 4 | 30–80 h + human | [layout](agents/layout.md) |
-| G14 | Write support | feature | phase 5 | 300–800 h | [parity](parity.md#write-path) |
-| G15 | Distribution: build, installer, WinFsp dependency | release | phase 2 | 15–40 h + human | [parity](parity.md#mount) |
-| G16 | Performance: throughput, mount latency, big directories | performance | phase 2 | 20–60 h | [performance](performance.md) |
-| G17 | Known CI exceptions: upstream advisories, upstream test bugs, stub failures | process | none (CI green) | 1–3 h per rebase | [layout](agents/layout.md) |
+| # | Gap | Kind | Blocks | Parity |
+|---|---|---|---|---|
+| G1 | `fs/` does not yet compile for Windows | port | phase 0 | [parity](parity.md#port-surface) |
+| G2 | OS port: threads, time, memory, stubs | port | phase 1 | [os-backend](contracts/os-backend.md) |
+| G3 | Sync primitives and C libraries (liburcu, lz4, zlib, zstd) | port | phase 1 | [os-backend](contracts/os-backend.md) |
+| G4 | Read-only block-device backend | port | phase 1 | [os-backend](contracts/os-backend.md) |
+| G5 | Image reader (list, cat, export, show-super) | front end | phase 1 | [parity](parity.md#read-path) |
+| G6 | Image corpus and the Linux oracle | testing | phase 1 | [test-images](contracts/test-images.md) |
+| G7 | Hostile images: limits, fuzzing, future versions | safety | phase 1 | [hardening](hardening.md) |
+| G8 | Windows semantics: names, case, time, attributes, links | front end | phase 2 | [windows-semantics](contracts/windows-semantics.md) |
+| G9 | Read-only WinFsp mount and its licence | front end | phase 2 | [parity](parity.md#mount) |
+| G10 | Windows VM rig and real hardware | testing | phases 2–3 | [parity](parity.md#mount) |
+| G11 | Encryption: the prompt on real Windows | feature | phase 3 | [parity](parity.md#encryption) |
+| G12 | Multi-device, tiers, erasure coding, degraded reads | feature | phase 3 | [parity](parity.md#multi-device) |
+| G13 | Upstream churn and upstreaming (#983) | process | phase 4 | [layout](agents/layout.md) |
+| G14 | Write support | feature | nothing: not planned | [parity](parity.md#write-path) |
+| G15 | Distribution: build, installer, WinFsp dependency | release | phase 2 | [parity](parity.md#mount) |
+| G16 | Performance: throughput, mount latency, big directories | performance | phase 2 | [performance](performance.md) |
+| G17 | Known CI exceptions: upstream advisories, upstream test bugs, stub failures | process | none (CI green) | [layout](agents/layout.md) |
 
 ## Port gaps
 
@@ -97,8 +94,6 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Ask for upstream:** the `sys` module in `linux_user/mod.rs` is part of patch 0001, to be offered
   with the series (phase 4).
 - **Impact:** blocks phase 1. Stubs fail loudly (an error naming the module), never silently succeed.
-- **Estimate:** unchanged (30–80 h); the skeleton took about half an hour, the remaining work is the
-  Win32 bindings and their tests.
 
 ### G3. Sync primitives and C libraries
 - **Status (2026-12-06):** RCU done: `os/windows_user/urcu.rs`, our own, behind liburcu's entry points
@@ -120,7 +115,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   and libzstd compressed (3 fixtures, 3.3 KiB, recipe in
   [test-images](contracts/test-images.md#codec-fixtures)), plus 4,500 truncated and bit-flipped
   streams that must fail cleanly, and a 2 GiB-window zstd frame that must be refused. Compression
-  stays a loud stub (write support, phase 5).
+  stays a loud stub (write support is not planned).
 - **Impact:** none left for phase 1.
 
 ### G4. Read-only block-device backend
@@ -202,11 +197,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   And bcw walks subvolume 1 only: a `DT_SUBVOL` entry is not followed yet. Way forward: a small
   Linux-only writer over fs/'s create path (`posix` create with `CreateFlags::SUBVOL`/`SNAPSHOT`, as
   `fs/vfs/ioctl.rs` `create_subvolume` calls it) to make the image, then subvolume traversal in bcw.
-  Estimate 6–15 h.
 - **Old versions with data** need older tools (the C bcachefs-tools of that era) or a writer that
   keeps the version; not on the box.
 - **Next rows:** `snapshots`, `csum-*`, `encrypted` (phase 3); CI running the differential test.
-- **Estimate:** 12–30 h left (of 20–50 h).
 
 ### G7. Hostile images
 - **Status (2026-12-06, slice 2):** hostile corpus over every row (truncations and bit flips),
@@ -252,11 +245,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the contract is frozen.
 
 ### G9. Read-only WinFsp mount and its licence
-- **Missing:** the mount, and the licence decision. WinFsp's licence terms for a GPL-2.0-only
-  program must be read and recorded before any code links to it.
+- **Missing:** the mount. The licence question is decided (2026-12-07): WinFsp under its FLOSS
+  exception, with the conditions in [winfsp-licence](winfsp-licence.md).
 - **Evidence:** WinFsp is a kernel driver; it cannot run under Wine, so only a real Windows VM can
   test this (G10).
-- **Human:** the licence call, and the VM.
+- **Human:** the VM.
 - **Impact:** the phase 2 gate. The alternative front ends (ProjFS, Dokan) share most of the work in
   G8.
 
@@ -365,8 +358,8 @@ them after every upstream rebase and drop the ones that no longer apply.
   runner. If it fails there on real code, mark it `continue-on-error` and list it here.
 
 ### G14. Write support
-- **Missing:** all of it, by decision: read-only first, write last and experimental.
-- **Impact:** none until phases 1–3 pass. Opening it needs the owner (AGENTS.md §5).
+- **Not planned** (decision 2026-12-13): the program is read-only. The entry stays so that older
+  records which cite G14 keep their meaning.
 
 ### G15. Distribution
 - **Missing:** a release build in CI, a portable zip or installer, and documentation of the WinFsp

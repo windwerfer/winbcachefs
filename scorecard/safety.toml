@@ -52,7 +52,7 @@ note = "os/windows_user has FFI unsafe (sys.rs, futex.rs, blkdev.rs, process.rs,
 
 [[item]]
 id = "SAFE-7"
-target = "Fuzz CI workflow (cargo-fuzz), modelled on MirrorWire's fuzz workflow, once on-disk parsing code exists to fuzz"
+target = "Fuzz CI workflow (cargo-fuzz), over the fuzz targets of SAFE-4"
 status = "partial"
 phase = 1
 gap = "G7"

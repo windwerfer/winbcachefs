@@ -1,11 +1,10 @@
 # On-disk format contract
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-05 · **Change:** major (first version) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 Which bcachefs on-disk versions and features winbcachefs reads. We write no format code: the engine
 is upstream's `fs/`, so the supported set is **exactly what `fs/` at the pinned SHA accepts**. This
-file records that set, the policy around it, and how a pin bump is handled, the way PhotoCraft's
-`.pcraft` contract pins what its format may contain.
+file records that set, the policy around it, and how a pin bump is handled.
 
 ## What is supported (verified at 11c35f7)
 
@@ -66,3 +65,4 @@ git -C bcachefs-tools log -1 --format='%H %cs'
 | Date | Change | Summary |
 |---|---|---|
 | 2026-12-05 | major | First version: supported range 0.14–1.40 at upstream 11c35f7, milestone table, pin-bump policy |
+| 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |

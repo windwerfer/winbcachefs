@@ -1,6 +1,6 @@
 # bcachefs feature parity
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (encryption: how Windows unlocks) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (summary brought up to date; write support not planned) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 Every bcachefs capability a Windows user could expect, what upstream's Linux userspace does today,
 how we mean to get there, and which scorecard rows measure it. The reference is **upstream's Linux
@@ -11,9 +11,9 @@ userspace build of the same `fs/`**, which is also the test oracle
 row id (`FEAT-3`, `MNT-4`). A status copied into this file would drift; a link cannot. Gaps that
 explain the work are in [gaps.md](gaps.md).
 
-**Summary.** No Windows capability exists yet (phase 0 has not started). Rows below marked
-"verified" were read from the upstream source at the pinned SHA; "unverified" rows come from
-documentation or memory and must be confirmed in phase 0 before anyone relies on them.
+**Summary.** A read-only image reader works under Wine; nothing has been tested on real Windows. What
+works, with its evidence, is in the [scorecard](scorecard.md). Rows below marked "verified" were read
+from the upstream source at the pinned SHA; "unverified" rows come from documentation or memory and must be confirmed before anyone relies on them.
 
 ## Port surface
 
@@ -85,7 +85,7 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 
 | Capability | Upstream | Windows approach | Rows |
 |---|---|---|---|
-| Userspace mount | FUSE through `fuser` (verified: `src/commands/fusemount.rs`) | WinFsp, read-only, in a real Windows VM; licence first | MNT-1, MNT-3, MNT-4 |
+| Userspace mount | FUSE through `fuser` (verified: `src/commands/fusemount.rs`) | WinFsp, read-only, in a real Windows VM | MNT-1, MNT-3, MNT-4 |
 | Names and attributes | POSIX bytes, modes, ns timestamps | mapping contract | MNT-2, MNT-5 |
 | Large directories | n/a | measured, never guessed | MNT-6 |
 | Real devices | block devices | read-only `\\.\PhysicalDriveN`, with the owner's explicit approval | MNT-8 |
@@ -94,9 +94,9 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 
 | Capability | Upstream | Windows approach | Rows |
 |---|---|---|---|
-| Create, write, delete, fsck repair | full | not before phases 1–4 pass; experimental when it comes; opt-in feature | FEAT-12 |
+| Create, write, delete, fsck repair | full | not planned (decision 2026-12-13) | none |
 
 ## Not planned
 
-A Windows kernel driver, Disk Management or IFS integration with driver signing, 32-bit Windows, big-endian hosts, and
+Write support, a Windows kernel driver, Disk Management or IFS integration with driver signing, 32-bit Windows, big-endian hosts, and
 rewriting `fs/`. See [AGENTS.md](../AGENTS.md) non-goals.

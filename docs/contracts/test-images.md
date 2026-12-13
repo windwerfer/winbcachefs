@@ -1,9 +1,8 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (passphrase-locked rows and device case) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
-How corpus images are made, stored, pinned and compared. PhotoCraft's PSD work is judged against
-real Photoshop files and a CPU compositor that acts as the oracle for the GPU path; winbcachefs is
+How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
 Windows build**.
 
@@ -155,8 +154,8 @@ the same three functions.
 
 ## Storing and pinning
 
-- Images and manifests live in a **separate corpus repository** (name to be chosen by the owner;
-  PhotoCraft uses `photocraft-corpus`), never in this one. This repository pins it by commit in
+- Images and manifests live in a **separate corpus repository** (name to be chosen by the
+  owner), never in this one. This repository pins it by commit in
   `xtask/src/corpus_pins.rs` (to be written) and verifies every file against a committed
   `xtask/images.sha256`.
 - `cargo xtask corpus` fetches into `images/` (gitignored). Tests that need images are behind a
@@ -186,3 +185,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-06 | minor | Old-version, unclean, casefold, big-dir, multi-device and refusal rows; snapshots blocked; images hashed around the reads |
 | 2026-12-13 | minor | Real devices: the safety rule, the cases, the unchanged-device evidence (decision 2026-12-13) |
 | 2026-12-13 | minor | Passphrase-locked rows, `scrypt-huge`, and `dev-encrypted` with content (decision 2026-12-13) |
+| 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |

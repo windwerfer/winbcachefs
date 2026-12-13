@@ -63,7 +63,7 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   versions, the test images, the Windows semantics. Changed only with a
   decision entry.
 - **Gap**: A ranked entry in `docs/gaps.md` (`G1`…); the unit of work an
-  agent picks. Carries evidence and an hours estimate.
+  agent picks. Carries its evidence.
 - **Scorecard**: `docs/scorecard.md`, generated from `scorecard/*.toml`.
   The only place a row's status (`done`, `partial`, `missing`) lives.
 - **Row id**: A scorecard row such as `PORT-1-1` or `MNT-4`. Briefs and

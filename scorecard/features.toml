@@ -90,11 +90,3 @@ status = "done"
 phase = 3
 gap = "G12"
 note = "dev-ec: 2+1 stripes over three SD-card partitions, every file read equal whole and with each member left out in turn, bcw.exe under Wine (2026-12-13); no larger stripes tried"
-
-[[item]]
-id = "FEAT-12"
-target = "Write path (create, write, delete, fsck repair)"
-status = "missing"
-phase = 5
-gap = "G14"
-note = "not started; explicitly last and experimental"

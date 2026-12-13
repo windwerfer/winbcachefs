@@ -1,9 +1,9 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (scrypt's parameters bounded) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
-untrusted input to a program that reads them as a filesystem. PhotoCraft's rule applies: parser
+untrusted input to a program that reads them as a filesystem. Parser
 safety is broader than "does not crash". A reader must also bound memory, CPU time, recursion,
 output expansion and the number of objects it creates.
 
@@ -17,7 +17,7 @@ what is still open in [G7](gaps.md#g7-hostile-images).
 
 ## Review checklist
 
-For every count, offset, size or length read from an image (adapted from PhotoCraft's list):
+For every count, offset, size or length read from an image:
 
 1. Parse into a type that represents the on-disk field without truncation.
 2. Validate semantic limits before allocating.
@@ -54,7 +54,7 @@ reviewed here: they are exercised by the hostile corpus and the fuzz targets, an
 
 ## Fuzz targets (SAFE-4)
 
-`fuzz/` (outside the workspaces, as MirrorWire's): five targets, each overlaying its input on one
+`fuzz/` (outside the workspaces): five targets, each overlaying its input on one
 on-disk structure of a seed image and reading the whole image through bcw (`list -R`, `export`):
 `superblock` (the primary superblock; the harness makes its crc32c again so mutations reach
 `validate()` instead of all failing the checksum and falling back to a backup copy), `btree_node`

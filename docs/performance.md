@@ -1,12 +1,12 @@
 # Performance
 
-> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-06 · **Change:** minor (percpu commit charge: how to measure; RCU FlushProcessWriteBuffers note; revision table dropped) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-05 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 **No performance number exists for this project yet, and none may be written down until it is
-measured under the rules below.** PhotoCraft's performance documents are the model: one document
-per change that moves a number, with output equivalence and a timing method precise enough for
-someone else to repeat. Its scorecard also shows `not run` and `not measurable yet` instead of an
-invented figure; so does ours.
+measured under the rules below.** One document per
+change that moves a number, with output equivalence and a timing method precise enough for
+someone else to repeat. The scorecard shows `not measurable yet` instead of an
+invented figure.
 
 ## What we will measure
 

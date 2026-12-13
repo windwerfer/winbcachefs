@@ -8,7 +8,7 @@ the commands. It is not a progress document: it carries no status line.
 | What | Where | Notes |
 |---|---|---|
 | Our tooling (`xtask`), docs checks, scorecard | any Linux box or the devcontainer | needs only the pinned Rust toolchain |
-| Spike and Linux oracle builds of upstream | cloud box | `bcachefs-tools/` is a gitignored clone; `scripts/apply-patches.sh` rebuilds it from `UPSTREAM` + `patches/` |
+| Linux oracle builds of upstream | any Linux box or the devcontainer | `bcachefs-tools/` is a gitignored clone; `scripts/apply-patches.sh` rebuilds it from `UPSTREAM` + `patches/` |
 | Windows `.exe` tests | Wine, in the devcontainer or after installing it | proves nothing about WinFsp or raw disks |
 | WinFsp mount, real devices | a real Windows machine or VM | not available yet (G10) |
 
@@ -124,7 +124,7 @@ sed -n '/pub enum MetadataVersion/,/^}/p' bcachefs-tools/fs/format.rs
 1. Work picks a gap from [gaps.md](gaps.md) (highest-ranked, not claimed).
 2. When work lands, flip the rows it proves in `scorecard/*.toml`. A `done` row names evidence: a
    command, a test, a commit. Run `cargo xtask scorecard` and commit `docs/scorecard.md`.
-3. Update the gap's evidence and estimate, and [ROADMAP.md](../ROADMAP.md) if a phase or a stage
+3. Update the gap's evidence, and [ROADMAP.md](../ROADMAP.md) if a phase or a stage
    gate moved.
 4. In every progress document you touched, bump the status line (`Last updated`, `Change`); a
    contract also gets a dated row in its `## Revision history`. A stage gate (W1-W13) is a row in

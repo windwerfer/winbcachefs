@@ -20,7 +20,7 @@ linux_user's answer is io_uring (`os/linux_user/blkdev.rs`), with a synchronous 
    `BytesPerPhysicalSector`, or `FSCTL`/`IOCTL_DISK_GET_DRIVE_GEOMETRY_EX` for the logical size).
    bio buffers from fs/ are page-aligned in practice, but the backend must check, and bounce an
    unaligned bio through an aligned buffer instead of failing.
-3. **Read-only stays structural**: the queue has no write opcode until phase 5 (SAFE-1).
+3. **Read-only stays structural**: the queue has no write opcode (SAFE-1; write support is not planned).
 
 ## Options
 

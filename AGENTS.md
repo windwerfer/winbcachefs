@@ -21,8 +21,8 @@ The filesystem engine in `fs/` is reused as-is. A new OS port,
 under Wine; 2 read-only WinFsp (or equivalent) mount in a real Windows
 VM; 3 real devices and the hard features (encryption, multi-device); 4
 offering the port upstream via
-[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983);
-5 write support, last and experimental for a long time.
+[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983).
+The program is read-only; write support is not planned.
 
 **Design priority: a rebasable, upstream-acceptable port.** Upstream
 moves very fast. Our hook in upstream files must stay tiny. All
@@ -30,11 +30,10 @@ Windows-specific code lives under `os/windows_user` plus, later, a
 small WinFsp front end that does not belong in `fs/`.
 
 **Non-goals:** a Windows kernel driver, Disk Management / IFS driver
-signing, write support before a solid read-only path, and rewriting
-`fs/`.
+signing, write support, and rewriting `fs/`.
 
 This repository is **GPL-2.0** because it is derived from bcachefs.
-MirrorWire's clean-room rule does **not** apply: reading and following
+There is **no** clean-room rule: reading and following
 upstream bcachefs-tools (and Linux bcachefs documentation) is required.
 
 ## Orientation, in this order
@@ -94,8 +93,9 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
    not test. Never mark a WinFsp or raw-disk path "working" from Wine
    or from the cloud box.
 6. **Licences.** This tree is GPL-2.0-only (SPDX `GPL-2.0`). New
-   dependencies must be compatible. If unsure (WinFsp is the known
-   open question before phase 2), stop with `NEED_MANAGER`.
+   dependencies must be compatible. If unsure, stop with `NEED_MANAGER`.
+   WinFsp is decided: its FLOSS exception, under the conditions in
+   [docs/winfsp-licence.md](docs/winfsp-licence.md).
 7. **No secrets in the repository:** no tokens, keys, passphrases, or
    cloud credentials.
 8. **No special privileges.** No `sudo`, no udev rule install, no
@@ -169,8 +169,8 @@ section of `HANDOFF.md`, leave the tree green if you can, and end your
 final message with `NEED_MANAGER`. The loop must pause.
 
 Stop and ask before: any write to a real device or enabling the udev
-rule; opening write support; changing `docs/agents/decisions.md`; a new
-dependency or licence question (WinFsp / ProjFS); widening the upstream
+rule; anything that writes to a filesystem; changing `docs/agents/decisions.md`; a new
+dependency or licence question; widening the upstream
 hook; contacting Kent or commenting on issue #983; any release or tag;
 spending money; adding a CI secret or repo setting; destructive git.
 
@@ -205,12 +205,12 @@ current phase, then breadth.
    highest-ranked gap nobody is working on, unless the brief names one. Briefs cite gap ids (`G3`)
    and scorecard row ids (`PORT-1-1`), not prose.
 2. Check [docs/scorecard.md](docs/scorecard.md) for the `missing` and `partial` rows of your phase.
-   Its numbers are measured or marked missing; prefer them to estimates.
+   Its numbers are measured or marked missing; prefer them to guesses.
 3. When your work proves a row, flip it in `scorecard/*.toml` with evidence (a command, a test, a
    commit), run `cargo xtask scorecard`, and commit the regenerated `docs/scorecard.md`. Never write
    a status in a hand-written doc: link the row id instead.
 4. Never invent a number. A figure with no measurement behind it is `not measurable yet`
-   ([docs/performance.md](docs/performance.md)). Estimates in hours are labelled as estimates.
+   ([docs/performance.md](docs/performance.md)). Documents carry no hour estimates.
 5. Corpus floors and parity numbers only go up. Lowering one is a `NEED_MANAGER` decision.
 
 ## 9. Code style

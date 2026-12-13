@@ -33,7 +33,7 @@ fn validation_reports_every_rule() {
         "appears in two files",
         "duplicate row id CORE-1",
         "needs an id and a target",
-        "outside 0-5",
+        "outside 0-4",
         "must give evidence",
         "not of the form G<number>",
     ] {

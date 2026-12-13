@@ -15,6 +15,8 @@ use std::path::Path;
 pub const DIR: &str = "scorecard";
 /// The generated file.
 pub const OUT: &str = "docs/scorecard.md";
+/// The last phase of ROADMAP.md.
+pub const LAST_PHASE: u8 = 4;
 
 /// A row's state. A `done` row needs evidence in its note.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -42,7 +44,7 @@ pub struct Item {
     pub id: String,
     pub target: String,
     pub status: Status,
-    /// Roadmap phase (0-5) the row belongs to.
+    /// Roadmap phase the row belongs to.
     pub phase: u8,
     /// Gap id in `docs/gaps.md` (`G7`) that tracks the missing work.
     pub gap: Option<String>,
@@ -121,7 +123,7 @@ fn gap_ok(g: &str) -> bool {
         .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Rule violations across all checklists: unique ids, phases 0-5, no empty
+/// Rule violations across all checklists: unique ids, phases 0 to [`LAST_PHASE`], no empty
 /// evidence, well-formed gap references, unique areas.
 #[must_use]
 pub fn validate(lists: &[Checklist]) -> Vec<String> {
@@ -142,8 +144,11 @@ pub fn validate(lists: &[Checklist]) -> Vec<String> {
                     i.id, l.area
                 ));
             }
-            if i.phase > 5 {
-                problems.push(format!("{}: phase {} is outside 0-5", i.id, i.phase));
+            if i.phase > LAST_PHASE {
+                problems.push(format!(
+                    "{}: phase {} is outside 0-{LAST_PHASE}",
+                    i.id, i.phase
+                ));
             }
             if i.note.trim().is_empty() {
                 let what = if i.status == Status::Done {
@@ -226,7 +231,7 @@ pub fn render(lists: &[Checklist]) -> String {
     let (d, p, m) = counts(&all);
     let _ = writeln!(o, "| **All** | **{d}** | **{p}** | **{m}** |");
     o.push_str("\n## By phase\n\n| Phase | Done | Partial | Missing |\n|---:|---:|---:|---:|\n");
-    for phase in 0..=5u8 {
+    for phase in 0..=LAST_PHASE {
         let items: Vec<&Item> = all.iter().copied().filter(|i| i.phase == phase).collect();
         let (d, p, m) = counts(&items);
         let _ = writeln!(o, "| {phase} | {d} | {p} | {m} |");

@@ -1,11 +1,9 @@
 # Contracts
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (code-quality contract added) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 A contract is a promise two parts of this project (or this project and upstream) rely on, written
-down so a fresh session cannot quietly change it. PhotoCraft froze its file formats, its control
-protocol and its parity floors, each with a golden test; winbcachefs freezes the same kinds of
-thing:
+down so a fresh session cannot quietly change it:
 
 | Contract | What it fixes | Golden / enforcement |
 |---|---|---|
@@ -38,3 +36,4 @@ thing:
 |---|---|---|
 | 2026-12-05 | major | First version: four contracts, all draft |
 | 2026-12-06 | minor | code-quality contract (frozen) |
+| 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |
