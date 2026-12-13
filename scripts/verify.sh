@@ -41,6 +41,7 @@ case "$PHASE" in
     (cd bcachefs-tools && cargo test --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel -- \
         --test-threads=1 --exact --skip locking::seqlock::tests::no_torn_reads) \
       || fail "engine tests under Wine failed"
+    scripts/console-test.sh || fail "the console test under Wine failed"
     (cd crates/bcw && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked \
         && cargo test --locked --target x86_64-pc-windows-gnu \
         && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu) \

@@ -1,0 +1,312 @@
+From e6eb8b839731769826ef47c367a059402fc39905 Mon Sep 17 00:00:00 2001
+From: Thomas Grok Bot Barth <windwerfer@gmail.com>
+Date: Sun, 13 Dec 2026 17:57:44 +0100
+Subject: [PATCH] windows_user: a passphrase from the console, a pipe or a file
+
+read_secret_line() reads a line of stdin as linux_user's does: at a console
+with echo off, its mode put back when done; from a pipe or file as it is.
+read_passphrase() asks again at a console and gives a script one go. NUL, or
+no stdin, is nobody to ask.
+
+No keyring: the key is the open filesystem's alone.
+---
+ os/windows_user/keyring.rs |   5 +-
+ os/windows_user/mod.rs     |   2 +-
+ os/windows_user/prompt.rs  |  77 ++++++++++++++++++++------
+ os/windows_user/sys.rs     | 107 +++++++++++++++++++++++++++++++++++++
+ 4 files changed, 173 insertions(+), 18 deletions(-)
+
+diff --git a/os/windows_user/keyring.rs b/os/windows_user/keyring.rs
+index 2129134..f23782e 100644
+--- a/os/windows_user/keyring.rs
++++ b/os/windows_user/keyring.rs
+@@ -1,7 +1,8 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! User keys: Windows has no kernel keyring. Credential Manager or DPAPI would
+-//! be the stand-in; until one is chosen a key is never found.
++//! User keys: Windows has no keyring, so a key is never found and fs/ asks for
++//! the passphrase. The key derived from it is the open filesystem's alone:
++//! nothing keeps it for the next process.
+ 
+ use crate::util::errno::Errno;
+ use core::ffi::CStr;
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index cba0406..ea5eb9f 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -4,7 +4,7 @@
+ //! reused from linux_user by path where it compiles on Windows as it is; the
+ //! others are ours, over sys.rs, and fail loudly where nothing is bound yet.
+ 
+-mod sys;
++pub(crate) mod sys;
+ 
+ #[path = "../linux_user/alloc.rs"]
+ pub mod alloc;
+diff --git a/os/windows_user/prompt.rs b/os/windows_user/prompt.rs
+index 7865555..632af74 100644
+--- a/os/windows_user/prompt.rs
++++ b/os/windows_user/prompt.rs
+@@ -1,13 +1,13 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! Asking the user, on Windows: the console (ReadConsoleW with echo off) is
+-//! the one agent there will be; plymouth and systemd's password agents don't
+-//! exist. Nobody can be reached until that's bound, which is the answer
+-//! fs/'s callers already take when stdin is /dev/null.
++//! Asking the user, on Windows: on stdin, the console or a script's pipe or
++//! file, as linux_user's prompt does. Windows has no password agents, so stdin
++//! on NUL means nobody can be reached.
+ 
++use crate::os::sys::{self, console};
+ use crate::format::Sb;
+ use crate::util::prompt::{Question, Reply};
+-use std::io::{self, Result};
++use std::io::{self, stdin, BufRead, IsTerminal, Result};
+ use zeroize::Zeroizing;
+ 
+ pub fn fs_name(sb: &Sb) -> String {
+@@ -20,8 +20,12 @@ pub fn fs_name(sb: &Sb) -> String {
+     }
+ }
+ 
++fn unsupported<T>(what: &str) -> Result<T> {
++    Err(io::Error::new(io::ErrorKind::Unsupported, format!("windows_user: {what}")))
++}
++
+ pub fn answer_record(_rec: &[u8]) -> Result<String> {
+-    unimplemented!("windows_user: answering a framed question needs the console prompt")
++    unsupported("answering a framed question is not implemented")
+ }
+ 
+ /// What a caller waits on besides the answer. Unix's is a file descriptor;
+@@ -30,16 +34,17 @@ pub trait Watch {
+     fn settled(&mut self) -> bool;
+ }
+ 
+-#[derive(Clone, Copy)]
++#[derive(Clone, Copy, Debug, PartialEq)]
+ pub enum Prompt {
+     Stdin,
+ }
+ 
+-pub const NO_ONE_TO_ASK: &str = "no console prompt on Windows yet";
++pub const NO_ONE_TO_ASK: &str = "nothing on stdin to answer";
+ 
+ impl Prompt {
++    /// `None` when nobody can be reached: no stdin, or NUL's.
+     pub fn detect() -> Option<Prompt> {
+-        None
++        (stdin().is_terminal() || sys::is_pipe_or_file(&stdin())).then_some(Prompt::Stdin)
+     }
+ 
+     pub fn put<A: Copy + PartialEq>(
+@@ -47,7 +52,7 @@ impl Prompt {
+         _q: &Question<'_, A>,
+         _watch: Option<&mut dyn Watch>,
+     ) -> Result<Reply<A>> {
+-        unimplemented!("windows_user: asking needs the console prompt")
++        unsupported("asking a question is not implemented")
+     }
+ }
+ 
+@@ -59,12 +64,30 @@ pub enum Given<T> {
+     Declined,
+ }
+ 
++/// @sb's passphrase: the console is asked until @accept takes one, a pipe or
++/// file gets one go.
+ pub fn read_passphrase<T>(
+     _sb: &Sb,
+-    _watch: Option<&mut dyn Watch>,
+-    _accept: impl FnMut(&[u8]) -> Option<T>,
++    mut watch: Option<&mut dyn Watch>,
++    mut accept: impl FnMut(&[u8]) -> Option<T>,
+ ) -> Result<Given<T>> {
+-    Err(io::Error::other(NO_ONE_TO_ASK))
++    if Prompt::detect().is_none() {
++        return Err(io::Error::other(NO_ONE_TO_ASK));
++    }
++
++    loop {
++        let watch = watch.as_mut().map(|w| &mut **w as &mut dyn Watch);
++        let Given::Taken(line) = read_secret_line("Enter passphrase: ", watch)? else {
++            return Ok(Given::Ended);
++        };
++        if let Some(t) = accept(&line) {
++            return Ok(Given::Taken(t));
++        }
++        if !stdin().is_terminal() {
++            return Ok(Given::Rejected);
++        }
++        eprintln!("incorrect passphrase");
++    }
+ }
+ 
+ pub fn without_line_ending(line: &[u8]) -> &[u8] {
+@@ -72,6 +95,30 @@ pub fn without_line_ending(line: &[u8]) -> &[u8] {
+     &line[..n]
+ }
+ 
+-pub fn read_secret_line(_prompt: &str, _watch: Option<&mut dyn Watch>) -> Result<Given<Zeroizing<Vec<u8>>>> {
+-    unimplemented!("windows_user: a secret line needs ReadConsoleW with echo off")
++/// A line from stdin, not echoed where it's a console, as UTF-8: the bytes a
++/// Linux terminal gives for the same passphrase.
++pub fn read_secret_line(prompt: &str, watch: Option<&mut dyn Watch>) -> Result<Given<Zeroizing<Vec<u8>>>> {
++    if watch.is_some() {
++        return unsupported("a watch on a secret line is not implemented");
++    }
++
++    let stdin = stdin();
++    let mut line = Zeroizing::new(Vec::new());
++
++    let read = if stdin.is_terminal() {
++        let _quiet = console::EchoOff::new(&stdin)?;
++        eprint!("{prompt}");
++        let read = stdin.lock().read_until(b'\n', &mut line);
++        eprintln!();
++        read?
++    } else {
++        stdin.lock().read_until(b'\n', &mut line)?
++    };
++    if read == 0 {
++        return Ok(Given::Ended);
++    }
++
++    let n = without_line_ending(&line).len();
++    line.truncate(n);
++    Ok(Given::Taken(line))
+ }
+diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
+index a3e105b..24d87fc 100644
+--- a/os/windows_user/sys.rs
++++ b/os/windows_user/sys.rs
+@@ -5,6 +5,7 @@
+ //! failure becomes an errno in one place, errno().
+ 
+ use crate::util::errno::Errno;
++use std::os::windows::io::AsRawHandle;
+ use windows_sys::Win32::Foundation::{GetLastError, ERROR_TIMEOUT};
+ 
+ pub mod futex {
+@@ -165,6 +166,68 @@ pub mod mm {
+     }
+ }
+ 
++/// Whether @f is something a script's answers can come from: a pipe or a file.
++/// NUL is neither, nor is a handle that isn't there, which GetFileType() only
++/// fails on.
++pub fn is_pipe_or_file(f: &impl AsRawHandle) -> bool {
++    use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_DISK, FILE_TYPE_PIPE};
++
++    matches!(unsafe { GetFileType(f.as_raw_handle()) }, FILE_TYPE_DISK | FILE_TYPE_PIPE)
++}
++
++pub mod console {
++    use std::io::Error;
++    use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle};
++    use windows_sys::Win32::System::Console::{FlushConsoleInputBuffer, GetConsoleMode, SetConsoleMode,
++                                              CONSOLE_MODE, ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT,
++                                              ENABLE_PROCESSED_INPUT};
++
++    /// @old with no echo, and lines read whole with backspace and Ctrl-C
++    /// handled, whatever mode the console was left in.
++    pub(super) fn secret_mode(old: CONSOLE_MODE) -> CONSOLE_MODE {
++        old & !ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT
++    }
++
++    /// A console input that doesn't echo, until dropped.
++    pub struct EchoOff<'a> {
++        input: BorrowedHandle<'a>,
++        old:   CONSOLE_MODE,
++    }
++
++    impl<'a> EchoOff<'a> {
++        /// What was typed ahead is dropped, as tcsetattr()'s Flush does on
++        /// Linux. An error for a terminal that is no console (MSYS's is a
++        /// pipe), whose echo can't be turned off.
++        ///
++        /// The calls here and in drop() are on a handle borrowed for as long
++        /// as the EchoOff lives, and write nothing of ours but @old.
++        pub fn new(input: &'a impl AsHandle) -> Result<Self, Error> {
++            let input = input.as_handle();
++            let h = input.as_raw_handle();
++            let mut old = 0;
++            let ok = unsafe { GetConsoleMode(h, &mut old) } != 0
++                && unsafe { SetConsoleMode(h, secret_mode(old)) } != 0;
++            if !ok {
++                let e = super::last_error();
++                return Err(Error::new(e.kind(), format!("cannot turn the terminal's echo off: {e}")));
++            }
++            let quiet = EchoOff { input, old };
++            if unsafe { FlushConsoleInputBuffer(h) } == 0 {
++                return Err(super::last_error());
++            }
++            Ok(quiet)
++        }
++    }
++
++    impl Drop for EchoOff<'_> {
++        fn drop(&mut self) {
++            if unsafe { SetConsoleMode(self.input.as_raw_handle(), self.old) } == 0 {
++                eprintln!("cannot turn the console's echo back on: {}", super::last_error());
++            }
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -231,6 +294,50 @@ mod tests {
+         assert!(s[used..].iter().all(|&b| b == 0));
+     }
+ 
++    #[test]
++    fn a_secret_line_is_not_echoed() {
++        use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, ENABLE_INSERT_MODE, ENABLE_LINE_INPUT,
++                                                  ENABLE_PROCESSED_INPUT};
++        let line = ENABLE_LINE_INPUT | ENABLE_PROCESSED_INPUT;
++        assert_eq!(console::secret_mode(line | ENABLE_ECHO_INPUT | ENABLE_INSERT_MODE), line | ENABLE_INSERT_MODE);
++        assert_eq!(console::secret_mode(0), line);
++    }
++
++    #[test]
++    #[ignore = "needs a console on CONIN$: run it alone on a terminal"]
++    fn echo_is_off_until_dropped() {
++        use windows_sys::Win32::System::Console::{GetConsoleMode, ENABLE_ECHO_INPUT};
++
++        let input = std::fs::File::options().read(true).write(true).open("CONIN$").unwrap();
++        let mode = || {
++            let mut m = 0;
++            assert_ne!(unsafe { GetConsoleMode(input.as_raw_handle(), &mut m) }, 0, "{}", last_error());
++            m
++        };
++
++        let old = mode();
++        assert_ne!(old & ENABLE_ECHO_INPUT, 0);
++        let quiet = console::EchoOff::new(&input).unwrap();
++        assert_eq!(mode(), console::secret_mode(old));
++        drop(quiet);
++        assert_eq!(mode(), old);
++    }
++
++    #[test]
++    fn scripts_answer_from_pipes_and_files_not_nul() {
++        use std::fs::File;
++
++        let exe = File::open(std::env::current_exe().unwrap()).unwrap();
++        let (pipe, _writer) = std::io::pipe().unwrap();
++        let nul = File::open("NUL").unwrap();
++        assert!(is_pipe_or_file(&exe));
++        assert!(is_pipe_or_file(&pipe));
++        assert!(!is_pipe_or_file(&nul));
++        // neither has an echo to turn off
++        assert!(console::EchoOff::new(&pipe).is_err());
++        assert!(console::EchoOff::new(&nul).is_err());
++    }
++
+     #[test]
+     fn errors_map_to_errnos() {
+         use std::io::Error;

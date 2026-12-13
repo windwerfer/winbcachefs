@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (block devices Wine opens as files) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (passphrase prompt; no keyring) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -47,7 +47,7 @@ Windows port includes them the same way. Linux dependencies were read from each 
 | `fs` | the VFS's types as far as both builds share names | portable; spike confirms | PORT-1-6 |
 | `jump_label`, `lockdep`, `tracepoint` | static keys never enabled; no lockdep; tracepoints | no-op | PORT-1-6 |
 | `kernel` | backtrace, futex, getrandom, rustix, signals, sched | reimplement (`BCryptGenRandom`, QPC, …) | PORT-1-2 |
-| `keyring` | `linux-keyutils` | in-process key store (G11) | FEAT-8 |
+| `keyring` | `linux-keyutils` | none: a key is never found, so `fs/` asks for the passphrase (decision 2026-12-13) | FEAT-8 |
 | `kthread`, `sched`, `workqueue`, `timer` | threads, futex, `gettid`, signals; timers run by threads of their own | Windows threads and `WaitOnAddress` | PORT-1-2 |
 | `module` | `bcachefs_init()` run as a constructor | a startup call in the front end | PORT-1-6 |
 | `mutex`, `rwsem`, `spinlock`, `percpu_rwsem` | pthread, futex | Windows primitives or Rust implementations | PORT-1-1 |
@@ -81,11 +81,12 @@ read reach. Real: implemented and tested under Wine. Loud: fails with a message 
 | compression | loud stub (write support, phase 5) | `compress.rs` |
 | write and discard bios | fail (`BLK_STS_IOERR`, `EROFS`) | `blkdev.rs` |
 | stack traces (`save_tsk`) | loud stub; symbols print as addresses | `stacktrace.rs` |
-| passphrase prompt | none on Windows yet (`detect()` is `None`) | `prompt.rs` |
-| keyring | never finds a key (encryption, G11, phase 3) | `keyring.rs` |
+| passphrase prompt | real: the console with echo off, or a line from a pipe or file | `prompt.rs`, `sys.rs` |
+| questions (`Prompt::put`, `answer_record`), a watch on a prompt | fail with `Unsupported`; only upstream's `src/` uses them | `prompt.rs` |
+| keyring | none by design: never finds a key | `keyring.rs` |
 
 Not reached by the image reader's read path (checked by running the corpus, G6): compression,
-writes, discards, stack traces, prompts, the keyring.
+writes, discards, stack traces, questions.
 
 ## Not part of the contract
 
@@ -110,3 +111,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-05 | major | First version: module table read from `os/linux_user` at 11c35f7 |
 | 2026-12-06 | minor | Windows status: which entry points are real, which stay loud (decision 2026-12-06) |
 | 2026-12-13 | minor | Block devices that Wine opens as files (decision 2026-12-13) |
+| 2026-12-13 | minor | The passphrase prompt is real; no keyring (decision 2026-12-13) |

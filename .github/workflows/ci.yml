@@ -254,6 +254,8 @@ jobs:
           cargo test --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel -- \
             --test-threads=1 --exact \
             --skip locking::seqlock::tests::no_torn_reads
+      - name: The console test, on a terminal of its own
+        run: scripts/console-test.sh
       - name: Front end (crates/bcw), tests under Wine
         working-directory: crates/bcw
         run: cargo test --locked --target x86_64-pc-windows-gnu

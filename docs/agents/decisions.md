@@ -293,3 +293,36 @@ number when the card is pulled, and another disk may then answer to it). The run
 (`scripts/corpus/realdev.py`) accepts no path: it asks `realdev.sh path N`, so the guard also holds
 when it is started directly. The case rows live in `corpus.py` beside the image rows and share its
 comparisons.
+
+## 2026-12-13 (adopted under the G11 brief): unlocking on Windows asks each time and keeps nothing
+
+What upstream does at the pin: `request_key()` (`fs/data/checksum.rs`) looks in the kernel keyring, then
+asks for the passphrase through `fs/util/prompt`: a terminal with echo off, asked again after a wrong
+one; a pipe or file on stdin, one line, one go; stdin on `/dev/null`, systemd's agents or nobody. The
+only file option of a command that reads a filesystem is `mount --passphrase-file`; there is no
+environment variable. `bcachefs unlock` fills the keyring ahead of time.
+
+1. **Prompt.** `os/windows_user/prompt.rs` does the same without the agents. Reading stays std's (it calls
+   `ReadConsoleW` and gives UTF-8, so a passphrase has the bytes it has on Linux); the port adds only the
+   console mode and `GetFileType`. As upstream's, the line passes through std's stdin buffer, which
+   nobody wipes; every buffer of ours is `Zeroizing`.
+2. **No keyring.** `keyring.rs` never finds a key, which is how fs/ comes to ask. A per-process store
+   would have no reader: a process opens its filesystem once, and the key is then the filesystem's.
+   Credential Manager or DPAPI would keep a secret on disk for convenience alone. So each `bcw` asks
+   again; a mount (phase 2) asks once. Supersedes "in-process key store" in the os-backend contract.
+3. **`bcw --passphrase-file FILE`** mirrors mount's, and is the way for scripts on Windows, where shells
+   re-encode what they pipe. `bcw` derives the key itself and hands it to the open, as mount does.
+4. **scrypt's cost is bounded in `bcw`** (1 GiB, 32 times upstream's work): the superblock gives the
+   parameters, upstream only refuses N of 2^64 and up, and an allocation that fails aborts. The bound
+   belongs in `derive_passphrase()`; an upstream issue candidate, not raised (AGENTS.md 7).
+
+Cost upstream: none. The series gains one patch of its own files and a `windows-sys` feature.
+
+## 2026-12-13 (adopted under the G11 brief): locked test filesystems are filled first, then locked
+
+Upstream's `format --encrypted` with a passphrase leaves `--source` out (`cfg.initialize = false`). The
+corpus formats with `--encrypted --no_passphrase --source`, then the oracle's `set-passphrase` on the
+unmounted image or partition puts the key under a passphrase, given on stdin. Only the superblock changes:
+data and metadata are already encrypted with the same key. Both steps are the pure oracle's, so no
+writer of our own is involved. The passphrase is a constant in `scripts/corpus/corpus.py`; it protects
+a generated tree.
