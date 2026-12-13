@@ -65,7 +65,7 @@ impl Entry {
         let mut s = format!(
             "{} {:04o} {} {}.{:09} {}",
             self.kind.letter(),
-            self.perm & 0o7777,
+            self.perm,
             self.size,
             self.mtime_sec,
             self.mtime_nsec,
@@ -124,7 +124,7 @@ mod tests {
         let mut e = Entry {
             path: b"dir/f\xffile".to_vec(),
             kind: Kind::File,
-            perm: 0o100644,
+            perm: 0o644,
             size: 12,
             mtime_sec: 1733480000,
             mtime_nsec: 5,

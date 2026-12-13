@@ -21,6 +21,7 @@ M up to half a day, L more.
 | 2194308 | U4: `verify.sh` phase 0 fails on a failed windows-gnu check. U5: a bad fuzz iteration count exits 2 with a usage line. E1: `corpus.py` ignores only `FileNotFoundError`. E2: the fuzz harness ignores only `NotFound` from `remove_dir_all`. E3: `scorecard --check` reports a read error instead of "stale". W1, W2: `ORACLE_HOST_WARNING` (upstream `src/bcachefs.rs`'s CONFIG_RUST warning, about the host) and `MIN_SUPER_LINES` named. W4: the writer build's output is no longer hidden, and its fetch runs only when the commit is missing, without `\|\| true` |
 | 91af9f6 | D1: `os/windows_user/win32.rs`, compiled into the futex crate and bcachefs-kernel by `#[path]`, holds the `WaitOnAddress`/`WakeByAddress*` and performance-counter calls once (decisions.md, 2026-12-07; no upstream edit) |
 | ddc31d2 | D7: `scripts/lib.sh` has `upstream_field` and the commit identity, sourced by the four scripts that repeated them. The two Rust readers of `UPSTREAM` (`xtask/src/port.rs`, `crates/bcw/src/lib.rs`) stay: one validates it, the other embeds it at compile time |
+| `bcw: name the mode and leaf helpers, index the directories of an export` | D10: `mode(bi)` and `leaf(path)` in `crates/bcw/src/lib.rs`, the permission mask there only. E7: a `HashMap` index beside `dir_names`, which keeps its first-seen order |
 
 ## Open
 
@@ -35,7 +36,6 @@ M up to half a day, L more.
 | D6 | `scripts/corpus/superblock.py` (offsets 16/124/144/184/208/240/752 inline), `fuzz/seed.py:108,111`, `fuzz/fuzz_targets/common.rs:95-124` (offsets and a third CRC-32C) | Superblock layout in three places | Named offsets in `superblock.py`, imported by `seed.py`; in Rust, `bcachefs_kernel`'s layout and crc32c if exported, else named constants pointing at `superblock.py` | S (Python), M (Rust) |
 | D8 | `xtask/src/roadmap.rs:79-90`, `scorecard.rs:273-287`, `cli.rs:87-107`; `cli.rs:224-232` and `port.rs:101-107` | "Generate, then check or write" and "append to a GitHub file" each written twice | `write_or_check()` and one `append()` helper | S |
 | D9 | `scripts/corpus/corpus.py:360-410` (`check_refusals`, `check_limits`) | The run-under-Wine-and-native pair written twice | `run_both(cmd, base)` | S |
-| D10 | `crates/bcw/src/lib.rs:98,116,138` (`bi.bi_mode.0 as u32`), `138` and `bcw-core/src/listing.rs:68` (`& 0o7777` twice), `206,233,272` (`path.last().cloned().unwrap_or_default()`) | Small repeats | `fn mode(bi)`, mask in one place, `fn leaf(path)` | S |
 | D11 | Workflows: apt package lists (5 copies), the Wine-prefix step (3), the `detect` job (`ci.yml`, `build.yml`), toolchain `1.100.0` (18 times, though `rust-toolchain.toml` has it) | CI boilerplate | A composite action `.github/actions/setup-port`; read the toolchain from the file | M |
 | D12 | `fuzz.yml:55`, `fuzz/Cargo.toml` `[[bin]]`, `fuzz/seed.py:110-116` | The fuzz target list three times | `cargo fuzz list` in the workflow | S |
 | D13 | `audit.yml:23-24`, `codeql.yml:58-59` | An "if no patches" guard that `apply-patches.sh` already handles, and `audit.yml:88` does not use | Drop both | S |
@@ -55,7 +55,6 @@ M up to half a day, L more.
 | E4 | `crates/bcw/src/lib.rs:48,325,338,366` | `let _ = writeln!(err, ...)`: harmless (stderr gone), but four times without saying so | One `warn()` helper that says it once | S |
 | E5 | `xtask/src/hygiene.rs:204-217`, `verify.rs:53-56` (`sonar_scope_ok`), `git.rs:51` comment | Submodule-era check, dead under the patch-series decision | Delete with its tests | S |
 | E6 | `xtask/src/cli.rs:67-85`, `verify.rs:10` | `--phase` is parsed and printed but selects nothing; `verify.sh` passes it as if it did | Drop it or make it select the phase checks | S |
-| E7 | `crates/bcw/src/lib.rs:286` | `dir_names.iter_mut().find` is O(entries × directories): slow on a hostile tree with many directories | A `HashMap` index beside the `Vec` (keeps first-seen order) | S |
 
 ### Comment rule (rule 4), still open
 

@@ -16,7 +16,7 @@ use bcw_core::names::escape;
 use bcw_core::sparse::SparseFile;
 use bcw_core::winname;
 use engine::Image;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -91,12 +91,21 @@ fn shown(path: &[Vec<u8>]) -> String {
     format!("/{}", escape(&path.join(&b'/')))
 }
 
+fn mode(bi: &InodeUnpacked) -> u32 {
+    bi.bi_mode.0.into()
+}
+
+/// @path's last name; the root's is empty.
+fn leaf(path: &[Vec<u8>]) -> &[u8] {
+    path.last().map_or(&[], Vec::as_slice)
+}
+
 /// The inode @path names, from the root.
 fn resolve(img: &Image, path: &[Vec<u8>]) -> Result<(SubvolInum, InodeUnpacked)> {
     let mut inum = SubvolInum::ROOT;
     let mut bi = img.inode(inum)?;
     for (i, name) in path.iter().enumerate() {
-        if Kind::from_mode(bi.bi_mode.0 as u32) != Some(Kind::Dir) {
+        if Kind::from_mode(mode(&bi)) != Some(Kind::Dir) {
             return Err(Error::new(
                 Class::NotFound,
                 format!("{}: not a directory", shown(&path[..i])),
@@ -114,14 +123,10 @@ fn resolve(img: &Image, path: &[Vec<u8>]) -> Result<(SubvolInum, InodeUnpacked)>
 }
 
 fn kind(bi: &InodeUnpacked, path: &[u8]) -> Result<Kind> {
-    Kind::from_mode(bi.bi_mode.0 as u32).ok_or_else(|| {
+    Kind::from_mode(mode(bi)).ok_or_else(|| {
         Error::new(
             Class::Read,
-            format!(
-                "{}: unknown file type, mode {:o}",
-                escape(path),
-                bi.bi_mode.0
-            ),
+            format!("{}: unknown file type, mode {:o}", escape(path), mode(bi)),
         )
     })
 }
@@ -136,7 +141,7 @@ fn entry(img: &Image, path: Vec<u8>, inum: SubvolInum, bi: &InodeUnpacked) -> Re
     Ok(Entry {
         path,
         kind,
-        perm: bi.bi_mode.0 as u32 & 0o7777,
+        perm: mode(bi) & 0o7777,
         size: bi.bi_size,
         mtime_sec,
         mtime_nsec,
@@ -204,9 +209,8 @@ fn walk(
 
 fn list(img: &Image, path: &[Vec<u8>], recursive: bool, out: &mut dyn Write) -> Result<()> {
     let (inum, bi) = resolve(img, path)?;
-    let name = path.last().cloned().unwrap_or_default();
-    if kind(&bi, &name)? != Kind::Dir {
-        let line = entry(img, name, inum, &bi)?.line();
+    if kind(&bi, leaf(path))? != Kind::Dir {
+        let line = entry(img, leaf(path).to_vec(), inum, &bi)?.line();
         return write_out(out, format!("{line}\n").as_bytes());
     }
     walk(img, inum, bi, recursive, &mut |p, inum, bi| {
@@ -231,8 +235,7 @@ fn within_limit(what: &str, bytes: u64, max: u64) -> Result<()> {
 
 fn cat(img: &Image, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -> Result<()> {
     let (inum, bi) = resolve(img, path)?;
-    let name = path.last().cloned().unwrap_or_default();
-    match kind(&bi, &name)? {
+    match kind(&bi, leaf(path))? {
         Kind::File => {
             within_limit(&shown(path), bi.bi_size, max_output)?;
             img.read_file(inum, &bi, &mut |d| write_out(out, d))
@@ -270,7 +273,7 @@ fn export(
     err: &mut dyn Write,
 ) -> Result<()> {
     let (top, top_u) = resolve(img, path)?;
-    if kind(&top_u, &path.last().cloned().unwrap_or_default())? != Kind::Dir {
+    if kind(&top_u, leaf(path))? != Kind::Dir {
         return Err(Error::new(
             Class::Usage,
             format!("{}: not a directory", shown(path)),
@@ -278,15 +281,20 @@ fn export(
     }
 
     let mut plan: Vec<(Vec<u8>, SubvolInum, InodeUnpacked, Kind)> = Vec::new();
+    // in the order seen, which decides the problem reported
     let mut dir_names: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
+    let mut dir_index: HashMap<Vec<u8>, usize> = HashMap::new();
     walk(img, top, top_u, true, &mut |p, inum, bi| {
         let (parent, name) = match p.iter().rposition(|&b| b == b'/') {
             Some(i) => (&p[..i], &p[i + 1..]),
             None => (&p[..0], p),
         };
-        match dir_names.iter_mut().find(|(d, _)| d == parent) {
-            Some((_, names)) => names.push(name.to_vec()),
-            None => dir_names.push((parent.to_vec(), vec![name.to_vec()])),
+        match dir_index.get(parent) {
+            Some(&i) => dir_names[i].1.push(name.to_vec()),
+            None => {
+                dir_index.insert(parent.to_vec(), dir_names.len());
+                dir_names.push((parent.to_vec(), vec![name.to_vec()]));
+            }
         }
         plan.push((p.to_vec(), inum, *bi, kind(bi, p)?));
         Ok(())
