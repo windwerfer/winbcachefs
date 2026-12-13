@@ -63,9 +63,17 @@
 #   .stop-reason
 set -euo pipefail
 
+ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+if [ -z "${RUN_GATED_COPY:-}" ]; then
+  RUN_GATED_COPY=$(mktemp /var/tmp/run-gated.XXXXXX)
+  cp "$0" "$RUN_GATED_COPY"
+  export ROOT RUN_GATED_COPY
+  exec bash "$RUN_GATED_COPY" "$@"
+fi
+trap 'rm -f "$RUN_GATED_COPY"' EXIT
+
 N=${1:?name}
 PR=${2:?prompt-file}
-ROOT=${ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 OUT=$ROOT/prompts
 WC=0.40
 if [ -n "${WEEKLY_CAP:-}" ] && [ -n "${CAP_UNTIL_EPOCH:-}" ] && [ "$(date +%s)" -lt "$CAP_UNTIL_EPOCH" ]; then
@@ -317,7 +325,9 @@ need_manager() {
 WRAPUP_PROMPT=$(cat <<'EOF'
 You were stopped because a usage-limit watchdog ended the session (the five-hour window or the weekly cap). Do no new work.
 
-1. Commit any finished work in small, focused commits. Use the commit identity in AGENTS.md (Thomas Barth <windwerfer@gmail.com>) and no AI attribution (no Co-Authored-By AI trailer, no "Generated with" line).
+1. Commit any finished work in small, focused commits. Use the commit identity in AGENTS.md (Thomas Barth <windwerfer@gmail.com>) and end each commit message with a blank line and exactly these two trailers:
+   Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
+   Assisted-by: Grok (project management and review)
 2. Leave half-done changes uncommitted in the working tree. Do not stash them. List those uncommitted files in the new HANDOFF.md section so the next session can continue from the tree as it is.
 3. Update HANDOFF.md with a new top section: current state, exact next step, what is committed (SHAs), and what is still uncommitted. Older sections stay.
 4. Append a terse line to log/devlog.md.
