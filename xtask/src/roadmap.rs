@@ -2,6 +2,7 @@
 //! generated from the rows of `scorecard/stage-gates.toml` between two marker
 //! lines, so a gate's status lives only in the scorecard.
 
+use crate::files;
 use crate::scorecard::{self, Checklist, Status};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -79,15 +80,7 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let path = root.join(FILE);
     let doc = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let new = splice(&doc, &table(gates))?;
-    if new == doc {
-        return Ok(());
-    }
-    if check {
-        return Err(format!(
-            "{FILE}: the stage-gate table is stale; run `cargo xtask roadmap`"
-        ));
-    }
-    std::fs::write(&path, new).map_err(|e| format!("{}: {e}", path.display()))
+    files::write_or_check(root, FILE, &new, check, "cargo xtask roadmap")
 }
 
 #[cfg(test)]

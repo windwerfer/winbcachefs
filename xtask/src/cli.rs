@@ -1,8 +1,6 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{canary, ci, port, repo_root, roadmap, scorecard, unsafe_scan, verify};
-use std::fs::OpenOptions;
-use std::io::Write as _;
+use crate::{canary, ci, files, port, repo_root, roadmap, scorecard, unsafe_scan, verify};
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: cargo xtask <command>\n  \
@@ -31,8 +29,8 @@ pub fn run_in(root: &Path, args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("ci") => ci::run_steps(&ci::steps(), &mut ci::exec).map(|_| ()),
         Some("verify") => cmd_verify(root, rest),
-        Some("scorecard") => cmd_scorecard(root, rest),
-        Some("roadmap") => cmd_roadmap(root, rest),
+        Some("scorecard") => cmd_generated("scorecard", rest, |check| scorecard::run(root, check)),
+        Some("roadmap") => cmd_generated("roadmap", rest, |check| roadmap::run(root, check)),
         Some("canary-record") => match rest {
             [file] => canary::record(root, Path::new(file)).map(|o| {
                 println!(
@@ -84,25 +82,19 @@ pub fn parse_verify(args: &[String]) -> Result<verify::Opts, String> {
     Ok(opts)
 }
 
-fn cmd_roadmap(root: &Path, args: &[String]) -> Result<(), String> {
+/// A command that generates a file, or with `--check` says whether it is current.
+fn cmd_generated(
+    name: &str,
+    args: &[String],
+    generate: impl Fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
     let check = match args {
         [] => false,
         [flag] if flag == "--check" => true,
-        _ => return Err(format!("usage: cargo xtask roadmap [--check]\n{USAGE}")),
+        _ => return Err(format!("usage: cargo xtask {name} [--check]\n{USAGE}")),
     };
-    roadmap::run(root, check)?;
-    println!("roadmap: {}", if check { "current" } else { "written" });
-    Ok(())
-}
-
-fn cmd_scorecard(root: &Path, args: &[String]) -> Result<(), String> {
-    let check = match args {
-        [] => false,
-        [flag] if flag == "--check" => true,
-        _ => return Err(format!("usage: cargo xtask scorecard [--check]\n{USAGE}")),
-    };
-    scorecard::run(root, check)?;
-    println!("scorecard: {}", if check { "current" } else { "written" });
+    generate(check)?;
+    println!("{name}: {}", if check { "current" } else { "written" });
     Ok(())
 }
 
@@ -216,17 +208,7 @@ pub fn unsafe_report(
     }
     let text = unsafe_scan::render_summary(&head, base.as_deref(), &scanned);
     if let Some(path) = summary {
-        append(path, &text)?;
+        files::append(path, &text)?;
     }
     Ok(text)
-}
-
-fn append(path: &Path, text: &str) -> Result<(), String> {
-    let mut f = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    f.write_all(text.as_bytes())
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }

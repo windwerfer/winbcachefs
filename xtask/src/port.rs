@@ -2,8 +2,8 @@
 //! upstream commit (`UPSTREAM`); CI port jobs run only when both exist, and
 //! say so loudly when they do not. See docs/agents/layout.md.
 
-use std::fs::{self, OpenOptions};
-use std::io::Write as _;
+use crate::files;
+use std::fs;
 use std::path::Path;
 
 /// The gitignored upstream clone the patches are applied to.
@@ -98,13 +98,7 @@ pub fn report(root: &Path, github_output: Option<&Path>) -> Result<bool, String>
     println!("{}", output_line(present));
     println!("{reason}");
     if let Some(path) = github_output {
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-        writeln!(f, "{}", output_line(present))
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        files::append(path, &format!("{}\n", output_line(present)))?;
     }
     Ok(present)
 }

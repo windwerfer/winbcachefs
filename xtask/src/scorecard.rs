@@ -6,6 +6,7 @@
 //! status, so they cannot drift. `--check` (run by `cargo xtask verify` and CI)
 //! fails when the generated file differs from what would be generated.
 
+use crate::files;
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -281,22 +282,7 @@ pub fn generate(root: &Path) -> Result<String, String> {
 /// On invalid checklists, an unwritable file, or (with `check`) a stale file.
 pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let text = generate(root)?;
-    let out = root.join(OUT);
-    if check {
-        let have = match std::fs::read_to_string(&out) {
-            Ok(have) => have,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("{}: {e}", out.display())),
-        };
-        return if have == text {
-            Ok(())
-        } else {
-            Err(format!(
-                "{OUT} is stale: run `cargo xtask scorecard` and commit it"
-            ))
-        };
-    }
-    std::fs::write(&out, text).map_err(|e| format!("{}: {e}", out.display()))
+    files::write_or_check(root, OUT, &text, check, "cargo xtask scorecard")
 }
 
 #[cfg(test)]

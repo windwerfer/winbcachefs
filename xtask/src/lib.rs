@@ -4,6 +4,7 @@
 pub mod canary;
 pub mod ci;
 pub mod cli;
+pub mod files;
 pub mod floors;
 pub mod git;
 pub mod hygiene;
