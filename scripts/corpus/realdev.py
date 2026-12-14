@@ -152,7 +152,7 @@ def run_case(row, work, oracle, writer, native, exe, full, on):
            "bytes": sum(e["size"] for e in m.values() if e["kind"] == "f")}
 
     start = time.monotonic()
-    corpus.run_format(cmd)
+    corpus.checked(cmd)
     if spec["locked"]:
         corpus.lock(oracle, devs)
     for dev in devices:

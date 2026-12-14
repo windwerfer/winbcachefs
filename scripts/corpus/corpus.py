@@ -69,7 +69,8 @@ MIN_SUPER_LINES = 20  # an oracle show-super shorter than this printed an error,
 # upstream src/bcachefs.rs warns about the host kernel (no CONFIG_RUST), not about the image
 ORACLE_HOST_WARNING = ("WARNING:", "         please")
 PASSPHRASE = b"test-only passphrase\n"  # no secret: it protects generated trees
-KILL_AFTER = 0.4  # seconds into the unclean row's format, about a third of its run here
+IMAGE_SIZE = 64 << 20
+KILL_AFTER = 0.4  # seconds into an unclean image's format, about a third of its run here
 KILL_RETRIES = 5  # rebuilds, each with twice the delay, while the kill lands before the first file
 
 
@@ -186,29 +187,31 @@ def format_cmd(row, oracle, tree, targets):
     return [oracle, "format"] + ([] if spec["empty"] else ["--source=" + tree]) + spec["fmt"] + devs
 
 
-def run_format(cmd):
-    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+def checked(cmd, secret=b""):
+    """@cmd's stdout; a failure is an error that holds all it said."""
+    r = run(cmd, timeout=None, secret=secret)
     if r.returncode:
-        raise RuntimeError("format exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
+        raise RuntimeError("%s exited %d\n--- stdout\n%s--- stderr\n%s" % (
+            subprocess.list2cmdline(cmd), r.returncode, r.stdout.decode(errors="replace"),
+            r.stderr.decode(errors="replace")))
+    return r.stdout
 
 
 def lock(oracle, targets):
     """PASSPHRASE set on a filesystem formatted with its key in the clear."""
-    r = run([oracle, "set-passphrase"] + targets, secret=PASSPHRASE)
-    if r.returncode:
-        raise RuntimeError("set-passphrase exit %d: %s" % (r.returncode, r.stderr[-400:].decode(errors="replace")))
+    checked([oracle, "set-passphrase"] + targets, secret=PASSPHRASE)
 
 
 def secret(row):
     return PASSPHRASE if SPECS[row]["locked"] else b""
 
 
-def blank(imgs):
+def blank(imgs, size):
     for img in imgs:
         if os.path.exists(img):
             os.remove(img)
         with open(img, "wb") as f:
-            f.truncate(64 << 20)
+            f.truncate(size)
 
 
 def holds_files(oracle, imgs):
@@ -217,10 +220,10 @@ def holds_files(oracle, imgs):
     return any(b" type dirent " in line and b": lost+found -> " not in line for line in r.stdout.splitlines())
 
 
-def format_killed(cmd, oracle, imgs):
+def format_killed(cmd, oracle, imgs, size=IMAGE_SIZE):
     """@imgs as @cmd leaves them when it is killed with some, but not all, of its files written."""
     for attempt in range(KILL_RETRIES + 1):
-        blank(imgs)
+        blank(imgs, size)
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(KILL_AFTER * 2 ** attempt)
         p.kill()
@@ -232,17 +235,21 @@ def format_killed(cmd, oracle, imgs):
     raise RuntimeError("the format was killed before it wrote a file, %d times" % (KILL_RETRIES + 1))
 
 
+def make_image(cmd, oracle, imgs, killed=False, size=IMAGE_SIZE):
+    """New image files @imgs of @size bytes, formatted by @cmd; @killed: unclean, see format_killed()."""
+    if killed:
+        format_killed(cmd, oracle, imgs, size)
+    else:
+        blank(imgs, size)
+        checked(cmd)
+
+
 def build(row, d, oracle):
     """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
     spec = ROWS[row]
     tree, m = generate(row, d)
     imgs = images_of(row, d)
-    cmd = format_cmd(row, oracle, tree, imgs)
-    if spec["unclean"]:
-        format_killed(cmd, oracle, imgs)
-    else:
-        blank(imgs)
-        run_format(cmd)
+    make_image(format_cmd(row, oracle, tree, imgs), oracle, imgs, killed=spec["unclean"])
     if spec["locked"]:
         lock(oracle, imgs)
     return imgs, m

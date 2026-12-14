@@ -13,13 +13,12 @@ import os
 import re
 import shutil
 import struct
-import subprocess
 import sys
-import time
 
 sys.dont_write_bytecode = True  # nothing written next to the scripts
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "corpus"))
 
+import corpus  # noqa: E402
 import superblock  # noqa: E402
 import trees  # noqa: E402
 
@@ -28,12 +27,7 @@ MAX_REGION = 64 << 10
 
 
 def run(cmd):
-    r = subprocess.run(cmd, capture_output=True)
-    out, err = (b.decode(errors="replace") for b in (r.stdout, r.stderr))
-    if r.returncode:
-        raise SystemExit("seed: %s exited %d\n--- stdout\n%s--- stderr\n%s" % (
-            subprocess.list2cmdline(cmd), r.returncode, out, err))
-    return out
+    return corpus.checked(cmd).decode(errors="replace")
 
 
 def small_tree(root, rng):
@@ -73,21 +67,9 @@ def newest_journal_bucket(oracle, img):
     return best * bs, min(bs, MAX_REGION)
 
 
-def format_image(oracle, tree, img, kill_after=None):
-    if os.path.exists(img):
-        os.remove(img)
-    with open(img, "wb") as f:
-        f.truncate(SIZE)
+def format_image(oracle, tree, img, killed=False):
     cmd = [oracle, "format", "--compression=zstd", "--source=" + tree, img]
-    if kill_after is None:
-        run(cmd)
-        return
-    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(kill_after)
-    p.kill()
-    p.wait()
-    if superblock.fields(img)["clean"]:
-        raise SystemExit("seed: the format finished before it was killed")
+    corpus.make_image(cmd, oracle, [img], killed=killed, size=SIZE)
 
 
 def main(argv):
@@ -107,13 +89,12 @@ def main(argv):
     clean = os.path.join(out, "clean.img")
     format_image(oracle, os.path.join(work, "small"), clean)
     unclean = os.path.join(out, "unclean.img")
-    format_image(oracle, os.path.join(work, "many"), unclean, kill_after=0.4)
+    format_image(oracle, os.path.join(work, "many"), unclean, killed=True)
 
     with open(clean, "rb") as f:
-        f.seek(superblock.SB_OFFSET + 124)
-        u64s = struct.unpack("<I", f.read(4))[0]
+        sb_length = superblock.length(f.read(superblock.SB_OFFSET + superblock.SB_FIELDS), superblock.SB_OFFSET)
     regions = {
-        "superblock": (clean, (superblock.SB_OFFSET, 752 + u64s * 8)),
+        "superblock": (clean, (superblock.SB_OFFSET, sb_length)),
         "btree_node": (clean, root_node(oracle, clean, "inodes")),
         "extent": (clean, root_node(oracle, clean, "extents")),
         "dirent": (clean, root_node(oracle, clean, "dirents")),
@@ -136,4 +117,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except RuntimeError as e:
+        sys.exit("seed: %s" % e)

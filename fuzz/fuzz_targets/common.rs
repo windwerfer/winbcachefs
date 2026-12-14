@@ -90,6 +90,13 @@ fn bcw(args: &[&std::ffi::OsStr]) -> i32 {
     bcw::run(&args, &mut std::io::sink(), &mut std::io::sink())
 }
 
+// struct bch_sb, as scripts/corpus/superblock.py names it
+const SB_VERSION: usize = 16;
+const SB_U64S: usize = 124;
+const SB_FLAGS0: usize = 144;
+const SB_FIELDS: usize = 752;
+const CSUM_CRC32C_NONZERO: u8 = 1;
+
 fn crc32c(data: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &b in data {
@@ -111,16 +118,16 @@ fn crc32c(data: &[u8]) -> u32 {
 /// its checksum type isn't crc32c_nonzero or its length runs past @sb.
 fn fix_sb_checksum(sb: &mut [u8]) {
     let field = |at: usize, n: usize| sb.get(at..at + n).map(|b| b.to_vec());
-    let (Some(flags0), Some(u64s)) = (field(144, 8), field(124, 4)) else {
+    let (Some(flags0), Some(u64s)) = (field(SB_FLAGS0, 8), field(SB_U64S, 4)) else {
         return;
     };
     let csum_type = (flags0[0] >> 2) & 0x3f;
-    let end = 752 + u32::from_le_bytes([u64s[0], u64s[1], u64s[2], u64s[3]]) as usize * 8;
-    if csum_type != 1 || end > sb.len() {
+    let end = SB_FIELDS + u32::from_le_bytes([u64s[0], u64s[1], u64s[2], u64s[3]]) as usize * 8;
+    if csum_type != CSUM_CRC32C_NONZERO || end > sb.len() {
         return;
     }
-    let c = crc32c(&sb[16..end]);
-    sb[..16].fill(0);
+    let c = crc32c(&sb[SB_VERSION..end]);
+    sb[..SB_VERSION].fill(0);
     sb[..4].copy_from_slice(&c.to_le_bytes());
 }
 
