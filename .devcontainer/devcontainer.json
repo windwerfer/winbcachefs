@@ -31,6 +31,7 @@
 
         // The hot-pluggable NVMe test drive: a directory, empty while the drive is unplugged.
         // nvme-hotplug-begin (written by host/install-nvme-testdrive.sh)
+        "-v", "/var/lib/bcw-hot:/dev/bcw-hot:dev",
         // nvme-hotplug-end
 
         // FUSE: for `bcachefs fusemount` (userspace engine, no kernel module needed)
