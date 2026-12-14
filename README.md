@@ -118,8 +118,9 @@ Every push to `main` runs these checks, and anyone can read the results in the
 - **The port.** On Linux: the native build and upstream's engine tests, the
   `x86_64-pc-windows-gnu` cross build, the Windows build's tests under Wine, and
   `bcw.exe` under Wine against the Linux tools on a subset of the test images (the
-  full set runs locally, `scripts/verify.sh 1`). On `windows-latest`: a compile check
-  only (`cargo check`, MSVC); **no test runs on Windows yet**.
+  full set runs locally, `scripts/verify.sh 1`). Two jobs run the
+  tests and read the test images on `windows-latest`; they are new and do not gate:
+  **nothing has passed on Windows yet**.
 - **Real disks.** Agents work on image files, and on the whitelisted partitions of two dedicated
   test drives, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
   the owner.

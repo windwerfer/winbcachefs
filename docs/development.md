@@ -64,7 +64,7 @@ wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine
 The series has three kinds of patch (0001-0004 upstream edits, then new files, then the Cargo tables and
 lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
-`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `rcu`, `corpus`) holds the port's test commands, for CI
+`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `windows`, `rcu`, `corpus`, `bundle`, `check-bundle`) holds the port's test commands, for CI
 and `scripts/verify.sh` alike. CI runs them with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
@@ -187,3 +187,24 @@ files) is the slowest row under Wine and its code path (a multi-node dirent btre
 thing it adds; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
 its root made in memory). The full corpus and the hostile run stay with `scripts/verify.sh 1`.
 Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS`.
+
+**Windows in CI.** Two jobs of `ci.yml` run on `windows-latest`, GitHub's Windows Server. Both are
+`continue-on-error` until they have run ([G17](gaps.md#g17-known-ci-exceptions)); no result exists yet.
+
+- `port-windows`, for windows-gnu (linked by the runner's MinGW) and windows-msvc: `scripts/port-tests.sh windows
+  TARGET` in Git Bash, which is the engine's tests with Wine's skip list, then `crates/bcw`'s.
+- `port-windows-corpus`, windows-gnu: the images cannot be made on Windows, so `port-corpus` packs them with what
+  the oracle and bcw on Linux answered ([the bundle](contracts/test-images.md#the-bundle)) into the artifact
+  `corpus-bundle`, kept 3 days. `bcw.exe` reads them on Windows and is compared with those answers. The counts are in
+  the job summary, not in `scorecard/`, whose counts are Wine's.
+
+Not run there: the console test and typed passphrases (they need a Unix terminal), raw disks, the Linux programs.
+Both, on the box, where `bcw.exe` runs under Wine:
+
+```sh
+scripts/port-tests.sh windows x86_64-pc-windows-gnu      # msvc needs a Windows machine: no linker here
+scripts/port-tests.sh bundle WORK ORACLE DIR             # takes the images WORK has, builds the others; DIR is new
+scripts/port-tests.sh check-bundle DIR RESULTS
+```
+
+A bundle from CI (`gh run download RUN -n corpus-bundle -D DIR`) is checked the same way.

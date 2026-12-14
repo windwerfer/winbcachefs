@@ -123,7 +123,7 @@ jobs:
     steps:
       - name: Say why the port jobs did not run
         run: |
-          msg="Port jobs skipped: UPSTREAM or patches/ is missing. Add UPSTREAM and patches/ (docs/agents/layout.md). Skipped jobs: native build, windows-gnu cross build, Wine tests, windows-msvc build. No checks are faked."
+          msg="Port jobs skipped: UPSTREAM or patches/ is missing. Add UPSTREAM and patches/ (docs/agents/layout.md). Skipped jobs: native build, windows-gnu cross build, Wine tests, the corpus, Windows tests. No checks are faked."
           echo "::notice title=Port jobs skipped::$msg"
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"
 
@@ -244,29 +244,88 @@ jobs:
         run: |
           scripts/port-tests.sh corpus --subset "$RUNNER_TEMP/corpus" \
             "$PWD/bcachefs-tools/target/release/bcachefs" "$RUNNER_TEMP/corpus-results.toml"
+      - name: Bundle the images and the Linux answers for port-windows-corpus
+        run: |
+          scripts/port-tests.sh bundle "$RUNNER_TEMP/corpus" \
+            "$PWD/bcachefs-tools/target/release/bcachefs" "$RUNNER_TEMP/bundle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corpus-bundle
+          path: ${{ runner.temp }}/bundle
+          if-no-files-found: error
+          retention-days: 3
 
-  port-windows-msvc:
-    name: Port, windows-latest MSVC check
+  # The engine's and bcw's tests on GitHub's Windows Server. Disks, the console test and typed
+  # passphrases are not covered.
+  port-windows:
+    name: Port, tests on Windows (${{ matrix.target }})
     needs: detect
     if: needs.detect.outputs.port == 'true'
     runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: true # docs/gaps.md G17
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-gnu, x86_64-pc-windows-msvc]
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    # The default shell on Windows is pwsh, which does not run a .sh script; Git Bash does.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Keep LF: CRLF would corrupt the sha in UPSTREAM, the scripts and the
       # patches, and the upstream clone apply-patches.sh makes.
       - name: Check out with LF line endings
-        shell: bash
         run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The default shell on Windows is pwsh, which does not run a .sh script;
-      # Git Bash does.
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
-        shell: bash
         run: scripts/apply-patches.sh
       - uses: ./.github/actions/setup-rust
         with:
-          targets: x86_64-pc-windows-msvc
-          cache-key: port-windows-msvc
-          cache-workspaces: bcachefs-tools
-      - name: Check
-        working-directory: bcachefs-tools
-        run: cargo check --locked --target x86_64-pc-windows-msvc -p bcachefs-kernel
+          targets: ${{ matrix.target }}
+          cache-key: port-windows-${{ matrix.target }}
+          cache-workspaces: |
+            bcachefs-tools
+            crates/bcw
+      - name: The runner's MinGW
+        if: matrix.target == 'x86_64-pc-windows-gnu'
+        run: x86_64-w64-mingw32-gcc -v
+      - name: Engine and front end tests
+        run: scripts/port-tests.sh windows ${{ matrix.target }}
+
+  # bcw.exe reads the images port-corpus made, on GitHub's Windows Server, and is compared with what
+  # the Linux programs answered there (docs/contracts/test-images.md, "The bundle").
+  port-windows-corpus:
+    name: Port, corpus bundle on Windows
+    needs: [detect, port-corpus]
+    if: needs.detect.outputs.port == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: true # docs/gaps.md G17
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out with LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-pc-windows-gnu
+          cache-key: port-windows-corpus
+          cache-workspaces: crates/bcw
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corpus-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Check the bundle
+        run: scripts/port-tests.sh check-bundle "$RUNNER_TEMP/bundle" "$RUNNER_TEMP/windows-corpus.toml"
+      - name: Counts
+        if: always()
+        run: if [ -f "$RUNNER_TEMP/windows-corpus.toml" ]; then cat "$RUNNER_TEMP/windows-corpus.toml" >> "$GITHUB_STEP_SUMMARY"; fi

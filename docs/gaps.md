@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: skips in scripts/port-tests.sh, runner setup in setup-port) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: the Windows jobs do not gate yet) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -355,10 +355,12 @@ them after every upstream rebase and drop the ones that no longer apply.
     Wine (and on a bare Windows) without MinGW's DLLs next to them. `port-corpus` sets it through
     `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS` because that job also builds the Linux oracle,
     which must not get it.
-- **Not an exception:** the windows-latest MSVC check (`port-windows-msvc`) is strict. It never ran
-  before (the patch step ran under pwsh and did nothing); a local `cargo check --target
-  x86_64-pc-windows-msvc -p bcachefs-kernel` from Linux passes, which does not prove the Windows
-  runner. If it fails there on real code, mark it `continue-on-error` and list it here.
+- **The Windows jobs do not gate** (`.github/workflows/ci.yml`, `port-windows` and `port-windows-corpus`:
+  `continue-on-error: true`). No port code had run on Windows before them, the first runs will probably find
+  something, and each try needs a push by the owner. A failed one is a red job in a green run.
+  Goes away job by job: remove the line once the job has passed on `main`, for `port-windows` with both targets.
+  Until then nothing may cite them as a pass. They replace the strict `cargo check` for MSVC.
+  - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
 
 ### G14. Write support
 - **Not planned** (decision 2026-12-13): the program is read-only. The entry stays so that older
