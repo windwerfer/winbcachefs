@@ -2,11 +2,11 @@ name: Canary
 
 # Nightly and non-blocking: does the patch series still apply on upstream
 # master, does the engine still check for windows-gnu and pass its tests under
-# Wine, and which of the files the port reuses changed? Gates nothing: a failed
-# canary is a warning, the other two jobs may fail, the run stays green. The result and its reason are
-# in the job summary and the canary-result artifact, which the manager records into
-# scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. This job
-# never pushes.
+# Wine, and which of the files the port reuses changed? Gates nothing: what
+# master breaks is a warning on a green run. The first job's result and its reason
+# are in the job summary and the canary-result artifact, which the manager records
+# into scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. Nothing
+# here pushes.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -88,22 +88,44 @@ jobs:
     name: Engine tests on upstream master under Wine
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    continue-on-error: true
     env:
       RUSTFLAGS: -C target-feature=+crt-static
       WINEDEBUG: -all
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on upstream master
+        id: apply
+        continue-on-error: true
         run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
       - uses: ./.github/actions/setup-port
+        if: steps.apply.outcome == 'success'
         with:
           windows: true
           wine: true
           cache: false
-      # master may want newer entries than the series' lockfile has, as in canary.sh
-      - name: Update the lockfile where master needs it
-        working-directory: bcachefs-tools
-        run: cargo metadata --format-version 1 > /dev/null
+      # master may want newer lockfile entries than the series has, as in canary.sh
       - name: Engine and console tests under Wine
-        run: scripts/port-tests.sh wine
+        id: tests
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          (cd bcachefs-tools && cargo metadata --format-version 1 > /dev/null)
+          scripts/port-tests.sh wine
+      - name: Summary
+        if: always()
+        env:
+          APPLY: ${{ steps.apply.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          if [ "$APPLY" != success ]; then
+            result="not run: the series does not apply on upstream master (apply: $APPLY)"
+          elif [ "$TESTS" != success ]; then
+            result="the series applies on upstream master, but the tests do not build or pass (tests: $TESTS)"
+          else
+            result="passed on upstream master"
+          fi
+          if [ "$TESTS" != success ]; then
+            echo "::warning title=Engine tests on upstream master::$result"
+          fi
+          echo "### Engine tests under Wine: $result" >> "$GITHUB_STEP_SUMMARY"

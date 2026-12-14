@@ -75,8 +75,9 @@ failed canary is a warning on a green run) and never pushes: `scripts/canary.sh`
 windows-gnu, and writes the outcome, with the first errors as `reason=` lines, to `canary.txt`: in the
 job summary and the `canary-result` artifact. To record it: `gh run download -n canary-result` (manager), then
 `cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Two more jobs, whose failure
-leaves the run green and is not recorded: the engine's tests under Wine on master, and `cargo xtask reused`
-from the pin to master in the job summary ([layout](agents/layout.md#a-pin-bump-the-reused-files)).
+leaves the run green and is not recorded: the engine's tests under Wine on master (a warning says whether the series
+did not apply or the tests failed), and `cargo xtask reused` from the pin to master in the job summary
+([layout](agents/layout.md#a-pin-bump-the-reused-files)).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
 ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `workqueue`) go through
