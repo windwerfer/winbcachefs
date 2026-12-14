@@ -1,3 +1,19 @@
+# HANDOFF: session C3 stopped by the watchdog, all items committed (2026-12-14)
+
+## State
+C0, C1, C2 and C3 of `prompts/c3.md` are done and committed; details, evidence and what only a push proves are in the next section.
+Committed: 52c0cd3, 49e8372, cb7ee59, d1a91ec, 585136a, and this commit. Uncommitted: nothing. Not pushed.
+
+**`scripts/verify.sh 1` did not finish.** It started at 21:16 UTC and was ended a minute later, during the native engine tests.
+Passed before that: the gates, the corpus script tests, the NVMe script test. **No result** after C2's change of
+`corpus.py` for: the full differential (18 images, 20658 checks expected), the hostile corpus, the console test, the RCU models.
+The eight CI rows and the refusals did pass with the new script (457 of 457, the same counts as the old one).
+Log: `/var/tmp/c3/verify1.log`.
+
+## Next step
+Run `scripts/verify.sh 1` to its end on the box (about an hour). If it passes, Thomas pushes and starts the canary once
+(`gh workflow run canary.yml`); then read the Windows jobs' logs.
+
 # HANDOFF: session C3, Windows CI (2026-12-14)
 
 ## Goal
@@ -50,7 +66,7 @@ With `source /var/tmp/bcw/env.sh`, on the box:
 - One byte changed in `v1.40-plain.tsv`: exit 1, 450 of 452. One byte changed in `v1.40-plain.img`: exit 1, the image is refused.
 - `scripts/port-tests.sh bundle` and `check-bundle`, with `unclean` built anew, as CI runs them: 452 of 452.
 - `scripts/port-tests.sh windows x86_64-pc-windows-gnu` under Wine: engine 160 pass (3 ignored, 1 skipped), doc tests 28, bcw 12.
-- `scripts/verify.sh 1`: started 21:16 UTC, **no result yet** when this was committed. Log: `/var/tmp/c3/verify1.log`.
+- `scripts/verify.sh 1`: **not finished**, see the section above.
 - Not run: anything on Windows or GitHub; MSVC (no linker here); `realdev.py` on a device after its change (its unit tests pass); shellcheck (not installed).
 
 ## Open
