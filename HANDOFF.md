@@ -1,3 +1,78 @@
+# HANDOFF: a hot-pluggable NVMe test drive (2026-12-14)
+
+## Goal
+Brief `prompts/nvme-hotplug.md`: a second real test drive for speed and TRIM tests that the container does not need to start.
+
+## Done
+- **Host script, c9e1381:** `.devcontainer/host/install-nvme-testdrive.sh` (wipe, N raw partitions, udev rule, unit, helper,
+  directory, the mount line; `--uninstall`). Separate from the SD card's script, which is unchanged.
+- **Hot plug, c9e1381:** chosen: a bound directory plus copied device nodes. devcontainer.json binds `/var/lib/bcw-hot` to
+  `/dev/bcw-hot`; udev starts `bcw-hot@sdXN.service`, bound to the device, which copies the node in and removes it on unplug.
+  A listed `--device` would stop the container when the drive is out; a directory is always there. No fallback was needed
+  on paper. Reasons, sources and stale-node cases: [docs/agents/nvme-testdrive.md](docs/agents/nvme-testdrive.md).
+- **Whitelist, f209809:** names `nvmeN` in `realdev.sh path` and `run --on nvme1,...`; `run` alone still takes the SD card.
+  `testdrive.sh path nvme` lists a node only if sysfs shows that partition name and drive model behind its number.
+- **Check command, c9e1381:** `testdrive.sh nvme [--strict]`, sysfs only.
+- **Docs, eaebbf9:** decision of 2026-12-14, AGENTS.md 1.1, the test-images contract, SECURITY.md, development.md, README.
+
+## Deviations from the brief, and why
+- devcontainer.json holds an **empty** marked block; the host script fills it. Podman refuses a missing bind source, so a
+  committed line would stop the container on a host where the script never ran.
+- Mount option `dev` only: no `rslave` (nothing is mounted later) and no `:Z` (the directory is root's).
+- TRIM is set from the disk's own udev event, not `scsi_disk`'s: serial and size are known there.
+- Partitions are numbered from 1 (there is no VM partition). The host script accepts only the model MZVLB256HAHQ.
+- `run --on` results are not recorded: `realdev-results.toml` is the SD card's evidence.
+
+## Proved, in the container
+`realdev.sh selftest` (also with a stub that has no drive at all); `path 2 3 4` unchanged; the check command on the real
+drive's sysfs (5000 Mbit/s, uas, unmap, 512/4096, "no test partitions"); `test-nvme-testdrive.sh` on made-up sysfs trees;
+`systemd-analyze verify` accepts the unit, with `/bin/true` as the helper.
+
+## Not proved (needs root on the host)
+The host script as a whole, the udev rules (no `udevadm` here), copying a node, the mount with `dev`, opening a node through
+it, plug and unplug, the clean-up at boot, SELinux on the host, and `realdev.sh` accepting a real `nvmeN`. shellcheck is not
+installed here: only `bash -n` ran. No real device was written.
+
+## Open risks
+- SELinux: this container runs as `spc_t`, which nothing in devcontainer.json asks for. If a rebuilt container came up as
+  `container_t`, both drives would need `sudo setsebool -P container_use_devices 1`.
+- A reread of the partition table turns TRIM off until the next udev event; `testdrive.sh nvme --strict` catches it.
+- The drive could be swapped between the check of a path and its use, as with the SD card.
+
+## Instructions for Thomas
+1. **Host, once.** Find the name: `lsblk -o NAME,SIZE,MODEL,TRAN` (the line MZVLB256HAHQ; `/dev/sdb` at this writing). It matters only
+   for this command. Unmount whatever the desktop mounted from it. In the project folder:
+   `sudo bash .devcontainer/host/install-nvme-testdrive.sh /dev/sdb` (four partitions of 50G, 38 GiB left free; other sizes:
+   append e.g. `60G 60G 60G`). It shows the drive and asks for `YES`; then **everything on it is erased**. It installs
+   `/etc/udev/rules.d/99-bcachefs-nvme.rules`, `/etc/systemd/system/bcw-hot@.service`, `/etc/tmpfiles.d/bcw-hot.conf`,
+   `/usr/local/bin/bcw-hot-node` and `/var/lib/bcw-hot/`. Not touched: `/etc/fstab`, the SD card, its rules.
+   Expect `nvme1`..`nvme4` listed, owned by you, and `provisioning_mode unmap`.
+2. **Rebuild the container once** (as after the SD card's script; a plain restart does not add a mount). The script has
+   added one line to devcontainer.json, between the nvme-hotplug marks: `"-v", "/var/lib/bcw-hot:/dev/bcw-hot:dev",`. Commit it.
+3. **Verify.** Container: `ls -l /dev/bcw-hot`, `lsblk`, `.devcontainer/testdrive.sh nvme --strict` (four times "ready", exit 0),
+   `.devcontainer/testdrive.sh path nvme`, `scripts/realdev.sh path nvme1 nvme2 nvme3 nvme4`, `scripts/realdev.sh selftest`. A harmless
+   read that proves the node opens: `head -c 4096 /dev/bcw-hot/nvme1 | wc -c` prints 4096.
+   Host: `udevadm info /dev/sdb1 | grep -E 'SYSTEMD_WANTS|UDISKS_IGNORE|PARTNAME'`, `cat /sys/block/sdb/device/scsi_disk/*/provisioning_mode`
+   (unmap), `systemctl status 'bcw-hot@*'`.
+4. **Unplug and replug**, with nothing using the drive. Out: `ls /dev/bcw-hot` in the container is empty,
+   `testdrive.sh nvme` says "not present". In again (any USB 3 port): the four nodes are back and `--strict` exits 0, without a
+   restart. Also start the container once with the drive out. If nodes are missing: `journalctl -b -u 'bcw-hot@*'` on the host.
+5. **Undo:** `sudo bash .devcontainer/host/install-nvme-testdrive.sh --uninstall`, then rebuild the container (the old one would not
+   start again: its mount source is gone). By hand: stop `bcw-hot@*.service`, remove the four files and the directory of step 1 and the line of
+   step 2, `sudo systemctl daemon-reload`, `sudo udevadm control --reload`. The drive keeps its partitions.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`,
+`cargo xtask roadmap --check`: all exit 0 (CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target). `python3 -I scripts/corpus/test_corpus.py`,
+`.devcontainer/host/test-nvme-testdrive.sh`, `scripts/realdev.sh selftest`: pass.
+
+## Commits
+c9e1381 (host script, hot plug, check command), f209809 (realdev.sh), eaebbf9 (docs), and this HANDOFF/devlog commit. No
+uncommitted work.
+
+## Next step
+Thomas: steps 1 to 4 above. Then session C, started separately by the manager.
+
 # HANDOFF: make the Fuzz workflow green (2026-12-14)
 
 ## Goal
