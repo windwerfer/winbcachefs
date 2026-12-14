@@ -9,13 +9,12 @@ constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real
   sets `gone`, pruned by whoever next holds the list. `process.rs`, `TerminateProcess()` and `bcw`'s `cfg(windows)` exit are
   gone. `exit_tests.rs`, 200 child exits of 10 s each under Wine: **99 hung before, 0 after**. No other lock in a
   destructor showed up. Engine tests: 138 native, 158 under Wine. All patch headers already say Thomas Barth.
-
 - **B2, the RCU:** the grace periods are `urcu_core.rs`, no statics; `urcu.rs` keeps liburcu's names, callbacks and the
-  thread-local. `crates/rcu-model` runs it under loom: 9 models pass, every listed mutation fails at least one
-  (table in decisions.md, 2026-12-13). Found by loom: an orphan's read section had no fence (harmless on x86), added.
+  thread-local. `crates/rcu-model` runs it under loom: 9 models pass; no reader fence, and an updater that does
+  not wait, each fail 8 of them, and 10 more mistakes at least one (table in decisions.md, 2026-12-13); one is caught by
+  none, a relaxed store at a section's start. Found by loom: an orphan's read section had no fence (harmless on x86), added.
   The "not settled" store is Release. 10,000 exiting threads leave the list empty (the old destructor left 6,319).
-  Stress: the slowest mutation was noticed within 7.5 s, so it runs 800 s.
-
+  Stress: the slowest mutation was noticed within 7.5 s, so it runs 800 s; passed.
 - **B3, os_str:** std's `OsStr` on `unix` only, the other module is `bytes`. Linux and windows-gnu `cargo check` pass; the
   kernel build was reasoned (no `std` feature), not built. Test: a name holding 0xff.
 - **B4, the constructor:** one line and exit 1. With an `Err` put in by hand: 57 lines and exit 9 before, 1 line and exit 1
@@ -26,9 +25,52 @@ constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real
 - **B6:** D10 (`mode`, `leaf`, the mask once) and E7 (a `HashMap` index, first-seen order kept). `bcw`: 12 tests, both hosts.
 - **B7:** the old name, its time limit and `Commit.time` are gone from xtask.
 
+- **Real device:** `realdev.sh selftest` ok; `run dev-encrypted` on partition 4: 119 of 119, hashes and write counters the same
+  before and after (875916 sectors).
+- **Hostile rerun (point 14):** the plan's command on the same `bcw.exe`, H=/var/tmp/bcw/hostile6: 18 rows, 576 variants, 576
+  clean, 0 crash, 0 hang. `scorecard/hostile-results.toml`, SAFE-2, W7 and SECURITY.md updated; the floors are 576.
+
+## Decisions
+decisions.md, 2026-12-13: no destructor takes a lock (better-design exception, percpu +14/-12); the RCU's models, the Release
+store and the stress time; four patches edit upstream's files; one agent identity. The contract changed in rule 2 only.
+`crates/rcu-model` is outside `cargo xtask ci`, as `crates/bcw` is (it needs the clone): CI's `port-native` job and
+`verify.sh 1` run it; `audit.yml` covers its lockfile.
+
+## Open
+- **Not proved:** anything on real Windows (exit path, RCU, constructor); the three workflow edits (models, audit, deny): not
+  run, `actionlint` and `cargo deny` are not installed here; the kernel build of `os_str.rs`.
+- No test distinguishes the Release store from a relaxed one; the mutation table says so.
+- The stress test is run by hand (docs/development.md), not by CI or `verify.sh`.
+- The exit test takes about 70 s under Wine in CI's `port-wine` job.
+
+## Verify
+```sh
+cargo xtask ci; cargo xtask verify; cargo xtask verify --range origin/main..HEAD      # pass
+cargo xtask scorecard --check; cargo xtask roadmap --check                            # current
+python3 -I scripts/corpus/test_corpus.py                                              # pass
+# fresh apply of patches/ (12) at the pin: tree ebe4f4a2080aca027d90a1c5a848215960233ed9, the clone's
+# native engine tests: 138 passed, doc tests 28 passed, 5 ignored
+# engine tests under Wine: 160 passed, 3 ignored; doc tests 28 passed, 5 ignored; console test ok
+# bcw: clippy on both targets, 12 tests native and under Wine, both builds; windows-gnu check ok
+(cd crates/rcu-model && cargo test --locked)                                          # 9 models
+# stress, release mode under Wine: 1 passed, 800 s
+# corpus.py check, the brief's command: 18 images, 20658 of 20658; bcw.exe sha256 0bf34734...
+```
+
+## Commits
+- ae72a0c Port: no destructor takes a lock, so leaving the process cannot hang
+- 8238283 Port: the RCU's grace periods in a file of their own, modelled with loom
+- adb8543 Port: fs/util/os_str.rs selects on unix, and calls its own type bytes
+- 3e246b9 Port: a failed start is one line and exit code 1
+- 37646e8 bcw: name the mode and leaf helpers, index the directories of an export
+- 49342eb Port: patch 0001 split into three, one subject each
+- d48071e xtask: drop the agents' former name from the identity table
+- 8a1539e realdev: dev-encrypted again, after the port's new exit path and RCU
+- and the hostile rerun's commit, with this section. Nothing is uncommitted.
+
 ## Next step
-Running: the 800 s stress run, then the full corpus check. Then `scripts/realdev.sh selftest` and `run dev-encrypted`,
-then the hostile rerun (H=/var/tmp/bcw/hostile6).
+The owner may push, then look at `port-native` (loom), `port-wine` (the exit test) and the audit workflow. Session C
+(checks: D3-D6, D8, D9, D11-D13, the followed-files list, Windows CI) is started separately by the manager.
 
 ---
 

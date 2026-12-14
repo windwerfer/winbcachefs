@@ -49,8 +49,8 @@ belong upstream at [koverstreet/bcachefs-tools](https://github.com/koverstreet/b
   block device.
 - **Hostile images.** bcachefs images are untrusted input: a malformed image must
   produce an error, never a crash or memory corruption. What has been run, under
-  Wine: 480 truncated and bit-flipped variants of 15 test images, with no crash and one
-  hang that did not reproduce (SAFE-2; before the encrypted images and the real partitions were added), images with
+  Wine: 576 truncated and bit-flipped variants of 18 test images, encrypted ones included, with
+  no crash and no hang (SAFE-2; one hang in an earlier run did not reproduce), images with
   future versions and unknown features, which are refused (SAFE-5), and five fuzz
   targets for about a minute each (SAFE-4). Evidence: the
   [scorecard](docs/scorecard.md#safety-and-hardening); open points:

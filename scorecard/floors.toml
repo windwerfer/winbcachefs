@@ -24,6 +24,6 @@ encrypted_rows = 3
 refused_future = 4
 future_compatible_read = 1
 refused_damaged = 2
-# Raised 2026-12-06 (slice 3b): the first complete hostile run, 480 variants over 15 rows, all clean.
-hostile_variants = 480
-hostile_clean = 480
+# Raised 2026-12-13 (cleanup session B): 576 variants over 18 rows, the encrypted ones included, all clean.
+hostile_variants = 576
+hostile_clean = 576

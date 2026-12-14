@@ -8,9 +8,9 @@ current answer.
 ## The checklist
 
 1. **Each commit does one thing and builds.** Linux builds at every patch (checked for 0001 alone on
-   2026-12-06); Windows builds only from 0010, because the Cargo tables come last by design
+   2026-12-06); Windows builds only from the last patch, because the Cargo tables come last by design
    (three-kind series, [layout](agents/layout.md#the-shape-of-the-series)). For upstream the order
-   would be reversed or 0010 folded in: upstream reviewers expect every commit to build for the
+   would be reversed or the last patch folded in: upstream reviewers expect every commit to build for the
    target it introduces.
 2. **Upstream files: the smallest edit that reads well.** 0001 is 16 files, +89/-28: the hook, the
    `cfg(unix)` gates, the `sys` module of rustix re-exports and its users, the percpu reserve/commit.

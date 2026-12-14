@@ -43,7 +43,7 @@ Any **no** keeps the project at the lower stage.
 | W4 Export a whole tree; every file equals the oracle | alpha | yes | Wine: `export` of every exportable row equals the generator (and bcw on Linux for the unclean row); the names row refused as designed (2026-12-06) |
 | W5 Read compressed files (lz4, gzip, zstd) | alpha | yes | Wine: compress-lz4/gzip/zstd rows: extents of each codec present, every file equal; lz4 and gzip written by the corpus writer, as upstream's format panics on them (G6) |
 | W6 Read subvolumes and snapshots | alpha | no | blocked: no way to make subvolumes without a mounted bcachefs on the box, and bcw follows subvolume 1 only |
-| W7 Refuse a future-version or hostile image cleanly | alpha | yes | Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 480 variants over 15 rows: 480 clean, one first-pass hang under load unreproduced and its row rerun clean (SAFE-2, G7) (2026-12-06) |
+| W7 Refuse a future-version or hostile image cleanly | alpha | yes | Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 576 variants over 18 rows: 576 clean (2026-12-13); one hang under load in the first run of 2026-12-06, unreproduced (SAFE-2, G7) |
 | W8 Open an unclean image read-only | alpha | yes | Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06) |
 | W9 Mount in a real Windows VM; Explorer lists it; copy a file out | beta | no | none yet |
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |

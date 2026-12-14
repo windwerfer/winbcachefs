@@ -53,7 +53,7 @@ target = "Refuse a future-version or hostile image cleanly"
 status = "done"
 phase = 1
 gap = "G7"
-note = "Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 480 variants over 15 rows: 480 clean, one first-pass hang under load unreproduced and its row rerun clean (SAFE-2, G7) (2026-12-06)"
+note = "Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 576 variants over 18 rows: 576 clean (2026-12-13); one hang under load in the first run of 2026-12-06, unreproduced (SAFE-2, G7)"
 
 [[item]]
 id = "W8"

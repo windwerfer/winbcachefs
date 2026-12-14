@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G1, G2: the series' upstream edits are patches 0001-0004; G3: loom models of the RCU) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G1, G2: the series' upstream edits are patches 0001-0004; G3: loom models of the RCU; G7: hostile rerun) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -217,7 +217,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   --rerun v1.33-empty`, same exe, during builds and Wine tests) was clean: final tally 480 clean.
   The journal sequence differs between runs ("seq 4" or "seq 5"), so the open has a timing-
   dependent path; no lost wakeup was found in the port's futex/WaitOnAddress layer. A hang now
-  records bcw's last log lines (`corpus.py`), so a recurrence shows where it sits.
+  records bcw's last log lines (`corpus.py`), so a recurrence shows where it sits. The run of
+  2026-12-13 (576 variants over 18 rows, nothing heavy beside it) had none.
 - **Fixed this slice:** an unclean open of an image whose journal is empty (the clean bit cleared)
   hung for ever ("Allocator stuck? ... bucket_alloc_blocked"): recovery went read-write in memory.
   bcw now opens with `norecovery` as upstream's `list` and `dump` do (journal keys still overlaid);

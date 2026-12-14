@@ -39,6 +39,7 @@ winbcachefs/               this repository
   scorecard/, docs/        checklists and contracts
   crates/bcw-core/         image reader logic without fs/ (root workspace)
   crates/bcw/              image reader over fs/ (own workspace; needs bcachefs-tools/)
+  crates/rcu-model/        loom models of the port's RCU (own workspace; needs bcachefs-tools/)
 ```
 
 Dependency direction, enforced later by the upstream-diff gate (TOOL-10):
