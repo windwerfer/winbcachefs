@@ -2,14 +2,13 @@
 
 Status: a check to redo before anything is offered on issue #983 (phase 4). Written 2026-12-06
 against the series at 11c35f7 (then patches/0001-0010; 0001 was split into 0001, 0002 and 0004 on 2026-12-13). The detailed findings are in
-`docs/agents/quality-review.md` once it exists; this note is the checklist and the
-current answer.
+[quality-review](quality-review.md); this note is the checklist and the current answer.
 
 ## The checklist
 
 1. **Each commit does one thing and builds.** Linux builds at every patch (checked for 0001 alone on
    2026-12-06); Windows builds only from the last patch, because the Cargo tables come last by design
-   (three-kind series, [layout](agents/layout.md#the-shape-of-the-series)). For upstream the order
+   (three-kind series, [layout](layout.md#the-shape-of-the-series)). For upstream the order
    would be reversed or the last patch folded in: upstream reviewers expect every commit to build for the
    target it introduces.
 2. **Upstream files: the smallest edit that reads well.** 0001 is 16 files, +89/-28: the hook, the
