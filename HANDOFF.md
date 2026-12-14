@@ -1,3 +1,68 @@
+# HANDOFF: session D, documents, the sessions table, two fixes (2026-12-14)
+
+## Goal
+Brief `prompts/docs-d.md`: cleanup plan points 8 and 10, a measured sessions table, the canary's Wine job, the NVMe script test.
+
+## NEED_MANAGER
+**D4 is not in the tree.** The session's permission mode refused the edit of `.devcontainer/host/test-nvme-testdrive.sh`
+("sensitive file"), and it was not written another way. The fix is two lines after `trap 'rm -rf "$T"' EXIT` (line 12):
+```sh
+NVME_DIR=$T/nodes # a real drive may be plugged in, with the numbers used below
+mkdir "$NVME_DIR"
+```
+The same as a patch: `git apply /var/tmp/docs-d/d4.patch`. testdrive.sh needs no change. Question: will the manager or Thomas
+apply it, or allow the edit to a session? Recommended: apply it. Until then `scripts/verify.sh 1` fails in this checkout
+while the drive is plugged in.
+
+## Done
+- **D3, c537962:** the canary's `wine` job: the apply step continues on error, the rest runs only if it succeeded, and one
+  summary step prints the warning and says which happened (series does not apply, or tests do not build or pass). The job-level
+  `continue-on-error` is gone there, and stays on `reused`. A failed set-up (apt, Wine prefix) still makes the job red, as in
+  the main canary. actionlint 1.7.12 is clean; the summary script ran with all three outcomes.
+- **D1.2, e72f56d:** `docs/agents/prior-art.md` deleted (288 lines); its one live mention was in layout.md.
+- **D1.3, 627313a:** `upstream-style-check.md` and `design/bio-queue.md` are now in `docs/agents/`.
+- **D1.6, f2669a4:** two old briefs had a name; replaced, with a decision entry.
+- **D1.1, b6edcf9:** `CONTRIBUTING.md` (117 lines); AGENTS.md from 271 to 228 lines, its section numbers kept because other files cite them.
+  The set-up's patch steps were run in a fresh clone: 12 patches, tree ebe4f4a2, the same as here. README: two test drives, not one
+  card; verify refuses `Co-Authored-By` AI trailers, not every attribution.
+- **D2, 618abdd:** "Measured sessions" in the ROADMAP, 14 rows. Every time in the brief matches the gated logs. cleanup-a has no end.
+  The supervisor's checklist in claude-loop.md says that the manager appends the rows; its item 4 no longer forbids our trailers.
+
+**Found already done (session A):** D1.5, no hour estimates in gaps.md or AGENTS.md; D1.7, every stale sentence the brief lists, and
+the decision "read-only; write support is not planned" (2026-12-13, point 6); D1.3, `write-gate.md` was deleted then.
+
+## State
+Stopped by the usage watchdog. D1, D2 and D3 are committed; D4 waits (above); the full phase 1 run is incomplete (Verify).
+
+## Open
+- `HANDOFF.md`, `log/devlog.md` and `prompts/` stay where they are. Moving them goes with `run-gated.sh`, `xtask/src/hygiene.rs`,
+  `verify.rs`, `unsafe_scan.rs`, their tests and .gitignore: a later manager step.
+- Only a push and a Canary run prove D3 on GitHub.
+- Intended hits of the name search: `prompts/cleanup-a.md`, `prompts/cleanup-review.md`. "phase 5" is left in history, the briefs,
+  cleanup-plan.md, and quality-review.md:54, a dated review that quotes an old comment.
+- `.devcontainer/post-setup.sh` clones upstream's master, and `apply-patches.sh` then says "already ahead of the pin; nothing
+  applied" with exit 0. CONTRIBUTING.md has the extra command; the better fix is in one of the two scripts. Not done, out of scope.
+- The devlog's "slice 3" (2026-12-06, 20:46-20:55 +07) also has both times; left out because the brief's list does not name it.
+
+## Verify
+With `source /var/tmp/bcw/env.sh`, on the box, the NVMe drive plugged in:
+- `cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`,
+  `cargo xtask roadmap --check`: exit 0. `python3 -I scripts/corpus/test_corpus.py`: 16 tests pass.
+- `scripts/verify.sh 1` **in this checkout: fails** at the NVMe script test (D4).
+- D4's fix on a copy: the test passes with the drive plugged in; a trace has no path under `/dev/bcw-hot/`. Its node directory is
+  always an empty one of its own, which is also the "no nodes" case.
+- `scripts/verify.sh 1` in a clone of 618abdd with D4's patch: **not finished**, the session was stopped during the corpus
+  step. Passed before that: the gates, the NVMe script test, engine tests 138 native and 160 under Wine, the console test, `bcw`,
+  `bcw-wine`, the RCU models. **No result** for the full image differential and the hostile corpus. No port, corpus or bcw
+  code changed in this session. Log: `/var/tmp/docs-d/verify1-scratch.log`.
+- Not run: real devices, anything on GitHub.
+
+## Commits
+c537962, e72f56d, 627313a, f2669a4, b6edcf9, 618abdd, and this HANDOFF/devlog commit. No uncommitted work. Not pushed.
+
+## Next step
+Apply D4's patch, run `scripts/verify.sh 1` to its end (expect 18 images, 20658 checks). Thomas pushes; then one Canary run by hand (`workflow_dispatch`). Then C3 (plan point 9).
+
 # HANDOFF: cleanup session C, checks: C1 and C2 (2026-12-14)
 
 ## Goal
