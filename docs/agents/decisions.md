@@ -447,3 +447,11 @@ its setup, its numbering and what `realdev.sh run` does by default are unchanged
 start without the NVMe drive. Mechanism and open proofs: [nvme-testdrive](nvme-testdrive.md). Extends
 "real-device tests on the dedicated test partitions" and "`scripts/realdev.sh` hands out device paths"
 (both 2026-12-13): a partition is now named by `N` or `nvmeN`.
+
+## 2026-12-14 (done): the names of other projects are gone from the old entries
+
+Point 5 of the cleanup plan's decisions (2026-12-13), finished. In the append-only files (this one,
+`log/devlog.md`, `HANDOFF.md`, `prompts/*.md`) the names of the owner's other projects, and paths that only
+pointed at one, were replaced by a neutral word, and nothing else in an old entry was changed. The
+briefs that asked for the search, `prompts/cleanup-a.md` and `prompts/cleanup-review.md`, keep the list. Old
+commits keep the names.

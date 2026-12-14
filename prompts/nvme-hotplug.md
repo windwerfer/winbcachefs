@@ -2,7 +2,7 @@
 
 Work in /workspaces/winbcachefs (the dev container) on branch main. Do not push (the container cannot; the owner Thomas
 pushes himself). Do not touch /vm. Never sudo, never install system packages. Never rewrite history, never force-push,
-never move tags, never touch /workspace/neurofeed. Do NOT edit scripts/run-gated.sh this session: it is the watchdog that
+never move tags, never touch another project. Do NOT edit scripts/run-gated.sh this session: it is the watchdog that
 runs you. **No real-device writes in this session**: do not run scripts/realdev.sh run, no mkfs/dd on any device. Nothing
 that needs host root can be tested from here; say so honestly in HANDOFF ("not proved") wherever that applies.
 

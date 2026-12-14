@@ -1,7 +1,7 @@
 # Task: make the Fuzz workflow green (one session, on the box)
 
 Work in /workspace/bcachefs-windows (the cloud box) on branch main, at 80f7cc8 = origin/main. Do NOT push: the manager
-pushes after review. Never force-push, never rewrite history, never move tags. Never touch /workspace/neurofeed.
+pushes after review. Never force-push, never rewrite history, never move tags. Never touch another project.
 Do NOT edit scripts/run-gated.sh: it is the watchdog that runs you. Build output goes under /var/tmp
 (for example CARGO_TARGET_DIR=/var/tmp/boxci/tools). No sudo.
 
