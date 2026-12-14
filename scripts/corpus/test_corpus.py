@@ -6,6 +6,7 @@ usage: python3 -I scripts/corpus/test_corpus.py
 """
 
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -26,6 +27,14 @@ def entry(kind="f", perm=0o644):
 
 MANIFEST = {b"d0": entry("d", 0o755), b"d0/a": entry(), b"d0/b": entry()}
 LOST_FOUND = {corpus.LOST_FOUND: entry("d", 0o700)}
+
+
+class ExitCodes(unittest.TestCase):
+    def test_they_are_bcw_core_s(self):
+        with open(os.path.join(corpus.HERE, "..", "..", "crates", "bcw-core", "src", "error.rs")) as f:
+            codes = {re.sub(r"(?<!^)([A-Z])", r"_\1", name).upper(): int(code)
+                     for name, code in re.findall(r"Class::(\w+) => (\d+),", f.read())}
+        self.assertEqual(codes, {e.name: e.value for e in corpus.Exit})
 
 
 class CompareGenerator(unittest.TestCase):

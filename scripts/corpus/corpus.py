@@ -24,6 +24,7 @@ seed, so they are reproducible without a corpus repository (the unclean row exce
 kill lands varies, so that row is judged against the Linux build, not the generator).
 """
 
+import enum
 import hashlib
 import json
 import os
@@ -46,9 +47,20 @@ import trees  # noqa: E402
 from trees import esc  # noqa: E402
 
 LOST_FOUND = b"lost+found"
-OPEN_REFUSED = 4  # bcw-core error.rs Class::Open
-# bcw's exit codes for a clean failure (bcw-core error.rs Class::CODES)
-CLEAN_CODES = {0, 2, 3, 4, 5, 6, 7, 8}
+
+
+class Exit(enum.IntEnum):
+    """bcw's exit codes for a clean failure: crates/bcw-core/src/error.rs, enum Class."""
+    USAGE = 2
+    HOST_IO = 3
+    OPEN = 4
+    NOT_FOUND = 5
+    READ = 6
+    NAME = 7
+    TOO_BIG = 8
+
+
+CLEAN_CODES = {0, *Exit}
 HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFESTS = os.path.join(HERE, "manifests")
 # A manifest of more entries is committed as its sha256 only (scripts/corpus/manifests/ROW.sha256).
@@ -134,20 +146,21 @@ SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "m
 REFUSALS = {
     "future-minor-ok": ("v1.40-plain", lambda p: superblock.set_version(p, 1, 99), 0,
                         rb"Version downgrade required", "future_compatible_read"),
-    "future-incompat": ("v1.40-plain", lambda p: superblock.set_version_incompat(p, 1, 99), 4,
+    "future-incompat": ("v1.40-plain", lambda p: superblock.set_version_incompat(p, 1, 99), Exit.OPEN,
                         rb"incompatible version", "refused_future"),
-    "future-major": ("v1.40-plain", lambda p: superblock.set_version(p, 2, 0), 4,
+    "future-major": ("v1.40-plain", lambda p: superblock.set_version(p, 2, 0), Exit.OPEN,
                      rb"Unsupported superblock version", "refused_future"),
-    "unknown-incompat": ("v1.40-plain", lambda p: superblock.set_feature(p, 62), 4,
+    "unknown-incompat": ("v1.40-plain", lambda p: superblock.set_feature(p, 62), Exit.OPEN,
                          rb"incompatible feature bit 62", "refused_future"),
-    "unknown-incompat-hi": ("v1.40-plain", lambda p: superblock.set_feature(p, 64), 4,
+    "unknown-incompat-hi": ("v1.40-plain", lambda p: superblock.set_feature(p, 64), Exit.OPEN,
                             rb"incompatible feature bit 64", "refused_future"),
     # The clean bit cleared on a cleanly written image: its journal holds nothing, so the btree
     # roots are gone (docs/contracts/test-images.md).
-    "clean-bit-cleared": ("v1.40-plain", superblock.clear_clean, 6, rb"inode 1:4096", "refused_damaged"),
+    "clean-bit-cleared": ("v1.40-plain", superblock.clear_clean, Exit.READ, rb"inode 1:4096",
+                          "refused_damaged"),
     # scrypt's N 2^40: its memory cannot be had, and an allocation that fails aborts
-    "scrypt-huge": ("encrypted", lambda p: superblock.set_scrypt_n(p, 40), 4, rb"scrypt parameters",
-                    "refused_damaged"),
+    "scrypt-huge": ("encrypted", lambda p: superblock.set_scrypt_n(p, 40), Exit.OPEN,
+                    rb"scrypt parameters", "refused_damaged"),
 }
 
 
@@ -381,8 +394,9 @@ def check_data(t, row, imgs, m, listing, native, exe, work):
                       % (row, sum(w[p] != n[p] for p in files), len(files)))
         return ok, None
     if not spec["export"]:
-        refused = t.check(we.returncode == 7 and not os.path.exists(out),
-                          "%s: export should refuse with exit 7 and write nothing: exit %d" % (row, we.returncode))
+        refused = t.check(we.returncode == Exit.NAME and not os.path.exists(out),
+                          "%s: export should refuse with exit %d and write nothing: exit %d"
+                          % (row, Exit.NAME, we.returncode))
         for p in files:
             ok &= cat_both(t, row, imgs, native, exe, p, m[p]["sha256"])
         return ok, refused
@@ -498,10 +512,10 @@ def check_locked(t, row, imgs, oracle, native, exe, work):
         for cmd in (["show-super", "{imgs}"], ["list", "-R", "{imgs}"], ["cat", "{imgs}", "any"],
                     ["export", "{imgs}", out]):
             w, n = both(cmd, options, key)
-            good &= t.check(w.returncode == OPEN_REFUSED == n.returncode and not w.stdout and not os.path.exists(out)
+            good &= t.check(w.returncode == Exit.OPEN == n.returncode and not w.stdout and not os.path.exists(out)
                             and msg in w.stderr,
                             "%s: %s, %s: exit %d (native %d), want %d and %r"
-                            % (row, cmd[0], what, w.returncode, n.returncode, OPEN_REFUSED, msg))
+                            % (row, cmd[0], what, w.returncode, n.returncode, Exit.OPEN, msg))
     for what, key, msg in (("no passphrase", b"", b"no_encryption_key"),
                            ("a wrong passphrase", b"wrong " + PASSPHRASE, b"ENOKEY_passphrase_rejected")):
         o = run([oracle, "show-super"] + imgs, secret=key)
@@ -536,6 +550,16 @@ def manifest_matches(row, d):
     return False
 
 
+def run_both(cmd, base, native, exe):
+    """@cmd by bcw.exe under Wine and by bcw on Linux, each with an export directory of its own in
+    place of "{out}", absent before: both results, and Wine's directory."""
+    outs, results = (base + ".wine.out", base + ".native.out"), []
+    for out, program in zip(outs, (["wine", exe], [native])):
+        shutil.rmtree(out, ignore_errors=True)
+        results.append(run(program + [c.format(out=out) for c in cmd], timeout=120))
+    return (*results, outs[0])
+
+
 def check_refusals(t, work, native, exe, counts):
     """SAFE-5: future versions and unknown incompatible features refused, never read; a newer
     compatible minor version read; a damaged superblock flag an error, not a hang."""
@@ -554,13 +578,9 @@ def check_refusals(t, work, native, exe, counts):
         before = file_sha(img)
         good = True
         for cmd in (["list", "-R", img], ["cat", img, "files/size-1.bin"], ["export", img, "{out}"]):
-            outs = [img + ".wine.out", img + ".native.out"]
-            for o in outs:
-                shutil.rmtree(o, ignore_errors=True)
-            w = run(["wine", exe] + [c.format(out=outs[0]) for c in cmd], timeout=120)
-            n = run([native] + [c.format(out=outs[1]) for c in cmd], timeout=120)
+            w, n, out = run_both(cmd, img, native, exe)
             good &= t.check(w.returncode == code == n.returncode and re.search(msg, w.stderr) is not None
-                            and (code == 0 or not os.path.exists(outs[0])),
+                            and (code == 0 or not os.path.exists(out)),
                             "%s: %s: exit %d (native %d), want %d and %r: %s"
                             % (name, cmd[0], w.returncode, n.returncode, code, msg, w.stderr[-300:]))
         good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
@@ -576,15 +596,11 @@ def check_limits(t, work, native, exe, counts):
     good = True
     for cmd in (["cat", "--max-output", "1", imgs[0], "files/size-4096.bin"],
                 ["export", "--max-output", "1", imgs[0], "{out}"]):
-        outs = [imgs[0] + ".limit.wine", imgs[0] + ".limit.native"]
-        for o in outs:
-            shutil.rmtree(o, ignore_errors=True)
-        w = run(["wine", exe] + [c.format(out=outs[0]) for c in cmd], timeout=120)
-        n = run([native] + [c.format(out=outs[1]) for c in cmd], timeout=120)
-        good &= t.check(w.returncode == 8 == n.returncode and not w.stdout and not os.path.exists(outs[0])
+        w, n, out = run_both(cmd, imgs[0] + ".limit", native, exe)
+        good &= t.check(w.returncode == Exit.TOO_BIG == n.returncode and not w.stdout and not os.path.exists(out)
                         and b"output limit" in w.stderr,
-                        "output limit: %s: exit %d (native %d), want 8 and nothing written: %s"
-                        % (cmd[0], w.returncode, n.returncode, w.stderr[-300:]))
+                        "output limit: %s: exit %d (native %d), want %d and nothing written: %s"
+                        % (cmd[0], w.returncode, n.returncode, Exit.TOO_BIG, w.stderr[-300:]))
     counts["output_limited"] += good
     print("%-14s %s" % ("output-limit", ok(good)))
 
@@ -688,7 +704,7 @@ def hostile_one(exe, imgs, scratch, timeout, key):
             return "hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr))
         if r.returncode not in CLEAN_CODES:
             return "crash", "%s: exit %d: %s" % (cmd[0], r.returncode, r.stderr.decode(errors="replace")[-300:])
-        if r.returncode == 4:
+        if r.returncode == Exit.OPEN:
             break  # refused at open: export opens the same way, so it would be refused the same
     return "clean", None
 

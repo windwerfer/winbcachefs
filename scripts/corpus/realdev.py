@@ -31,7 +31,6 @@ REALDEV = os.path.join(HERE, "..", "realdev.sh")
 GIB = 1 << 30
 # The partitions of a case by how many it needs: the small one alone, the two equal ones, all.
 PARTITIONS = {1: ["4"], 2: ["2", "3"], 3: ["2", "3", "4"]}
-READ_FAILED = 6  # bcw-core error.rs Class::Read
 
 # What the oracle's `list -b inodes -m nodes`
 NODES = {"dev-replicas": rb"durability: 2\b"}
@@ -112,7 +111,7 @@ def check_degraded(t, row, devs, m, native, exe):
     file are right, or refused as bcw on Linux refuses them, never wrong: a stripe gives them all,
     two copies those format wrote twice. The files read, per member left out."""
     def refused(r):
-        return row != "dev-ec" and r.returncode == READ_FAILED and b"no_device_to_read_from" in r.stderr
+        return row != "dev-ec" and r.returncode == corpus.Exit.READ and b"no_device_to_read_from" in r.stderr
 
     files, counts = sorted(p for p, e in m.items() if e["kind"] == "f"), []
     bulk = 0
