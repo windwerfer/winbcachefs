@@ -1,0 +1,53 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# RUNS ON THE HOST, as root, from bcw-hot@.service (install-nvme-testdrive.sh installs both). Keeps
+# DIR/nvmeN, a copy of the device node of partition N of the NVMe test drive, for as long as it is
+# plugged in. Why a copy and not a bind mount: docs/agents/nvme-testdrive.md.
+# usage: bcw-hot-node add|remove DIR KERNEL_NAME     e.g. add /var/lib/bcw-hot sdb2
+set -euo pipefail
+
+die() { echo "bcw-hot-node: $*" >&2; exit 1; }
+
+# The kernel's name for the device node $1 refers to, nothing if there is none now. $2 is sysfs.
+holder() {
+    local d
+    [ -e "$1" ] || return 0
+    d=$2/dev/block/$(stat -c '%Hr:%Lr' -- "$1")
+    [ ! -e "$d" ] || basename "$(readlink -f -- "$d")"
+}
+
+# $1 DIR, $2 kernel name, $3 sysfs, $4 the host's /dev
+add() {
+    local dir=$1 k=$2 sys=$3/class/block/$2 n=${2##*[!0-9]} node held
+    node=$dir/nvme$n
+    [ -f "$sys/partition" ] || die "$k is not a partition"
+    grep -qxF "PARTNAME=bcw-nvme$n" "$sys/uevent" || die "$k is not named bcw-nvme$n"
+    held=$(holder "$node" "$3")
+    [ -z "$held" ] || [ "$held" = "$k" ] || die "$node is $held, which is still plugged in"
+    rm -f -- "$node.new"
+    cp -a -- "$4/$k" "$node.new"
+    if [ ! -b "$node.new" ] || [ "$(stat -c '%Hr:%Lr' -- "$node.new")" != "$(< "$sys/dev")" ]; then
+        rm -f -- "$node.new"
+        die "$4/$k is not the block device $k"
+    fi
+    mv -fT -- "$node.new" "$node"
+}
+
+# $1 DIR, $2 kernel name, $3 sysfs. After a quick replug the node may already be the drive's under its
+# next name; then it stays.
+remove() {
+    local node=$1/nvme${2##*[!0-9]} held
+    held=$(holder "$node" "$3")
+    if [ -z "$held" ] || [ "$held" = "$2" ]; then rm -f -- "$node"; fi
+}
+
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
+[ $# = 3 ] || die "usage: bcw-hot-node add|remove DIR KERNEL_NAME"
+[[ $3 =~ ^sd[a-z]+[1-9][0-9]*$ ]] || die "$3: not the name of a SCSI disk's partition"
+[ -d "$2" ] && [ ! -L "$2" ] || die "$2: not a directory"
+case $1 in
+  add) add "$2" "$3" /sys /dev ;;
+  remove) remove "$2" "$3" /sys ;;
+  *) die "$1: neither add nor remove" ;;
+esac

@@ -29,6 +29,10 @@
         "-v", "/mnt/vm/data:/vm:Z",
         // testdrive-devices-end
 
+        // The hot-pluggable NVMe test drive: a directory, empty while the drive is unplugged.
+        // nvme-hotplug-begin (written by host/install-nvme-testdrive.sh)
+        // nvme-hotplug-end
+
         // FUSE: for `bcachefs fusemount` (userspace engine, no kernel module needed)
         "--device", "/dev/fuse",
         // KVM: for the headless Windows VM (WinFsp tests, phase 3+)
