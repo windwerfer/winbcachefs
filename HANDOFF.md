@@ -3,17 +3,6 @@
 ## Goal
 Brief `prompts/docs-d.md`: cleanup plan points 8 and 10, a measured sessions table, the canary's Wine job, the NVMe script test.
 
-## NEED_MANAGER
-**D4 is not in the tree.** The session's permission mode refused the edit of `.devcontainer/host/test-nvme-testdrive.sh`
-("sensitive file"), and it was not written another way. The fix is two lines after `trap 'rm -rf "$T"' EXIT` (line 12):
-```sh
-NVME_DIR=$T/nodes # a real drive may be plugged in, with the numbers used below
-mkdir "$NVME_DIR"
-```
-The same as a patch: `git apply /var/tmp/docs-d/d4.patch`. testdrive.sh needs no change. Question: will the manager or Thomas
-apply it, or allow the edit to a session? Recommended: apply it. Until then `scripts/verify.sh 1` fails in this checkout
-while the drive is plugged in.
-
 ## Done
 - **D3, c537962:** the canary's `wine` job: the apply step continues on error, the rest runs only if it succeeded, and one
   summary step prints the warning and says which happened (series does not apply, or tests do not build or pass). The job-level
@@ -32,7 +21,7 @@ while the drive is plugged in.
 the decision "read-only; write support is not planned" (2026-12-13, point 6); D1.3, `write-gate.md` was deleted then.
 
 ## State
-Stopped by the usage watchdog. D1, D2 and D3 are committed; D4 waits (above); the full phase 1 run is incomplete (Verify).
+Stopped by the usage watchdog. D1, D2 and D3 are committed. D4 was refused by the session's permission mode; the manager applied it in 1b3c202.
 
 ## Open
 - `HANDOFF.md`, `log/devlog.md` and `prompts/` stay where they are. Moving them goes with `run-gated.sh`, `xtask/src/hygiene.rs`,
@@ -48,7 +37,8 @@ Stopped by the usage watchdog. D1, D2 and D3 are committed; D4 waits (above); th
 With `source /var/tmp/bcw/env.sh`, on the box, the NVMe drive plugged in:
 - `cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`,
   `cargo xtask roadmap --check`: exit 0. `python3 -I scripts/corpus/test_corpus.py`: 16 tests pass.
-- `scripts/verify.sh 1` **in this checkout: fails** at the NVMe script test (D4).
+- `scripts/verify.sh 1` failed in the session at the NVMe script test (D4). At 1b3c202, run by the manager, it passes: 18 images,
+  20658 of 20658 checks, hostile 576 of 576 clean.
 - D4's fix on a copy: the test passes with the drive plugged in; a trace has no path under `/dev/bcw-hot/`. Its node directory is
   always an empty one of its own, which is also the "no nodes" case.
 - `scripts/verify.sh 1` in a clone of 618abdd with D4's patch: **not finished**, the session was stopped during the corpus
@@ -61,7 +51,7 @@ With `source /var/tmp/bcw/env.sh`, on the box, the NVMe drive plugged in:
 c537962, e72f56d, 627313a, f2669a4, b6edcf9, 618abdd, and this HANDOFF/devlog commit. No uncommitted work. Not pushed.
 
 ## Next step
-Apply D4's patch, run `scripts/verify.sh 1` to its end (expect 18 images, 20658 checks). Thomas pushes; then one Canary run by hand (`workflow_dispatch`). Then C3 (plan point 9).
+Thomas pushes; then one Canary run by hand (`workflow_dispatch`). Then C3 (plan point 9).
 
 # HANDOFF: cleanup session C, checks: C1 and C2 (2026-12-14)
 
