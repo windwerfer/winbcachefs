@@ -108,10 +108,12 @@ file.
 3. Read the new HANDOFF top section: goal, done, decisions, questions,
    SHAs, what actually ran.
 4. `git status` / `git log` in both this repo and `bcachefs-tools` if
-   the port was touched. Commits must use the right author and must not
-   contain AI trailers.
+   the port was touched. Commits must use the right author and end with
+   the two `Assisted-by` trailers.
 5. Confirm there was no `git push` and no write to a real device.
-6. Only the owner (Thomas) pushes, after a green verify.
+6. Append the session's row to "Measured sessions" in
+   [ROADMAP.md](../../ROADMAP.md#measured-sessions), from the gated log.
+7. Only the owner (Thomas) pushes, after a green verify.
 
 ## Usage gate and watchdog
 

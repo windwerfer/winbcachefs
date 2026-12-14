@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only image reader (`bcw.exe`) works under Wine; nothing has been tested on real Windows
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** major (read-only: no write phase; hour estimates removed; current state) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (measured sessions) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -72,6 +72,28 @@ Ranked; each item links to its gap. Pick from the top unless the brief says othe
 
 Human decisions the plan waits on: the Windows machine, the corpus repository, any device beyond the
 whitelisted test partitions, and contact with upstream.
+
+## Measured sessions
+
+Wall clock only, to calibrate later estimates; no estimate is made here. Sources: the gated logs, converted to
+UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not seconds.
+
+| Session | Date | Start-end (UTC) | Min | What it did |
+|---|---|---|---:|---|
+| phase 0 spike | 2026-12-06 | 06:25-06:45 | 20 | patch series; the engine passes `cargo check` for windows-gnu |
+| phase 1, slice 1 | 2026-12-06 | 08:48-09:36 | 48 | RCU, block backend, decompressors, `bcw`; cut off by the usage limit |
+| phase 1, slice 2 | 2026-12-06 | 12:46-13:24 | 38 | corpus rows, fuzz targets; stopped by the watchdog |
+| phase 1, slice 3b | 2026-12-06 | 16:56-17:36 | 40 | hostile reruns, the `sys` shim, code-quality contract; stopped by the watchdog |
+| phase 1, slice 3b finish | 2026-12-06 | 21:51-22:38 | 47 | fixes from the review |
+| g11-passphrase | 2026-12-13 | 15:45:34-17:38:48 | 113 | passphrases, encrypted image rows |
+| cleanup-review | 2026-12-13 | 18:01:23-18:12:21 | 11 | the cleanup plan |
+| cleanup-a | 2026-12-13 | 18:15:06-not recorded | | identity gate, the unclean row, honest documents |
+| ci-fixes | 2026-12-13 | 21:09:41-21:27:19 | 18 | audit, corpus and canary fixes for CI |
+| cleanup-b | 2026-12-13 | 21:38:55-00:05:10 (next day) | 146 | exit path, RCU models, patch 0001 split |
+| nvme-hotplug | 2026-12-14 | 11:33:12-11:42:50 | 10 | scripts for the second test drive |
+| cleanup-c, part 1 | 2026-12-14 | 12:46:23-12:49:47 | 3 | first duplicates; stopped by the usage cap |
+| cleanup-c, part 2 | 2026-12-14 | 13:42:36-14:30:00 | 47 | the other duplicates, `cargo xtask reused`, canary jobs |
+| CI fix on the cloud box | 2026-12-14 | not recorded | 5 | the Fuzz workflow (the manager's own timing, no log) |
 
 ## Progress log
 
