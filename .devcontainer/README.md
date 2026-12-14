@@ -1,7 +1,8 @@
 # bcachefs -> Windows workbench
 
-Copy this folder to a new project dir on the host as `.devcontainer`, open it, "Reopen in Container",
-then `bash .devcontainer/post-setup.sh` and `bash .devcontainer/verify-setup.sh`.
+Open the repository, "Reopen in Container", then `bash .devcontainer/post-setup.sh` (it needs the repository:
+it clones bcachefs-tools at the pin in `UPSTREAM`), `scripts/apply-patches.sh` and
+`bash .devcontainer/verify-setup.sh`.
 
 What runs where:
 - **Linux side** (build bcachefs-tools, `bcachefs format`/`fsck`/`fusemount` on images or the test drive):

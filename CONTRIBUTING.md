@@ -23,8 +23,7 @@ real-device tests.
 In the container, once:
 
 ```sh
-bash .devcontainer/post-setup.sh         # rustup, the windows-gnu target, a clone of upstream, a Wine prefix
-git -C bcachefs-tools checkout --detach "$(sed -n 's/^sha=//p' UPSTREAM)"   # that clone, at the pin
+bash .devcontainer/post-setup.sh         # rustup, the windows-gnu target, a clone of upstream at the pin, a Wine prefix
 scripts/apply-patches.sh                 # the port, on the branch windows-user of the clone
 ```
 
