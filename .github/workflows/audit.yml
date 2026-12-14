@@ -20,8 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
-        run: |
-          if ls patches/*.patch >/dev/null 2>&1; then scripts/apply-patches.sh; else echo "::notice title=No patch series::patches/ is empty; the port is not checked, nothing is faked."; fi
+        run: scripts/apply-patches.sh
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.100.0
@@ -35,12 +34,7 @@ jobs:
       # Upstream's lockfile as the series leaves it (patches/, last patch),
       # strict. A new advisory in upstream's pins goes in docs/gaps.md G17.
       - name: cargo audit (bcachefs-tools lockfile)
-        run: |
-          if [ -f bcachefs-tools/Cargo.lock ]; then
-            cargo audit -f bcachefs-tools/Cargo.lock
-          else
-            echo "::notice title=Port lockfile not audited::bcachefs-tools/Cargo.lock is not present (no patch series applied); skipping, nothing is faked."
-          fi
+        run: cargo audit -f bcachefs-tools/Cargo.lock
       # The image reader's own lockfile (crates/bcw): fs/ and its pins.
       - name: cargo audit (crates/bcw lockfile)
         run: cargo audit -f crates/bcw/Cargo.lock
