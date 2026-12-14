@@ -80,7 +80,7 @@ winbcachefs/                  # our repo (this project)
     scorecard.md                   # generated from scorecard/*.toml
     contracts/                     # os-backend, on-disk-format, test-images, windows-semantics
     agents/
-      decisions.md glossary.md layout.md claude-loop.md prior-art.md
+      decisions.md glossary.md layout.md claude-loop.md ...
   scorecard/*.toml                 # checklists: the only place a status lives
   xtask/                           # our tooling (ci, verify, scorecard, unsafe-report)
   log/devlog.md                    # append-only; survives crashed sessions
