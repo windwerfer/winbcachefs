@@ -58,8 +58,8 @@ The reader opens everything read-only. The evidence, all of it from Linux:
 format such a disk when you plug it in. Say no. We have not tested what real
 Windows does with a bcachefs disk.
 
-Our test script, `scripts/realdev.sh`, formats partitions of one dedicated test
-card; nothing else in this repository writes to a disk.
+Our test script, `scripts/realdev.sh`, formats partitions of two dedicated test
+drives; nothing else in this repository writes to a disk.
 
 This is experimental software for a filesystem that is itself moving fast. Do not
 rely on it as your only way to your data.
@@ -68,6 +68,7 @@ rely on it as your only way to your data.
 
 | Document | What it answers |
 |---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Set-up, build and test, the code rules, how a change is checked |
 | [ROADMAP.md](ROADMAP.md) | Phases, stage gates, current focus |
 | [docs/gaps.md](docs/gaps.md) | Every known shortfall, ranked |
 | [docs/scorecard.md](docs/scorecard.md) | What is done, partial or missing, with evidence (generated) |
@@ -99,8 +100,8 @@ Every push to `main` runs these checks, and anyone can read the results in the
   use `unwrap`/`panic` outside tests), and the corpus script's own tests.
 - **Repository hygiene** (`cargo xtask verify`): required files exist, documentation
   links resolve, no disk images or large files are committed, no token or private
-  key is committed, every commit has an accepted author and no AI
-  attribution trailer, every progress document has a dated status line (a
+  key is committed, every commit has an accepted author and no
+  `Co-Authored-By` AI trailer, every progress document has a dated status line (a
   contract also a revision history), the gap list is consistent, and the generated
   scorecard and ROADMAP stage-gate table are current.
 - **Workflow lint.** `actionlint` over all GitHub Actions files; third-party actions
@@ -119,8 +120,8 @@ Every push to `main` runs these checks, and anyone can read the results in the
   `bcw.exe` under Wine against the Linux tools on a subset of the test images (the
   full set runs locally, `scripts/verify.sh 1`). On `windows-latest`: a compile check
   only (`cargo check`, MSVC); **no test runs on Windows yet**.
-- **Real disks.** Agents work on image files, and on the whitelisted partitions of one dedicated
-  test card, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
+- **Real disks.** Agents work on image files, and on the whitelisted partitions of two dedicated
+  test drives, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
   the owner.
 
 What this does *not* give you: an audit, a formal verification, or a promise that

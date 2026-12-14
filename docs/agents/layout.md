@@ -66,6 +66,7 @@ kernel module, DKMS, Nix, and a very high commit rate.
 winbcachefs/                  # our repo (this project)
   AGENTS.md
   CLAUDE.md                        # @AGENTS.md
+  CONTRIBUTING.md                  # set-up, build and test, code rules, checks
   HANDOFF.md                       # newest session section on top
   LICENSE                          # GPL-2.0
   README.md

@@ -1,8 +1,11 @@
 # AGENTS.md: winbcachefs
 
 Rules for every contributor, human or AI. This file holds the rules that
-must not be broken. Details live in [`docs/agents/`](docs/agents/). If a
-doc there disagrees with this file, this file wins. If the code disagrees
+must not be broken. What holds for every change, the set-up, the patch
+series, the code rules and the checks, is in
+[CONTRIBUTING.md](CONTRIBUTING.md) and is as binding. Details live in
+[`docs/agents/`](docs/agents/). If a doc disagrees with this file, this
+file wins. If the code disagrees
 with a doc, the doc is the bug report: say so, don't silently "fix"
 either side.
 
@@ -14,33 +17,21 @@ this file wins.
 
 ## What this project is
 
-A userspace Windows port of [bcachefs-tools](https://github.com/koverstreet/bcachefs-tools).
-The filesystem engine in `fs/` is reused as-is. A new OS port,
-`os/windows_user`, stands next to `os/linux_user`. The phases are in
-[ROADMAP.md](ROADMAP.md): 0 cross-compile spike; 1 Windows image reader
-under Wine; 2 read-only WinFsp (or equivalent) mount in a real Windows
-VM; 3 real devices and the hard features (encryption, multi-device); 4
-offering the port upstream via
-[koverstreet/bcachefs-tools#983](https://github.com/koverstreet/bcachefs-tools/issues/983).
-The program is read-only; write support is not planned.
-
-**Design priority: a rebasable, upstream-acceptable port.** Upstream
-moves very fast. Our hook in upstream files must stay tiny. All
-Windows-specific code lives under `os/windows_user` plus, later, a
-small WinFsp front end that does not belong in `fs/`.
-
-**Non-goals:** a Windows kernel driver, Disk Management / IFS driver
+The port, its goals and its non-goals: [CONTRIBUTING.md](CONTRIBUTING.md).
+The phases: [ROADMAP.md](ROADMAP.md). All Windows-specific code lives under
+`os/windows_user` plus, later, a small WinFsp front end that does not belong
+in `fs/`. Not planned: a Windows kernel driver, Disk Management / IFS driver
 signing, write support, and rewriting `fs/`.
 
-This repository is **GPL-2.0** because it is derived from bcachefs.
-There is **no** clean-room rule: reading and following
-upstream bcachefs-tools (and Linux bcachefs documentation) is required.
+There is **no** clean-room rule: reading and following upstream bcachefs-tools
+(and Linux bcachefs documentation) is required.
 
 ## Orientation, in this order
 
 | Read | Why |
 |---|---|
 | This file | the rules that must not be broken |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | set-up, build and test, the patch series, the code rules, how a change is checked |
 | [ROADMAP.md](ROADMAP.md) | one page: phases, stage gates, current focus |
 | [docs/gaps.md](docs/gaps.md) | every known shortfall, ranked: the work list to pick from |
 | [docs/scorecard.md](docs/scorecard.md) | generated checklist: what is `done`, `partial`, `missing`, with evidence |
@@ -81,11 +72,9 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
    directory are a `cfg` path hook (see layout) and, if unavoidable,
    target-specific dependencies in `Cargo.toml` / `fs/Cargo.toml`. Do
    not reformat, rename, or "clean up" upstream files.
-3. **Follow upstream's code standard on upstream-bound code.** No
-   `mem::forget` unless something specifically requires it. Comments
-   explain *why*, not what; no narrating doc comments; no `SAFETY:`
-   comments in upstream-bound code. Analysis notes go in `docs/` or
-   `log/`, not sprinkled into `fs/`. SPDX on new files: `GPL-2.0`.
+3. **Follow upstream's code standard on upstream-bound code**, as
+   [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) puts it. Analysis notes go
+   in `docs/` or `log/`, not sprinkled into `fs/`.
 4. **Don't crash on hostile images.** A truncated, future-version, or
    deliberately corrupt bcachefs image is an error the user can act on,
    never a panic in non-test code. Prefer `get()`, checked/saturating
@@ -131,14 +120,10 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
 
 ## 3. Gates
 
-`cargo xtask ci` runs fmt, clippy (`-D warnings`) and tests for our
-workspace; `scripts/verify.sh [phase]` adds the repo-hygiene checks
-(`cargo xtask verify`) and the phase-specific port checks. CI (see
-README "How this code is checked") re-runs these and adds cargo audit,
-cargo deny, CodeQL, dependency review, the unsafe report, SonarCloud,
-and the port jobs. Port jobs (native build, `x86_64-pc-windows-gnu`
-cross build, Wine tests, Windows MSVC build) skip with a stated reason
-until `UPSTREAM` and `patches/` exist (the port is a patch series on a pinned upstream; no fork, no submodule).
+`cargo xtask ci` and `cargo xtask verify` before every commit,
+`scripts/verify.sh [phase]` for the port
+([how a change is checked](CONTRIBUTING.md#how-a-change-is-checked)). The CI
+port jobs skip with a stated reason if `UPSTREAM` or `patches/` is missing.
 
 A red `main` is fixed before anything else.
 
@@ -225,37 +210,9 @@ current phase, then breadth.
 
 ## 9. Code style
 
-The bar is [docs/contracts/code-quality.md](docs/contracts/code-quality.md): good code, no
-shortcuts (no copied upstream files, no unrecorded workarounds, no TODO-papering, no broad
-`unsafe`, no ignored errors), the minimal upstream diff with its better-design exception, and
-no comments unless truly necessary (an invariant, a safety argument, an upstream link); rationale
-goes in `docs/agents/`.
-
-**Upstream-bound code** (anything under `bcachefs-tools/`, including all of `os/windows_user`):
-
-- Follow upstream's `rustfmt.toml` and `.editorconfig` on files **we add** (Rust: 4-space indent,
-  80 columns where it reads well). Never reformat, rename or tidy an upstream file; move-only and
-  format-only changes get their own commit.
-- Every new file starts `// SPDX-License-Identifier: GPL-2.0`. A module opens with a `//!` header
-  saying what it is for and how it differs from the Linux port, as upstream's do
-  (`//! Lockdep, for userspace: there's none, so every hook does nothing.`).
-- Comments explain *why*. No narrating comments, no `SAFETY:` comments, no analysis notes in `fs/` or
-  `os/` (they go in `docs/` or `log/`). No `mem::forget` without a specific reason.
-- `cfg(windows)` appears only inside `os/windows_user` and the front ends, never in `fs/`.
-- One thin layer wraps the Windows APIs; Windows errors map to the error type `fs/` expects in one
-  function. A stub fails loudly (contract: [os-backend](docs/contracts/os-backend.md)).
-- Match the surrounding upstream style for names, error handling and `x`-macros; copy what the
-  Linux port does for the same job before inventing a pattern.
-
-**Our own code** (`xtask/`, front-end crates, scripts):
-
-- Workspace lints in `Cargo.toml` and `clippy.toml` are the gate: no `unsafe`, and no `unwrap`,
-  `expect`, `panic`, `todo`, `unimplemented` or `unreachable` outside tests; functions under 100
-  lines and 7 arguments. Errors are `Result` with a message that says what to do next.
-- `rustfmt` defaults. Pure logic in library modules, thin `main`, so it is unit-testable. Keep
-  files to roughly 500 lines and split by responsibility (a soft limit, not yet a gate).
-- Tests sit beside behaviour; SonarCloud wants 80% coverage on new code.
-- Shell scripts: `set -euo pipefail`, non-interactive, never touch real devices.
+[CONTRIBUTING.md](CONTRIBUTING.md#code-rules) and the bar it links,
+[docs/contracts/code-quality.md](docs/contracts/code-quality.md). Rationale goes in `docs/agents/`, not in
+comments.
 
 ## 10. Progress documents
 
