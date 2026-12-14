@@ -11,7 +11,7 @@ constructor, B5 patch 0001 split, B6 D10 and E7, B7 the identity table, one real
   destructor showed up. Engine tests: 138 native, 158 under Wine. All patch headers already say Thomas Barth.
 - **B2, the RCU:** the grace periods are `urcu_core.rs`, no statics; `urcu.rs` keeps liburcu's names, callbacks and the
   thread-local. `crates/rcu-model` runs it under loom: 9 models pass; no reader fence, and an updater that does
-  not wait, each fail 8 of them, and 10 more mistakes at least one (table in decisions.md, 2026-12-13); one is caught by
+  not wait, each fail 8 of them, and 9 more mistakes at least one (table in decisions.md, 2026-12-13); one is caught by
   none, a relaxed store at a section's start. Found by loom: an orphan's read section had no fence (harmless on x86), added.
   The "not settled" store is Release. 10,000 exiting threads leave the list empty (the old destructor left 6,319).
   Stress: the slowest mutation was noticed within 7.5 s, so it runs 800 s; passed.
