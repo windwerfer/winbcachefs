@@ -28,15 +28,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install MinGW
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 pkg-config libclang-dev
-          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-          targets: x86_64-pc-windows-gnu
+          windows: true
+          cache: false
       - name: Apply on master, check for windows-gnu
         id: canary
         continue-on-error: true

@@ -64,12 +64,9 @@ jobs:
         os: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: build-${{ matrix.os }}
+          cache-key: build-${{ matrix.os }}
       - name: Build
         run: cargo build --release --locked -p xtask
       - name: Smoke test
@@ -90,12 +87,9 @@ jobs:
       port: ${{ steps.status.outputs.port }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: detect
+          cache-key: detect
       - name: Port tree present?
         id: status
         run: cargo xtask port-status
@@ -121,18 +115,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
-            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: bcachefs-tools
-          key: build-port-linux
+          linux: true
+          cache-key: build-port-linux
       - name: Build
         working-directory: bcachefs-tools
         run: cargo build --release --locked --bin bcachefs
@@ -158,21 +144,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install MinGW and Wine
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine wine64 pkg-config libclang-dev
-          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-          targets: x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
+          windows: true
+          wine: true
+          cache-key: build-port-windows
+          cache-workspaces: |
             bcachefs-tools
             crates/bcw
-          key: build-port-windows
       - name: Cross build of the engine
         working-directory: bcachefs-tools
         run: cargo build --release --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
@@ -182,11 +161,6 @@ jobs:
       - name: Cross build of bcw.exe
         working-directory: crates/bcw
         run: cargo build --release --locked --target x86_64-pc-windows-gnu
-      - name: Create the Wine prefix
-        run: |
-          echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wine wineboot --init
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wineserver -w
       # Wine has no Windows kernel: this shows the exe starts and links, not
       # that anything works on Windows itself. `wine`, not `wine64`:
       # Debian/Ubuntu ship no /usr/bin/wine64.

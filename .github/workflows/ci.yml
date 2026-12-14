@@ -32,11 +32,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: fmt, clippy -D warnings, tests
         run: cargo xtask ci
       - name: Corpus script tests
@@ -75,12 +73,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: unsafe
+          cache-key: unsafe
       - name: Count unsafe sites
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -113,12 +108,9 @@ jobs:
       port: ${{ steps.status.outputs.port }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: detect
+          cache-key: detect
       - name: Port tree present?
         id: status
         run: cargo xtask port-status
@@ -145,21 +137,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install build dependencies (bcachefs-tools/INSTALL.md)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
-            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
+          linux: true
+          cache-key: port-native
+          cache-workspaces: |
             bcachefs-tools
             crates/bcw
             crates/rcu-model
-          key: port-native
       # Skipped, not fixed: upstream's backtrace tests panic with "attempt to
       # subtract with overflow" (os/linux_user/stacktrace.rs:182) in a debug
       # build, also on a pure 11c35f7 tree. Upstream bug, docs/gaps.md G17.
@@ -196,20 +181,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install MinGW and build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 pkg-config libclang-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-          targets: x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
+          windows: true
+          cache-key: port-windows-gnu
+          cache-workspaces: |
             bcachefs-tools
             crates/bcw
-          key: port-windows-gnu
       - name: Cross check
         working-directory: bcachefs-tools
         run: cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
@@ -234,26 +212,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install MinGW and Wine
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 wine wine64 pkg-config libclang-dev
-          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-      - name: Create the Wine prefix
-        run: |
-          echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wine wineboot --init
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wineserver -w
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-          targets: x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
+          windows: true
+          wine: true
+          cache-key: port-wine
+          cache-workspaces: |
             bcachefs-tools
             crates/bcw
-          key: port-wine
       # Skipped, not fixed (docs/gaps.md G17), matched --exact so any other
       # failing test still fails the job: no_torn_reads, a 400k-iteration
       # stress test, minutes under Wine in a debug build.
@@ -281,34 +247,20 @@ jobs:
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
       WINEDEBUG: -all
-    # ubuntu-26.04, the Wine PATH entry, posix MinGW, crt-static: docs/gaps.md G17
+    # ubuntu-26.04, crt-static: docs/gaps.md G17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         run: scripts/apply-patches.sh
-      - name: Install build dependencies, MinGW and Wine
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libblkid-dev liblz4-dev \
-            liburcu-dev libzstd-dev zlib1g-dev udev build-essential libclang-dev \
-            gcc-mingw-w64-x86-64 wine wine64
-          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-          echo /usr/lib/x86_64-linux-gnu/wine >> "$GITHUB_PATH"
-      - name: Create the Wine prefix
-        run: |
-          echo "WINEPREFIX=$RUNNER_TEMP/wineprefix" >> "$GITHUB_ENV"
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wine wineboot --init
-          WINEPREFIX="$RUNNER_TEMP/wineprefix" wineserver -w
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-port
         with:
-          toolchain: 1.100.0
-          targets: x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
+          linux: true
+          windows: true
+          wine: true
+          cache-key: port-corpus
+          cache-workspaces: |
             bcachefs-tools
             crates/bcw
-          key: port-corpus
       # Why the series' Linux bcachefs is the oracle: docs/development.md, Test images
       - name: Build the oracle, bcw for Linux and bcw.exe
         run: |
@@ -337,14 +289,11 @@ jobs:
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
         shell: bash
         run: scripts/apply-patches.sh
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.100.0
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: bcachefs-tools
-          key: port-windows-msvc
+          cache-key: port-windows-msvc
+          cache-workspaces: bcachefs-tools
       - name: Check
         working-directory: bcachefs-tools
         run: cargo check --locked --target x86_64-pc-windows-msvc -p bcachefs-kernel

@@ -1,0 +1,68 @@
+name: Set up the port's build
+description: >-
+  Packages, the Wine prefix and Rust for a job that builds bcachefs-tools/ on Ubuntu. Check out and
+  run scripts/apply-patches.sh first, so that the cache sees the lockfile.
+
+inputs:
+  linux:
+    description: Set to true for a native build (bcachefs-tools/INSTALL.md)
+    default: 'false'
+  windows:
+    description: Set to true for a windows-gnu cross build
+    default: 'false'
+  wine:
+    description: Set to true to run what the cross build makes
+    default: 'false'
+  packages:
+    description: Further packages, space-separated
+    default: ''
+  cache:
+    description: As setup-rust's
+    default: 'true'
+  cache-key:
+    description: As setup-rust's
+    default: ''
+  cache-workspaces:
+    description: As setup-rust's
+    default: bcachefs-tools
+
+runs:
+  using: composite
+  steps:
+    # posix MinGW, Wine's PATH entry: docs/gaps.md G17
+    - name: Install packages
+      shell: bash
+      env:
+        LINUX: ${{ inputs.linux }}
+        WINDOWS: ${{ inputs.windows }}
+        WINE: ${{ inputs.wine }}
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        read -ra packages <<< "pkg-config libclang-dev $PACKAGES"
+        if [ "$LINUX" = true ]; then
+          packages+=(libblkid-dev liblz4-dev liburcu-dev libzstd-dev zlib1g-dev udev build-essential)
+        fi
+        if [ "$WINDOWS" = true ]; then packages+=(gcc-mingw-w64-x86-64); fi
+        if [ "$WINE" = true ]; then packages+=(wine wine64); fi
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        if [ "$WINDOWS" = true ]; then
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+        fi
+        if [ "$WINE" = true ] && ! command -v wineserver; then
+          echo /usr/lib/x86_64-linux-gnu/wine >> "$GITHUB_PATH"
+        fi
+    - name: Create the Wine prefix
+      if: inputs.wine == 'true'
+      shell: bash
+      run: |
+        export WINEPREFIX="$RUNNER_TEMP/wineprefix"
+        echo "WINEPREFIX=$WINEPREFIX" >> "$GITHUB_ENV"
+        wine wineboot --init
+        wineserver -w
+    - uses: ./.github/actions/setup-rust
+      with:
+        targets: ${{ inputs.windows == 'true' && 'x86_64-pc-windows-gnu' || '' }}
+        cache: ${{ inputs.cache }}
+        cache-key: ${{ inputs.cache-key }}
+        cache-workspaces: ${{ inputs.cache-workspaces }}
