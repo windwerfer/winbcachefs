@@ -1,3 +1,59 @@
+# HANDOFF: cleanup session C, checks: C1 and C2 (2026-12-14)
+
+## Goal
+Briefs `prompts/cleanup-c.md` and `prompts/cleanup-c-resume.md`: remove the duplicates D3-D13 (C1), `cargo xtask reused` (C2).
+
+## Done
+- **D3, D9, 8223017** (the session the usage cap stopped): `corpus.Exit`, `run_both()`.
+- **D5, D6, 8eaac24:** `corpus.make_image()` makes seed.py's images too, so its unclean one gets the retry; `checked()` replaces
+  `run_format()` and seed.py's copy. It is in corpus.py, not trees.py as planned: `format_killed()` is there. superblock.py names
+  its offsets, common.rs the four it repeats. A fake oracle that exits 9 shows seed.py still prints command, code, stdout and stderr.
+- **A flaky unit test, 75616dc:** the `FormatKilled` tests patched `time.sleep` for subprocess as well and failed on a busy machine
+  (5 of 6 runs of the old commit, with a corpus run beside them); 8 of 8 pass since, under the same load.
+- **D8, ccd3d84:** `xtask/src/files.rs` (`write_or_check()`, `append()`), and one `--check` parser in cli.rs.
+- **D13, e3bf87c; D12, 3146250:** the guards are gone (the lockfile one in audit.yml too: dead once the script runs);
+  `cargo fuzz list` prints the same five targets.
+- **D11, 4e9b6bf:** two composite actions, `setup-rust` (version from rust-toolchain.toml, cache) and `setup-port` (packages,
+  MinGW, Wine prefix, then setup-rust). Not identical: `port-windows-gnu` now takes the posix MinGW as every other job does;
+  Wine's directory goes on PATH only where `wineserver` is missing. The `detect` job stays in two workflows, now three steps each.
+- **D4, aada1eb:** `scripts/port-tests.sh native|wine|bcw|bcw-wine|rcu|corpus`. `native` takes cargo arguments, because CI tests all
+  of bcachefs-tools and verify.sh only the engine; that difference is kept. In CI the console test is no longer a step of its own.
+- **D2, D7, D10:** nothing to do (decision 4; sessions A and B).
+- **C2, bb38262, dec04c4:** `cargo xtask reused OLD NEW`. From the `.d` file: 56 reused files, the plan's number. Followed: the seven
+  of the plan, plus `linux_user/mod.rs` (our mod.rs, sys.rs) and `shim/src/wrapper.h` (shim_bindings.rs). From 11c35f7 to the
+  clone's origin/master (ef1adad, 2026-12-12): 17 reused and 3 followed files changed. Its use in a pin bump: docs/agents/layout.md.
+- **Canary, dec04c4:** two more jobs, each `continue-on-error`: `reused` (list from a build at the pin, so it is there when master
+  does not build) and `wine` (engine and console tests on master). Neither goes into `canary.txt`.
+
+## Flaky observation
+In the manager's verification run the full differential failed once: `encrypted: list, a wrong passphrase: exit -9 (native 4), want 4`
+(20657 of 20658); the rerun passed. -9 is a SIGKILL of the Wine process. Looked at briefly: nothing in corpus.py kills that
+command, the kernel's `oom_kill` counter is 0 in two days of uptime, and a `wineserver -k` ended a test `wine cmd` with
+exit 1, not -9. Cause unknown. Both full runs of this session passed. If it comes back, note what else ran on the box.
+
+## Open
+- **Only a push proves on GitHub:** the composite actions on real runners (Windows too), port-tests.sh there, both canary jobs
+  and their lockfile step. Checked here: actionlint 1.7.12 is clean, and a shallow clone of the pin unshallows to master (27 s).
+- percpu.rs (+114 -78) and kernel.rs (+134 -24) are the big reused changes waiting in the next pin bump; not looked at.
+
+## Verify
+With `CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target WINEPREFIX=/var/tmp/bcw/wineprefix`, on the box:
+- `cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`,
+  `cargo xtask roadmap --check`: exit 0. `python3 -I scripts/corpus/test_corpus.py`: 16 tests pass.
+- `scripts/port-tests.sh native -p bcachefs-kernel` 138 passed; `wine` 160 passed and the console test ok; `bcw` 12; `bcw-wine` 12; `rcu` 9.
+- `scripts/port-tests.sh corpus --subset ...`: 447 of 447. Full: 18 images, 20658 of 20658, twice (once through port-tests.sh);
+  `scorecard/corpus-results.toml` unchanged.
+- `python3 -I fuzz/seed.py ORACLE DIR`: exit 0; the five fuzz targets build and replay 20 mutations each, all clean exits.
+- Not run: the hostile corpus (bcw is unchanged), `scripts/verify.sh 1` as a whole, real devices.
+
+## Commits
+8223017, ccd3d84, bb38262, 75616dc, 8eaac24, e3bf87c, 3146250, 4e9b6bf, aada1eb, dec04c4, and this HANDOFF/devlog commit. No
+uncommitted work. Not pushed.
+
+## Next step
+Thomas pushes; then check CI, Build and one Canary run by hand (`workflow_dispatch`). Then C3 (plan point 9: the `port-windows` job
+for gnu and msvc with a corpus bundle), on top of `setup-port` and `port-tests.sh`.
+
 # HANDOFF: a hot-pluggable NVMe test drive (2026-12-14)
 
 ## Goal
