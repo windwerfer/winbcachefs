@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (G1, G2: the series' upstream edits are patches 0001-0004; G3: loom models of the RCU; G7: hostile rerun) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: Fuzz runs on ubuntu-26.04 for libblkid >= 2.40.1) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -342,9 +342,10 @@ them after every upstream rebase and drop the ones that no longer apply.
   decision 2026-12-06).
 - **Runner setup** (`.github/workflows/ci.yml`, `build.yml`, `canary.yml`), not skips but
   workarounds a reader would otherwise "fix":
-  - `port-corpus` runs on `ubuntu-26.04`, the other port jobs on 24.04: upstream's `format` (the
-    oracle that writes the corpus images) refuses libblkid older than 2.40.1, and 24.04 has 2.39.3.
-    The other jobs never format.
+  - `port-corpus` and Fuzz run on `ubuntu-26.04`, the other jobs on 24.04: upstream's `format` (the
+    oracle that writes the corpus images and the fuzz seeds) refuses libblkid older than 2.40.1
+    (`src/wrappers/bdev.rs`, `blkid_check`, unless `--force`), and 24.04 has 2.39.3. The other jobs
+    never format.
   - On 26.04, Wine 10 installs `wineserver` in `/usr/lib/x86_64-linux-gnu/wine`, not `/usr/bin`,
     so the job adds that directory to `PATH` for `wineserver -w` and `corpus.py`'s `wineserver -k`
     (7c787c2). Goes away when Ubuntu's package links it into `/usr/bin` again.
