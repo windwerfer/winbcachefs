@@ -1,3 +1,68 @@
+# HANDOFF: session C3, Windows CI (2026-12-14)
+
+## Goal
+Brief `prompts/c3.md`: cleanup plan point 9, and before it the stale HANDOFF entry and `post-setup.sh`.
+
+## Done
+- **C0, 52c0cd3:** session D's block about D4 removed (D4 is in 1b3c202); `cargo xtask verify` no longer says "pause the loop".
+- **C1, 49e8372:** `post-setup.sh` clones at the pin, read with `upstream_field` of scripts/lib.sh; a clone that is elsewhere
+  is left and named. Proved on a copy of the repository with sudo, rustup and wineboot stubbed and this box's clone as the
+  remote: fresh clone at 11c35f7, a second run changes nothing, `apply-patches.sh` applies 12 patches (tree ebe4f4a2, as
+  here), a third run leaves the patched clone and an uncommitted edit. Not run: the real script with the network. The extra
+  command is out of CONTRIBUTING.md; development.md and verify-setup.sh never had it. .devcontainer/README.md said to copy
+  the folder into a new project; the script needs the repository, so it says that now.
+- **C2, cb7ee59:** `corpus.py bundle` and `check-bundle`. The comparisons exist once: they ask the oracle, bcw on Linux and
+  bcw.exe through one interface (`Program`), and the first two can be recorded and played back. `bundle` runs the checks with
+  bcw on Linux in bcw.exe's place and writes nothing if one fails. `pty` and `termios` are imported by `type_passphrases()`
+  only. `realdev.py` uses the same interface now. Format: the test-images contract, "The bundle"; entry in decisions.md.
+- **C2, d1a91ec:** `ci.yml`: `port-windows` (windows-gnu and windows-msvc, the engine's and bcw's tests) replaces
+  `port-windows-msvc`; `port-corpus` uploads the bundle (3 days); `port-windows-corpus` (windows-gnu) checks it and puts the counts in the job
+  summary. Both Windows jobs are `continue-on-error` (G17). `port-tests.sh` has the modes `windows TARGET`, `bundle`, `check-bundle`.
+
+## Decisions
+- The corpus is a job of its own, so that the tests on Windows do not wait for `port-corpus` or fail with it.
+- It is windows-gnu only: what Wine tests and what we ship.
+- The strict `cargo check` for MSVC is gone with its job: until `port-windows` gates, a break of the MSVC build is a red job in a green run.
+- decisions.md has an entry although AGENTS.md section 5 asks first: the brief names the decision, and a contract changes only with one.
+
+## Assumed about the Windows runner, not known
+- `x86_64-w64-mingw32-gcc` is on PATH, in Git Bash too, and links with Rust's windows-gnu std (posix threads; its C runtime may be UCRT
+  where Rust's std uses msvcrt). A step prints `gcc -v`.
+- rustc finds MSVC's `link.exe` itself and not Git Bash's `link`.
+- bindgen's crate builds without libclang (our build script returns before using it); `python` is Python 3.8 or newer.
+
+## Only a push proves
+Push to `main` (Thomas) starts CI:
+1. the new jobs parse on GitHub and start (actionlint is clean);
+2. `port-windows`: the MinGW link, the MSVC link, and how many tests pass on each;
+3. `port-corpus`: `unclean` is killed in time on that runner (a format that finishes first fails the bundle step, and so this
+   job, which gates), the upload, then the download in `port-windows-corpus`;
+4. the Windows counts. Expected from here: 8 images, 452 checks;
+5. `continue-on-error`: a failed Windows job leaves the run green. When a job has passed, remove its line (G17).
+The canary's changed `wine` job (session D) needs one run by hand: `gh workflow run canary.yml`.
+
+## Verify
+With `source /var/tmp/bcw/env.sh`, on the box:
+- `cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`, `cargo xtask
+  roadmap --check`, actionlint 1.7.12 on all workflows: exit 0. `python3 -I scripts/corpus/test_corpus.py`: 24 tests pass (16 before).
+- `corpus.py bundle` from the existing images: 452 of 452, 23 MB on disk, 22 MB of it images. `check-bundle`, bcw.exe under Wine: 452 of 452.
+- `check` live under Wine on the same 8 rows, old script and new: 457 of 457 each, the same counts. The 5 more are the typed passphrases.
+- One byte changed in `v1.40-plain.tsv`: exit 1, 450 of 452. One byte changed in `v1.40-plain.img`: exit 1, the image is refused.
+- `scripts/port-tests.sh bundle` and `check-bundle`, with `unclean` built anew, as CI runs them: 452 of 452.
+- `scripts/port-tests.sh windows x86_64-pc-windows-gnu` under Wine: engine 160 pass (3 ignored, 1 skipped), doc tests 28, bcw 12.
+- `scripts/verify.sh 1`: started 21:16 UTC, **no result yet** when this was committed. Log: `/var/tmp/c3/verify1.log`.
+- Not run: anything on Windows or GitHub; MSVC (no linker here); `realdev.py` on a device after its change (its unit tests pass); shellcheck (not installed).
+
+## Open
+- The Windows runs above. `scripts/realdev.sh run` should run once before its results are next relied on.
+- As before: moving HANDOFF.md, log/devlog.md and prompts/ to docs/agents; BB-12, BB-14; a new hostile run.
+
+## Commits
+52c0cd3, 49e8372, cb7ee59, d1a91ec, and the records. No uncommitted work. Not pushed.
+
+## Next step
+Thomas pushes and starts the canary once. Read the Windows jobs' logs, fix what they find, then remove `continue-on-error` job by job.
+
 # HANDOFF: session D, documents, the sessions table, two fixes (2026-12-14)
 
 ## Goal

@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only image reader (`bcw.exe`) works under Wine; nothing has been tested on real Windows
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (measured sessions) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (current focus: Windows CI; two measured sessions) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -60,7 +60,8 @@ results never count toward W9, W13 or any WinFsp or device claim.
 Ranked; each item links to its gap. Pick from the top unless the brief says otherwise.
 
 1. **The cleanup** ([plan](docs/agents/cleanup-plan.md), agreed 2026-12-13): an exit path and an RCU that
-   need no workaround, less duplication, CI that runs on Windows, documents a visitor can read.
+   need no workaround, less duplication, documents a visitor can read: done. Windows CI is in progress: the jobs are
+   written and have not run; they gate once they pass ([G17](docs/gaps.md#g17-known-ci-exceptions)).
 2. **Snapshots and subvolumes (W6)** ([G6](docs/gaps.md#g6-image-corpus-and-the-linux-oracle)): a
    small writer over fs/'s create path to make the image, then `DT_SUBVOL` traversal in bcw; the last
    alpha gate row.
@@ -94,6 +95,8 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | cleanup-c, part 1 | 2026-12-14 | 12:46:23-12:49:47 | 3 | first duplicates; stopped by the usage cap |
 | cleanup-c, part 2 | 2026-12-14 | 13:42:36-14:30:00 | 47 | the other duplicates, `cargo xtask reused`, canary jobs |
 | CI fix on the cloud box | 2026-12-14 | not recorded | 5 | the Fuzz workflow (the manager's own timing, no log) |
+| docs-d | 2026-12-14 | 17:38:01-18:22:07 | 44 | documents, this table, the canary's Wine job; stopped by the watchdog (five-hour window at 0.45) |
+| c3 | 2026-12-14 | 20:56:12-21:16:06 | 20 | Windows CI: two jobs and the corpus bundle; from file times, up to the last code commit |
 
 ## Progress log
 
