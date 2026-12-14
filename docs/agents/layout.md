@@ -14,7 +14,24 @@ patch series** (decision 2026-12-05: no fork, no submodule).
   `windows-user`; it refuses a dirty clone. Work happens as commits on that branch;
   `scripts/export-patches.sh` regenerates `patches/` from `$SHA..HEAD`.
 - Rebase = a dedicated session: fetch the new upstream, rebase `windows-user`, bump `UPSTREAM`,
-  re-export, record the SHA in HANDOFF.
+  re-export, go through `cargo xtask reused` (below), record the SHA in HANDOFF.
+
+### A pin bump: the reused files
+
+The port compiles 56 of upstream's files under `os/` as they are, nested modules included, and mirrors a few more
+in files of its own. A changed one may still compile and behave differently, so a pin bump looks at each:
+
+```sh
+cd bcachefs-tools && cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel && cd ..
+cargo xtask reused OLD_PIN NEW_PIN     # Markdown; both commits must be in the clone
+```
+
+- *Reused*: read from the compiler's `.d` file of the newest windows-gnu build in `CARGO_TARGET_DIR` (or the
+  clone's `target/`). Run it on the build before the bump, and again after it, for files that came in with it.
+- *Followed*: the table `FOLLOWED` in `xtask/src/reused.rs`, each file with ours. A new file of ours that does an
+  upstream file's job gets a row there.
+
+The list goes into HANDOFF, and each file gets a word: no effect, adapted (where), or open.
 
 ### The shape of the series
 

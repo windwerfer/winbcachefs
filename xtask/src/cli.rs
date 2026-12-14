@@ -1,6 +1,6 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{canary, ci, files, port, repo_root, roadmap, scorecard, unsafe_scan, verify};
+use crate::{canary, ci, files, port, repo_root, reused, roadmap, scorecard, unsafe_scan, verify};
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: cargo xtask <command>\n  \
@@ -9,6 +9,7 @@ canary-record FILE                  write a canary run's result (artifact) into 
 verify [--phase N] [--range A..B]   repository hygiene gates\n  \
 scorecard [--check]                 regenerate docs/scorecard.md (or check it is current)\n  \
 roadmap [--check]                   regenerate ROADMAP.md's stage-gate table (or check it)\n  \
+reused OLD NEW                      upstream's changes to the files the port reuses or follows\n  \
 unsafe-report [--base-dir DIR] [--dir DIR]...  report unsafe sites (never fails)\n  \
 port-status                         is bcachefs-tools/ present? (writes $GITHUB_OUTPUT)";
 
@@ -41,6 +42,10 @@ pub fn run_in(root: &Path, args: &[String]) -> Result<(), String> {
                 );
             }),
             _ => Err(format!("usage: cargo xtask canary-record FILE\n{USAGE}")),
+        },
+        Some("reused") => match rest {
+            [old, new] => cmd_reused(root, old, new),
+            _ => Err(format!("usage: cargo xtask reused OLD NEW\n{USAGE}")),
         },
         Some("unsafe-report") => cmd_unsafe(root, rest),
         Some("port-status") => {
@@ -179,6 +184,16 @@ fn collect(root: &Path, opts: &UnsafeOpts) -> Result<Scan, String> {
         scanned.push(dir);
     }
     Ok((head, base, scanned))
+}
+
+fn cmd_reused(root: &Path, old: &str, new: &str) -> Result<(), String> {
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
+    let text = reused::run(root, target_dir.as_deref(), old, new)?;
+    print!("{text}");
+    match std::env::var_os("GITHUB_STEP_SUMMARY") {
+        Some(summary) => files::append(Path::new(&summary), &text),
+        None => Ok(()),
+    }
 }
 
 fn cmd_unsafe(root: &Path, args: &[String]) -> Result<(), String> {
