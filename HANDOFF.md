@@ -1,3 +1,37 @@
+# HANDOFF: make the Fuzz workflow green (2026-12-14)
+
+## Goal
+Brief 5f82832: Fuzz fails in "Seed images" on GitHub (run 49225825464): surface the oracle's error, then fix the cause.
+
+## Done
+- **Step 1, 288b272:** `fuzz/seed.py`'s `run()` exits with the command line, exit code, stdout and stderr when a tool call
+  fails; `format_image` uses it. Checked with `/bin/false` and `/bin/ls` as the oracle (stderr shown, exit 1).
+- **Step 2, 7c480c0, the cause (from the code, not from a runner log):** upstream's `format` calls `blkid_check`
+  (`bcachefs-tools/src/wrappers/bdev.rs:116`), which `die()`s, exit 1, on libblkid older than 2.40.1 unless `--force`.
+  ubuntu-24.04 has 2.39.3 (already recorded in G17: it is why `port-corpus` runs on 26.04). Fuzz now runs on
+  `ubuntu-26.04`; G17 names both jobs. Not `--force`: it would hide the same refusal in any other job, and 26.04 is the
+  decided workaround.
+- **Locally (the box, Debian 13, libblkid 2.41):** release oracle `/var/tmp/boxci/tools/release/bcachefs`, `seed.py` wrote
+  all five seeds; `cargo fuzz build --sanitizer none --features libfuzzer` built the five targets; `superblock` ran 10 s
+  from its seed with no finding.
+
+## Open
+- **Not proved:** the Fuzz run on GitHub's ubuntu-26.04 runner (not pushed). If it still fails, step 1 prints the reason.
+- The box cannot reproduce the 24.04 refusal (its libblkid is new enough), so the cause is shown by the code and G17's
+  recorded versions, not by a runner log.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`, `cargo xtask verify --range origin/main..HEAD`, `cargo xtask scorecard --check`,
+`cargo xtask roadmap --check`: all pass (CARGO_TARGET_DIR=/var/tmp/boxci/ws).
+`python3 -I fuzz/seed.py /var/tmp/boxci/tools/release/bcachefs /var/tmp/seedtest`: five seeds.
+
+## Commits
+288b272 (seed.py error output), 7c480c0 (Fuzz on ubuntu-26.04, G17), and this HANDOFF/devlog commit.
+
+## Next step
+Manager: push, run Fuzz by hand (`workflow_dispatch`). Green: done. Red: resume with the log; seed.py now prints the
+oracle's stderr.
+
 # HANDOFF: cleanup session B, "the port's roots" (2026-12-13)
 
 ## Goal
