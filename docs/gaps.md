@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: Fuzz runs on ubuntu-26.04 for libblkid >= 2.40.1) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: skips in scripts/port-tests.sh, runner setup in setup-port) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -311,7 +311,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 
 ### G17. Known CI exceptions
 Every place CI skips or ignores something in the port, why, and when it goes away. Each one is
-named in the workflow next to the skip; any *other* failure still fails the job. Re-check all of
+named next to the skip; any *other* failure still fails the job. Re-check all of
 them after every upstream rebase and drop the ones that no longer apply.
 - **Upstream lockfile advisories**: none ignored. The series' last patch moves three of upstream's
   pins past their advisories (`docs/agents/dependencies.md`): ctutils 0.4.2 to 0.4.4
@@ -322,7 +322,7 @@ them after every upstream rebase and drop the ones that no longer apply.
   - Goes away: drop the three bumps from the lock patch when a rebase moves upstream's `Cargo.lock`
     past them; until then `scripts/regen-lock-patch.sh` keeps them (it keeps the lock hunks that
     still apply) or the audit job fails and says which pin to bump again.
-- **Upstream test bug** (`.github/workflows/ci.yml`, job `port-native`, `--exact --skip`):
+- **Upstream test bug** (`.github/workflows/ci.yml`, job `port-native`, `scripts/port-tests.sh native`):
   `backtrace_test::backtrace_current` and `backtrace_test::backtrace_other_thread` panic with
   "attempt to subtract with overflow" at `os/linux_user/stacktrace.rs:182:43` in a debug build.
   Reproduced on a pure 11c35f7 checkout with no patches (2026-12-06, Rust 1.100.0,
@@ -332,7 +332,7 @@ them after every upstream rebase and drop the ones that no longer apply.
 - **A test that needs a console** (`#[ignore]`d in the engine tests, `scripts/console-test.sh` runs it):
   `os::sys::tests::echo_is_off_until_dropped` turns a console's echo off and back on. The test runner has
   no console, so CI's `port-wine` job and `scripts/verify.sh 1` run it alone on a terminal of its own.
-- **Stress test under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `--exact --skip`):
+- **Stress test under Wine** (`.github/workflows/ci.yml`, job `port-wine`, `scripts/port-tests.sh wine`):
   `locking::seqlock::tests::no_torn_reads` is a 400k-iteration stress test that runs for minutes
   under Wine in a debug build (skipped since the spike; could return in a release-mode run). The
   two `os::bio::iter` tests that reached the `call_rcu` stub run again since the Rust RCU landed
@@ -340,14 +340,14 @@ them after every upstream rebase and drop the ones that no longer apply.
 - **No `bcachefs.exe`** (gone 2026-12-06): Build's `port-windows` job now builds `bcw.exe` (must
   pass), smoke-tests it under Wine and uploads it. Upstream's `src/` is not built for Windows (owner
   decision 2026-12-06).
-- **Runner setup** (`.github/workflows/ci.yml`, `build.yml`, `canary.yml`), not skips but
+- **Runner setup** (`.github/actions/setup-port`, `.github/workflows/`), not skips but
   workarounds a reader would otherwise "fix":
   - `port-corpus` and Fuzz run on `ubuntu-26.04`, the other jobs on 24.04: upstream's `format` (the
     oracle that writes the corpus images and the fuzz seeds) refuses libblkid older than 2.40.1
     (`src/wrappers/bdev.rs`, `blkid_check`, unless `--force`), and 24.04 has 2.39.3. The other jobs
     never format.
   - On 26.04, Wine 10 installs `wineserver` in `/usr/lib/x86_64-linux-gnu/wine`, not `/usr/bin`,
-    so the job adds that directory to `PATH` for `wineserver -w` and `corpus.py`'s `wineserver -k`
+    so `setup-port` adds that directory to `PATH` for `wineserver -w` and `corpus.py`'s `wineserver -k`
     (7c787c2). Goes away when Ubuntu's package links it into `/usr/bin` again.
   - `update-alternatives ... x86_64-w64-mingw32-gcc-posix`: Rust's std for windows-gnu needs the
     posix-threads MinGW (winpthreads); Ubuntu's default alternative is the win32-threads one.

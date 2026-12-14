@@ -63,7 +63,8 @@ wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine
 The series has three kinds of patch (0001-0004 upstream edits, then new files, then the Cargo tables and
 lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
-CI runs the same tests with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
+`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `rcu`, `corpus`) holds the port's test commands, for CI
+and `scripts/verify.sh` alike. CI runs them with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
 
@@ -181,4 +182,4 @@ the format at a time tuned to this box, so what it writes varies by machine; `bi
 files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
 thing it adds; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
 its root made in memory). The full corpus and the hostile run stay with `scripts/verify.sh 1`.
-Locally: `python3 -I scripts/corpus/corpus.py check --subset WORK ORACLE BCW BCW.EXE RESULTS`.
+Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS`.
