@@ -52,7 +52,7 @@ jobs:
         env:
           BCW_FUZZ_SEEDS: ${{ runner.temp }}/seeds
         run: |
-          for t in superblock btree_node journal extent dirent; do
+          for t in $(cargo fuzz list); do
             mkdir -p "corpus/$t" "artifacts/$t"
             cp "$BCW_FUZZ_SEEDS/corpus/$t/seed" "corpus/$t/"
             len=$(stat -c %s "$BCW_FUZZ_SEEDS/corpus/$t/seed")
