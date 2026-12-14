@@ -28,7 +28,12 @@ MAX_REGION = 64 << 10
 
 
 def run(cmd):
-    return subprocess.run(cmd, capture_output=True, check=True).stdout.decode(errors="replace")
+    r = subprocess.run(cmd, capture_output=True)
+    out, err = (b.decode(errors="replace") for b in (r.stdout, r.stderr))
+    if r.returncode:
+        raise SystemExit("seed: %s exited %d\n--- stdout\n%s--- stderr\n%s" % (
+            subprocess.list2cmdline(cmd), r.returncode, out, err))
+    return out
 
 
 def small_tree(root, rng):
@@ -75,7 +80,7 @@ def format_image(oracle, tree, img, kill_after=None):
         f.truncate(SIZE)
     cmd = [oracle, "format", "--compression=zstd", "--source=" + tree, img]
     if kill_after is None:
-        subprocess.run(cmd, check=True, capture_output=True)
+        run(cmd)
         return
     p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(kill_after)
