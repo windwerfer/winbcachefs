@@ -88,11 +88,12 @@ class FormatKilled(unittest.TestCase):
             os.chmod(oracle, 0o755)
             img = os.path.join(d, "x.img")
             try:
-                with mock.patch.object(corpus.time, "sleep") as sleep, \
+                # corpus's name only: subprocess sleeps too while it waits
+                with mock.patch.object(corpus, "time") as time, \
                         mock.patch.object(corpus.superblock, "fields", return_value={"clean": clean}):
                     corpus.format_killed(["true"], oracle, [img])
             finally:
-                self.delays = [c.args[0] for c in sleep.call_args_list]
+                self.delays = [c.args[0] for c in time.sleep.call_args_list]
                 with open(oracle + ".calls") as f:
                     self.calls = int(f.read())
 
