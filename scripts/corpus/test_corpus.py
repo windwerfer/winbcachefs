@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Unit tests of corpus.py: no device, no format, no Wine.
+"""Unit tests of corpus.py and of realdev.py's arguments: no device, no format, no Wine.
 
 usage: python3 -I scripts/corpus/test_corpus.py
 """
 
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import realdev  # noqa: E402
 
 
 def entry(kind="f", perm=0o644):
@@ -119,6 +121,39 @@ class RunStdin(unittest.TestCase):
 
     def test_a_secret_is_written_to_it(self):
         self.assertEqual(self.stdin(secret=corpus.PASSPHRASE), (True, corpus.PASSPHRASE))
+
+
+class RealdevPartitions(unittest.TestCase):
+    """Which partitions a run erases: the SD card's unless --on names others."""
+
+    def setUp(self):
+        real = realdev.run
+        self.addCleanup(setattr, realdev, "run", real)
+        self.asked = []
+        realdev.run = self.refuse
+
+    def refuse(self, cmd):
+        self.asked.append(cmd[1:])
+        return subprocess.CompletedProcess(cmd, 1, b"", b"refused")
+
+    def test_the_default_is_the_sd_card(self):
+        self.assertEqual(realdev.options(["dev-plain", "--full-hash"]), (True, [], ["dev-plain"]))
+        for n, names in ((1, ["4"]), (2, ["2", "3"]), (3, ["2", "3", "4"])):
+            self.assertRaises(RuntimeError, realdev.partitions, n, [])
+            self.assertEqual(self.asked.pop(), ["path"] + names)
+
+    def test_on_names_them(self):
+        self.assertEqual(realdev.options(["--on", "nvme1,nvme2", "dev-plain"]), (False, ["nvme1", "nvme2"], ["dev-plain"]))
+        self.assertRaises(RuntimeError, realdev.partitions, 1, ["nvme1", "nvme2"])
+        self.assertEqual(self.asked, [["path", "nvme1"]])
+
+    def test_too_few_never_fall_back(self):
+        self.assertRaises(RuntimeError, realdev.partitions, 3, ["nvme1", "nvme2"])
+        self.assertEqual(self.asked, [])
+
+    def test_wrong_arguments(self):
+        for args in (["--on"], ["--on", ""], ["--on", "nvme1,nvme1"], ["--on", "nvme1,"], ["nvme1"], ["--nvme"]):
+            self.assertIsNone(realdev.options(args), args)
 
 
 if __name__ == "__main__":

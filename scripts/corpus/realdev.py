@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: GPL-2.0
 """The corpus differential on real partitions (docs/contracts/test-images.md, "Real devices").
 
-  realdev.py WORK ORACLE WRITER NATIVE EXE RESULTS [--full-hash] [CASE]...
+  realdev.py WORK ORACLE WRITER NATIVE EXE RESULTS [--full-hash] [--on NAME,...] [CASE]...
 
 Run it through scripts/realdev.sh run. Each case of corpus.DEVICE_ROWS: ORACLE (WRITER for lz4)
 formats the case's partitions, ERASING them, and sets the passphrase of a locked case; then EXE
 (bcw.exe under Wine) reads them and is compared as corpus.py compares an image. From then on nothing
 may write: each partition's kernel write counter and the sha256 of its first and last GiB, and with
 --full-hash of all of it, must be the same before and after the reads. A partition is named by
-number; its path comes from realdev.sh, which refuses everything else. RESULTS keeps one [case]
-table each, replaced when the case runs again.
+name; its path comes from realdev.sh, which refuses everything else. RESULTS keeps one [case]
+table each, replaced when the case runs again. --on names other partitions than the SD card's, for a
+case the first as many as it needs; such a run is printed, not recorded.
 """
 
 import hashlib
@@ -85,8 +86,11 @@ class Device:
         return s
 
 
-def partitions(n):
-    r = run([REALDEV, "path"] + PARTITIONS[n])
+def partitions(n, on):
+    names = on[:n] if on else PARTITIONS[n]
+    if len(names) < n:
+        raise RuntimeError("needs %d partitions, --on names %d" % (n, len(names)))
+    r = run([REALDEV, "path"] + names)
     if r.returncode:
         raise RuntimeError(r.stderr.decode(errors="replace"))
     return [Device(p) for p in r.stdout.decode().split()]
@@ -136,9 +140,9 @@ def check_degraded(t, row, devs, m, native, exe):
     return counts
 
 
-def run_case(row, work, oracle, writer, native, exe, full):
+def run_case(row, work, oracle, writer, native, exe, full, on):
     spec, t = corpus.SPECS[row], corpus.Tally()
-    devices = partitions(spec["devices"])
+    devices = partitions(spec["devices"], on)
     devs = [d.path for d in devices]
     d = os.path.join(work, row)
     os.makedirs(d, exist_ok=True)
@@ -203,21 +207,41 @@ def record(path, row, res):
     os.replace(path + ".new", path)
 
 
+def options(args):
+    """(full, on, cases) of the arguments after RESULTS, or None if they are wrong."""
+    full, on, cases = False, [], []
+    args = iter(args)
+    for a in args:
+        if a == "--full-hash":
+            full = True
+        elif a == "--on":
+            on = next(args, "").split(",")
+            if "" in on or len(set(on)) < len(on):
+                return None
+        elif a in corpus.DEVICE_ROWS:
+            cases.append(a)
+        else:
+            return None
+    return full, on, cases
+
+
 def main(argv):
-    full, cases = "--full-hash" in argv, [a for a in argv[6:] if a != "--full-hash"]
-    if len(argv) < 6 or not set(cases) <= set(corpus.DEVICE_ROWS):
+    opts = options(argv[6:])
+    if len(argv) < 6 or opts is None:
         print(__doc__ + "\ncases: " + " ".join(corpus.DEVICE_ROWS))
         return 2
+    full, on, cases = opts
     work, oracle, writer, native, exe, results = argv[:6]
     failed = False
     for row in cases or corpus.DEVICE_ROWS:
         try:
-            res, failures = run_case(row, work, oracle, writer, native, exe, full)
+            res, failures = run_case(row, work, oracle, writer, native, exe, full, on)
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             print("%-20s FAIL: %s" % (row, e), flush=True)
             failed = True
             continue
-        record(results, row, res)
+        if not on:
+            record(results, row, res)
         print("%-20s %d of %d checks, unchanged %s, format %ds, compare %ds" % (
             row, res["passes"], res["checks"], corpus.ok(res["unchanged"]), res["format_seconds"],
             res["compare_seconds"]), flush=True)
