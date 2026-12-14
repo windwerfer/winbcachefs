@@ -25,7 +25,7 @@ import tomllib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import corpus  # noqa: E402
-from corpus import arg, run  # noqa: E402
+from corpus import IMGS, run  # noqa: E402
 
 REALDEV = os.path.join(HERE, "..", "realdev.sh")
 GIB = 1 << 30
@@ -95,44 +95,43 @@ def partitions(n, on):
     return [Device(p) for p in r.stdout.decode().split()]
 
 
-def check_evidence(t, row, devs, oracle):
+def check_evidence(t, row, devs, p):
     """The filesystem really has what the case is named for."""
-    corpus.check_extents(t, row, devs, oracle)
+    corpus.check_extents(t, row, devs, p)
     if row in NODES:
-        r = run([oracle, "list", "-b", "inodes", "-m", "nodes"] + devs)
+        r = p.oracle(["list", "-b", "inodes", "-m", "nodes", IMGS], devs)
         t.check(re.search(NODES[row], r.stdout) is not None, "%s: no btree node shows %r" % (row, NODES[row]))
     if row in SUPER:
-        r = run([oracle, "show-super", devs[0]])
+        r = p.oracle(["show-super", IMGS], devs[:1])
         t.check(re.search(SUPER[row], r.stdout) is not None, "%s: show-super lacks %r" % (row, SUPER[row]))
 
 
-def check_degraded(t, row, devs, m, native, exe):
+def check_degraded(t, row, devs, m, p):
     """Each member left out in turn. The listing (it reads symlink targets, which are data) and each
     file are right, or refused as bcw on Linux refuses them, never wrong: a stripe gives them all,
     two copies those format wrote twice. The files read, per member left out."""
     def refused(r):
         return row != "dev-ec" and r.returncode == corpus.Exit.READ and b"no_device_to_read_from" in r.stderr
 
-    files, counts = sorted(p for p, e in m.items() if e["kind"] == "f"), []
+    files, counts = sorted(f for f, e in m.items() if e["kind"] == "f"), []
     bulk = 0
     for gone in devs:
         left = [d for d in devs if d != gone]
         what = "%s without %s" % (row, os.path.basename(gone))
-        wl, nl = run(["wine", exe, "list", "-R", arg(left, True)]), run([native, "list", "-R", arg(left, False)])
+        wl, nl = (program(["list", "-R", IMGS], left) for program in (p.windows, p.native))
         t.check((wl.returncode == 0 or refused(wl)) and (wl.returncode, wl.stdout) == (nl.returncode, nl.stdout),
                 "%s: list exit %d (native %d): %s" % (what, wl.returncode, nl.returncode, wl.stderr[-300:]))
         if wl.returncode == 0:
             listing = corpus.parse_listing(wl.stdout.decode())
             corpus.compare_generator(t, row, m, listing)
         got = 0
-        for p in files:
-            a = corpus.esc(p)
-            w, n = run(["wine", exe, "cat", arg(left, True), a]), run([native, "cat", arg(left, False), a])
-            right = w.returncode == 0 and corpus.sha(w.stdout) == m[p]["sha256"]
+        for f in files:
+            w, n = (program(["cat", IMGS, corpus.esc(f)], left) for program in (p.windows, p.native))
+            right = w.returncode == 0 and w.sha == m[f]["sha256"]
             t.check(w.returncode == n.returncode and (right or refused(w)),
-                    "%s: cat %r: exit %d (native %d): %s" % (what, p, w.returncode, n.returncode, w.stderr[-300:]))
+                    "%s: cat %r: exit %d (native %d): %s" % (what, f, w.returncode, n.returncode, w.stderr[-300:]))
             got += right
-            bulk += right and p.startswith(b"bulk/")
+            bulk += right and f.startswith(b"bulk/")
         counts.append(got)
     if corpus.SPECS[row]["extents"]:
         t.check(bulk, "%s: no large file read with a member left out" % row)
@@ -140,7 +139,7 @@ def check_degraded(t, row, devs, m, native, exe):
 
 
 def run_case(row, work, oracle, writer, native, exe, full, on):
-    spec, t = corpus.SPECS[row], corpus.Tally()
+    spec, t, p = corpus.SPECS[row], corpus.Tally(), corpus.programs(oracle, native, exe)
     devices = partitions(spec["devices"], on)
     devs = [d.path for d in devices]
     d = os.path.join(work, row)
@@ -148,7 +147,7 @@ def run_case(row, work, oracle, writer, native, exe, full, on):
     tree, m = corpus.generate(row, d)
     t.check(corpus.manifest_matches(row, d), "%s: the manifest is not the committed one" % row)
     cmd = corpus.format_cmd(row, writer if spec["writer"] else oracle, tree, ["--force"] + devs)
-    res = {"partitions": [os.path.basename(p) for p in devs], "files": sum(e["kind"] == "f" for e in m.values()),
+    res = {"partitions": [os.path.basename(dev) for dev in devs], "files": sum(e["kind"] == "f" for e in m.values()),
            "bytes": sum(e["size"] for e in m.values() if e["kind"] == "f")}
 
     start = time.monotonic()
@@ -158,17 +157,17 @@ def run_case(row, work, oracle, writer, native, exe, full, on):
     for dev in devices:
         dev.settle()
     res["format_seconds"] = round(time.monotonic() - start)
-    check_evidence(t, row, devs, oracle)
+    check_evidence(t, row, devs, p)
 
     before = [dev.state(full) for dev in devices]
     read_before = [dev.sectors()[0] for dev in devices]
     start = time.monotonic()
-    corpus.check_row(t, row, devs, m, oracle, native, exe, d)
+    corpus.check_row(t, row, devs, m, p, d)
     if spec["locked"]:
-        corpus.check_locked(t, row, devs, oracle, native, exe, d)
-        corpus.check_console(t, row, devs, native, exe)
+        corpus.check_locked(t, row, devs, p, d)
+        corpus.check_console(t, row, devs, p)
     if spec["devices"] > 1:
-        res["files_read_per_member_left_out"] = check_degraded(t, row, devs, m, native, exe)
+        res["files_read_per_member_left_out"] = check_degraded(t, row, devs, m, p)
     res["compare_seconds"] = round(time.monotonic() - start)
     res["read_sectors"] = [dev.sectors()[0] - r for dev, r in zip(devices, read_before)]
     t.check(all(res["read_sectors"]), "%s: a partition was never read: %s" % (row, res["read_sectors"]))

@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (a second whitelisted test drive, only when named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (the bundle: images and recorded answers for a run on Windows) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -106,6 +106,26 @@ Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-r
 their floors are `scorecard/floors.toml`, checked by `cargo xtask verify` (below the floor, or a
 floor lowered from the previous commit, fails).
 
+## The bundle
+
+The oracles run on Linux only. `corpus.py bundle WORK ORACLE NATIVE DIR` takes them along: it runs `check`'s
+comparisons with bcw on Linux in the place of `bcw.exe`, records every answer it gets, and writes DIR only if
+all of them pass. `corpus.py check-bundle DIR EXE RESULTS` runs the same comparisons with `bcw.exe` and the
+recorded answers. Rows: the CI subset, `unclean`, every refusal row and the output limit. Passphrases typed at a
+terminal are left out. Not in git: CI hands the bundle from job to job as an artifact.
+
+| File | Holds |
+|---|---|
+| `<image>.img.gz` | each member image, and each refusal image as changed, gzipped |
+| `<row>.tsv` | the row's manifest |
+| `bundle.json`, `images` | image file name -> sha256 of the unpacked image |
+| `bundle.json`, `answers` | question -> answer. The question is a JSON list: `oracle` or `native`, the arguments (`{imgs}` and `{out}` for paths), the image file names, the passphrase line. The answer: `returncode`, `stdout` and `stderr` (latin-1), `sha` (stdout's sha256), `files` (what `export` wrote: escaped path -> sha256). `stdout` is null for a file that `cat` wrote |
+
+A row fails if an image is not the recorded one, before or after the reads, if its manifest is not the committed one, if a
+file is missing, or if a question has no recorded answer. RESULTS says where `bcw.exe` ran. On
+`windows-latest` a pass means "reads the test images on GitHub's Windows Server runner": not desktop Windows, not
+disks, not a mount.
+
 ## Real devices (2026-12-13)
 
 **Safety rule.** Only `scripts/realdev.sh` touches a device. It takes partition *names* (`N`, `nvmeN`), never paths,
@@ -191,3 +211,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-13 | minor | Passphrase-locked rows, `scrypt-huge`, and `dev-encrypted` with content (decision 2026-12-13) |
 | 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |
 | 2026-12-14 | minor | Real devices: the NVMe test drive, only when named, never recorded (decision 2026-12-14) |
+| 2026-12-14 | minor | The bundle: the images with the Linux programs' recorded answers, for a run on Windows (decision 2026-12-14) |

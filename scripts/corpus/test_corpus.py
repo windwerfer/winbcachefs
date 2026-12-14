@@ -5,6 +5,9 @@
 usage: python3 -I scripts/corpus/test_corpus.py
 """
 
+import contextlib
+import gzip
+import io
 import os
 import re
 import stat
@@ -131,6 +134,128 @@ class RunStdin(unittest.TestCase):
 
     def test_a_secret_is_written_to_it(self):
         self.assertEqual(self.stdin(secret=corpus.PASSPHRASE), (True, corpus.PASSPHRASE))
+
+
+class Manifest(unittest.TestCase):
+    def test_it_is_read_as_it_was_generated(self):
+        for kind in ("plain", "names", "empty"):
+            with tempfile.TemporaryDirectory() as d:
+                _, m = corpus.trees.gen(kind, kind, d)
+                self.assertEqual(corpus.trees.read_manifest(os.path.join(d, "manifest.tsv")), m)
+
+
+# A reader of any image: cat prints the image, export writes it to a file.
+READER = """
+import os, shutil, sys
+cmd, img, *rest = sys.argv[1:]
+if cmd == "export":
+    os.makedirs(os.path.join(rest[0], "d"))
+    shutil.copy(img, os.path.join(rest[0], "d", "f"))
+else:
+    sys.stdout.buffer.write(open(img, "rb").read())
+sys.stderr.write("read")
+sys.exit(int(sys.stdin.read() or 0))
+"""
+
+
+class BundleFormat(unittest.TestCase):
+    ROW = "v1.40-plain"
+    ASKED = ((["cat", corpus.IMGS, "x"], b""), (["list", corpus.IMGS], b"4"), (["export", corpus.IMGS, corpus.OUT], b""))
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir = d.name
+        for name, value in (("BUNDLE_ROWS", (self.ROW,)), ("REFUSALS", {"future-major": corpus.REFUSALS["future-major"]})):
+            patch = mock.patch.object(corpus, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.made, self.unpacked, self.path = (os.path.join(d.name, n) for n in ("made", "unpacked", "bundle"))
+        self.row = os.path.join(self.made, self.ROW)
+        _, self.manifest = corpus.generate(self.ROW, self.row)
+        for name in (self.ROW, "future-major"):
+            with open(os.path.join(self.row, name + ".img"), "wb") as f:
+                f.write(b"image \xff " + name.encode())
+        self.program, answers = corpus.Program([sys.executable, "-I", "-c", READER], ":"), {}
+        recorder = corpus.Recorder("native", self.program, answers)
+        self.live = [self.ask(recorder, self.made, *q) for q in self.ASKED]
+        corpus.write_bundle(self.path, self.made, answers)
+
+    def ask(self, program, work, args, key):
+        return program(args, corpus.images_of(self.ROW, os.path.join(work, self.ROW)), key, out=os.path.join(work, "out"))
+
+    def bundle(self):
+        return corpus.Bundle(self.path, self.unpacked)
+
+    def test_round_trip(self):
+        bundle = self.bundle()
+        imgs, m = bundle.row(self.ROW)
+        self.assertEqual(m, self.manifest)
+        self.assertTrue(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW)))
+        for img in (*imgs, bundle.refusal("future-major")):
+            self.assertEqual(corpus.file_sha(img), corpus.file_sha(os.path.join(self.row, os.path.basename(img))))
+
+    def test_the_answers_are_the_program_s(self):
+        recorded = corpus.Recorded("native", self.bundle().answers)
+        cat, listing, export = (self.ask(recorded, self.unpacked, *q) for q in self.ASKED)
+        self.assertEqual([listing, export], self.live[1:])
+        self.assertEqual((listing.returncode, list(export.files)), (4, [b"d/f"]))
+        self.assertEqual((cat.sha, cat.stdout), (self.live[0].sha, None))
+
+    def test_a_question_that_was_not_recorded_is_an_error(self):
+        for name, args, key in (("oracle", *self.ASKED[0]), ("native", ["list", "-R", corpus.IMGS], b""),
+                                ("native", self.ASKED[0][0], b"key")):
+            with self.assertRaisesRegex(RuntimeError, "no recorded answer"):
+                self.ask(corpus.Recorded(name, self.bundle().answers), self.unpacked, args, key)
+
+    def test_a_changed_manifest_byte_is_no_match(self):
+        tsv = os.path.join(self.path, self.ROW + ".tsv")
+        with open(tsv, "rb") as f:
+            text = f.read()
+        with open(tsv, "wb") as f:
+            f.write(text.replace(b"0644", b"0645", 1))
+        _, m = self.bundle().row(self.ROW)
+        self.assertNotEqual(m, self.manifest)
+        self.assertFalse(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW)))
+
+    def test_a_changed_or_cut_image_is_refused(self):
+        img = os.path.join(self.path, "future-major.img.gz")
+        with open(img, "rb") as f:
+            packed = f.read()
+        for bad in (gzip.compress(b"another image"), packed[:-9], b"no gzip"):
+            with open(img, "wb") as f:
+                f.write(bad)
+            os.makedirs(os.path.join(self.unpacked, self.ROW), exist_ok=True)
+            with self.assertRaises(corpus.STOPS):
+                self.bundle().refusal("future-major")
+
+    def check(self):
+        """corpus.py check-bundle's exit code and what it printed, with the stand-in for bcw.exe."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(corpus, "windows", lambda exe: self.program):
+            code = corpus.cmd_check_bundle(self.path, "bcw.exe", os.path.join(self.dir, "results.toml"))
+        return code, out.getvalue()
+
+    def test_a_missing_file_fails_the_check(self):
+        for name in (self.ROW + ".img.gz", self.ROW + ".tsv"):
+            os.rename(os.path.join(self.path, name), os.path.join(self.dir, name))
+            code, out = self.check()
+            os.rename(os.path.join(self.dir, name), os.path.join(self.path, name))
+            self.assertEqual(code, 1)
+            self.assertRegex(out, "FAIL: %s: FileNotFoundError.*%s" % (re.escape(self.ROW), re.escape(name)))
+
+
+WITHOUT_UNIX = """
+import sys
+sys.modules.update(dict.fromkeys(("fcntl", "grp", "pty", "pwd", "resource", "termios", "tty")))
+sys.path.insert(0, sys.argv[1])
+import corpus
+"""
+
+
+class OnWindows(unittest.TestCase):
+    def test_corpus_starts_without_the_unix_modules(self):
+        subprocess.run([sys.executable, "-I", "-c", WITHOUT_UNIX, corpus.HERE], check=True)
 
 
 class RealdevPartitions(unittest.TestCase):

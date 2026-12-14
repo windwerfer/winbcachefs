@@ -12,6 +12,12 @@
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
         without it they are BLOCKED, never passes. --subset builds and checks only the SUBSET
         rows (CI: deterministic, quick, no writer), and every refusal row.
+  corpus.py bundle WORK ORACLE NATIVE DIR
+        check the BUNDLE_ROWS with NATIVE in EXE's place, building what WORK lacks, and write to DIR
+        (new) the images, the manifests and every answer of ORACLE and NATIVE
+  corpus.py check-bundle DIR EXE RESULTS
+        check on those images, with the recorded answers: EXE is the only program that runs, so
+        this works on Windows. Passphrases are not typed at a terminal.
   corpus.py hostile WORK EXE RESULTS [STATE] [--rerun ROW]...   truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
@@ -24,27 +30,30 @@ seed, so they are reproducible without a corpus repository (the unclean row exce
 kill lands varies, so that row is judged against the Linux build, not the generator).
 """
 
+import dataclasses
 import enum
+import gzip
 import hashlib
 import json
 import os
-import pty
-import re
+import platform
 import random
+import re
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
-import termios
 import time
+import typing
+import zlib
 
 sys.dont_write_bytecode = True  # nothing written next to the scripts
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import superblock  # noqa: E402
 import trees  # noqa: E402
-from trees import esc  # noqa: E402
+from trees import esc, unesc  # noqa: E402
 
 LOST_FOUND = b"lost+found"
 
@@ -139,6 +148,7 @@ SPECS = {**ROWS, **DEVICE_ROWS}
 # CI's rows (docs/development.md): each deterministic, needing no writer, and one per code path;
 # the refusal rows are made from v1.40-plain and encrypted.
 SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted")
+BUNDLE_ROWS = SUBSET + ("unclean",)
 
 # Refusal rows (SAFE-5): a copy of a built row's image with its superblock changed. Every command
 # must exit with @code and say @msg, Wine and Linux alike; nothing may hang or crash. A newer minor
@@ -169,11 +179,6 @@ def images_of(row, d):
     if ROWS[row]["devices"] == 1:
         return [os.path.join(d, row + ".img")]
     return [os.path.join(d, "%s-%d.img" % (row, i)) for i in range(ROWS[row]["devices"])]
-
-
-def arg(imgs, wine):
-    """The image argument: member files joined as in PATH, Windows' way under Wine."""
-    return (";" if wine else ":").join(imgs)
 
 
 def generate(row, d):
@@ -255,22 +260,6 @@ def build(row, d, oracle):
     return imgs, m
 
 
-def unesc(s):
-    out, i = bytearray(), 0
-    while i < len(s):
-        if s[i] == "\\":
-            if s[i + 1] == "\\":
-                out += b"\\"
-                i += 2
-            else:
-                out.append(int(s[i + 2:i + 4], 16))
-                i += 4
-        else:
-            out += s[i].encode()
-            i += 1
-    return bytes(out)
-
-
 def parse_listing(text):
     """bcw list -R output -> path (bytes) -> dict."""
     out = {}
@@ -313,6 +302,90 @@ def run(cmd, timeout=600, secret=b""):
     return subprocess.run(cmd, capture_output=True, timeout=timeout, input=secret)
 
 
+ON_WINDOWS = os.name == "nt"
+IMGS, OUT = "{imgs}", "{out}"
+
+
+@dataclasses.dataclass
+class Answer:
+    """What a program did: @sha is its stdout's, @files what it wrote to OUT, path -> sha256."""
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    sha: str
+    files: dict
+
+
+class Program:
+    """A reader of images. In its arguments IMGS stands for the image files, joined by @sep as in
+    PATH or each an argument of its own, and "{name}" for the path given as @name: what it is asked
+    does not depend on where things are."""
+    def __init__(self, cmd, sep=None):
+        self.cmd, self.sep = cmd, sep
+
+    def command(self, args, imgs, **places):
+        places = {"{%s}" % name: [path] for name, path in places.items()}
+        places[IMGS] = imgs if self.sep is None else [self.sep.join(imgs)]
+        return self.cmd + [a for arg in args for a in places.get(arg, [arg])]
+
+    def __call__(self, args, imgs, key=b"", timeout=600, **places):
+        """The answer to @args, the passphrase line @key on stdin; OUT is removed first."""
+        out = places.get("out")
+        if out:
+            shutil.rmtree(out, ignore_errors=True)
+        r = run(self.command(args, imgs, **places), timeout, key)
+        return Answer(r.returncode, r.stdout, r.stderr, sha(r.stdout), file_shas(out) if out else {})
+
+
+def question(name, args, imgs, key):
+    return json.dumps([name, args, [os.path.basename(i) for i in imgs], key.decode()])
+
+
+class Recorder:
+    """@program, its answers kept in @answers as Recorded takes them."""
+    def __init__(self, name, program, answers):
+        self.name, self.program, self.answers = name, program, answers
+
+    def __call__(self, args, imgs, key=b"", timeout=600, **places):
+        a = self.program(args, imgs, key, timeout, **places)
+        # a file that cat wrote is known by its sha256 alone
+        stdout = None if args[0] == "cat" and a.returncode == 0 else a.stdout.decode("latin-1")
+        self.answers[question(self.name, args, imgs, key)] = {
+            "returncode": a.returncode, "stdout": stdout, "stderr": a.stderr.decode("latin-1"), "sha": a.sha,
+            "files": {esc(f): s for f, s in a.files.items()}}
+        return a
+
+
+class Recorded:
+    """The program @name of the recording @answers."""
+    def __init__(self, name, answers):
+        self.name, self.answers = name, answers
+
+    def __call__(self, args, imgs, key=b"", timeout=600, **places):
+        q = question(self.name, args, imgs, key)
+        if q not in self.answers:
+            raise RuntimeError("no recorded answer to %s" % q)
+        a = self.answers[q]
+        return Answer(a["returncode"], None if a["stdout"] is None else a["stdout"].encode("latin-1"),
+                      a["stderr"].encode("latin-1"), a["sha"], {unesc(f): s for f, s in a["files"].items()})
+
+
+class Programs(typing.NamedTuple):
+    """Who reads an image: @windows is bcw.exe; @console: passphrases can be typed at a terminal."""
+    oracle: typing.Callable
+    native: typing.Callable
+    windows: Program
+    console: bool
+
+
+def windows(exe):
+    return Program([exe] if ON_WINDOWS else ["wine", exe], ";")
+
+
+def programs(oracle, native, exe):
+    return Programs(Program([oracle]), Program([native], ":"), windows(exe), True)
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -323,6 +396,13 @@ def file_sha(path):
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def file_shas(d):
+    """path (bytes, "/" between its parts) -> sha256 of every file under @d."""
+    root = os.fsencode(d)
+    paths = [os.path.join(top, f) for top, _, names in os.walk(root) for f in names]
+    return {os.path.relpath(f, root).replace(os.fsencode(os.sep), b"/"): file_sha(f) for f in paths}
 
 
 def compare_generator(t, row, m, listing):
@@ -350,12 +430,12 @@ def compare_generator(t, row, m, listing):
     return ok
 
 
-def check_super(t, row, imgs, oracle, exe):
+def check_super(t, row, imgs, p):
     """bcw's show-super is the oracle's, member by member, down to the oracle's device list."""
-    ws = run(["wine", exe, "show-super", arg(imgs, True)], secret=secret(row))
+    ws = p.windows(["show-super", IMGS], imgs, secret(row))
     want = []
     for img in imgs:
-        o = run([oracle, "show-super", img], secret=secret(row)).stdout.decode().splitlines()
+        o = p.oracle(["show-super", IMGS], [img], secret(row)).stdout.decode().splitlines()
         o = [line for line in o if not line.startswith(ORACLE_HOST_WARNING)]
         k = next((i for i, line in enumerate(o) if re.match(r"Device \d+:", line)), len(o))
         want += o[:k]
@@ -363,95 +443,78 @@ def check_super(t, row, imgs, oracle, exe):
                    "%s: show-super differs from the oracle's" % row)
 
 
-def cat_both(t, row, imgs, native, exe, p, want):
-    a, key = esc(p), secret(row)
-    wc = run(["wine", exe, "cat", arg(imgs, True), a], secret=key)
-    nc = run([native, "cat", arg(imgs, False), a], secret=key)
-    return t.check(wc.returncode == 0 and sha(wc.stdout) == want == sha(nc.stdout),
-                   "%s: cat %r: exit %d, %s" % (row, p, wc.returncode, wc.stderr[-300:]))
+def cat_both(t, row, imgs, p, path, want):
+    wc, nc = (program(["cat", IMGS, esc(path)], imgs, secret(row)) for program in (p.windows, p.native))
+    return t.check(wc.returncode == 0 and wc.sha == want == nc.sha,
+                   "%s: cat %r: exit %d, %s" % (row, path, wc.returncode, wc.stderr[-300:]))
 
 
-def exported(out, files):
-    got = {}
-    for p in files:
-        try:
-            got[p] = file_sha(os.path.join(os.fsencode(out), p))
-        except OSError as e:
-            got[p] = str(e)
-    return got
-
-
-def check_data(t, row, imgs, m, listing, native, exe, work):
+def check_data(t, row, imgs, m, listing, p, work):
     """Every file through export, a sample through cat; Windows against the generator and Linux."""
-    spec, ok = SPECS[row], True
+    spec, good = SPECS[row], True
     out = os.path.join(work, row + ".export")
-    shutil.rmtree(out, ignore_errors=True)
-    we = run(["wine", exe, "export", arg(imgs, True), out], secret=secret(row))
-    files = sorted(p for p, e in m.items() if e["kind"] == "f")
+    we = p.windows(["export", IMGS, OUT], imgs, secret(row), out=out)
+    files = sorted(f for f, e in m.items() if e["kind"] == "f")
     if spec["unclean"]:
         # what the kill left: Windows against Linux, file by file
-        files = sorted(p for p, e in listing.items() if e["kind"] == "f")
-        nout = out + ".native"
-        shutil.rmtree(nout, ignore_errors=True)
-        ne = run([native, "export", arg(imgs, False), nout])
-        ok &= t.check(we.returncode == 0 == ne.returncode, "%s: export exit %d (native %d): %s"
-                      % (row, we.returncode, ne.returncode, we.stderr[-300:]))
-        w, n = exported(out, files), exported(nout, files)
-        ok &= t.check(w == n, "%s: %d of %d exported files differ from Linux's"
-                      % (row, sum(w[p] != n[p] for p in files), len(files)))
-        return ok, None
+        files = sorted(f for f, e in listing.items() if e["kind"] == "f")
+        ne = p.native(["export", IMGS, OUT], imgs, out=out + ".native")
+        good &= t.check(we.returncode == 0 == ne.returncode, "%s: export exit %d (native %d): %s"
+                        % (row, we.returncode, ne.returncode, we.stderr[-300:]))
+        bad = [f for f in files if f not in we.files or we.files[f] != ne.files.get(f)]
+        good &= t.check(not bad, "%s: %d of %d exported files differ from Linux's" % (row, len(bad), len(files)))
+        return good, None
     if not spec["export"]:
         refused = t.check(we.returncode == Exit.NAME and not os.path.exists(out),
                           "%s: export should refuse with exit %d and write nothing: exit %d"
                           % (row, Exit.NAME, we.returncode))
-        for p in files:
-            ok &= cat_both(t, row, imgs, native, exe, p, m[p]["sha256"])
-        return ok, refused
-    ok &= t.check(we.returncode == 0, "%s: export exit %d: %s" % (row, we.returncode, we.stderr[-500:]))
-    got = exported(out, files)
-    for p in files:
-        ok &= t.check(got[p] == m[p]["sha256"], "%s: %r exported %s, generator %s" % (row, p, got[p], m[p]["sha256"]))
-    for p in files[:: max(1, len(files) // 4)]:
-        ok &= cat_both(t, row, imgs, native, exe, p, m[p]["sha256"])
+        for f in files:
+            good &= cat_both(t, row, imgs, p, f, m[f]["sha256"])
+        return good, refused
+    good &= t.check(we.returncode == 0, "%s: export exit %d: %s" % (row, we.returncode, we.stderr[-500:]))
+    for f in files:
+        good &= t.check(we.files.get(f) == m[f]["sha256"], "%s: %r exported %s, generator %s"
+                        % (row, f, we.files.get(f), m[f]["sha256"]))
+    for f in files[:: max(1, len(files) // 4)]:
+        good &= cat_both(t, row, imgs, p, f, m[f]["sha256"])
     if spec["aliases"]:
         # the same files by other cases of their names, through fs/'s casefolded lookup
-        for p in files:
-            s = p.decode()
-            for alias in {s.upper(), s.lower()} - {s}:
-                ok &= cat_both(t, row, imgs, native, exe, alias.encode(), m[p]["sha256"])
-    return ok, None
+        for f in files:
+            s = f.decode()
+            for alias in sorted({s.upper(), s.lower()} - {s}):
+                good &= cat_both(t, row, imgs, p, alias.encode(), m[f]["sha256"])
+    return good, None
 
 
-def check_row(t, row, imgs, m, oracle, native, exe, work):
+def check_row(t, row, imgs, m, p, work):
     spec = SPECS[row]
     res = {"list": True, "hash": True, "super": True, "refused": None, "extra": True}
-    wl = run(["wine", exe, "list", "-R", arg(imgs, True)], secret=secret(row))
-    nl = run([native, "list", "-R", arg(imgs, False)], secret=secret(row))
-    res["list"] &= t.check(wl.returncode == 0, "%s: wine list exit %d: %s" % (row, wl.returncode, wl.stderr[-500:]))
+    wl, nl = (program(["list", "-R", IMGS], imgs, secret(row)) for program in (p.windows, p.native))
+    res["list"] &= t.check(wl.returncode == 0, "%s: list exit %d: %s" % (row, wl.returncode, wl.stderr[-500:]))
     same = mask_fresh(wl.stdout) == mask_fresh(nl.stdout) if spec["empty"] else wl.stdout == nl.stdout
-    res["list"] &= t.check(same and nl.returncode == 0, "%s: wine and native listings differ" % row)
+    res["list"] &= t.check(same and nl.returncode == 0, "%s: the listing differs from the native one" % row)
     listing = parse_listing(wl.stdout.decode()) if wl.returncode == 0 else {}
     res["list"] &= compare_generator(t, row, m, listing)
-    res["super"] = check_super(t, row, imgs, oracle, exe)
-    res["hash"], res["refused"] = check_data(t, row, imgs, m, listing, native, exe, work)
+    res["super"] = check_super(t, row, imgs, p)
+    res["hash"], res["refused"] = check_data(t, row, imgs, m, listing, p, work)
     if spec["unclean"]:
-        r = run([native, "list", arg(imgs, False)])
+        r = p.native(["list", IMGS], imgs)
         res["extra"] &= t.check(b"recovering from unclean shutdown" in r.stderr
                                 and re.search(rb"Journal keys: [1-9]", r.stderr) is not None,
                                 "%s: not opened as unclean with journal keys to overlay" % row)
     if spec["dirents_min"]:
-        r = run([oracle, "list", "-b", "dirents", "-m", "nodes"] + imgs, secret=secret(row))
+        r = p.oracle(["list", "-b", "dirents", "-m", "nodes", IMGS], imgs, secret(row))
         n = r.stdout.count(b"type btree_ptr")
         res["extra"] &= t.check(n >= spec["dirents_min"], "%s: dirents in %d btree nodes, want %d or more"
                                 % (row, n, spec["dirents_min"]))
     return res
 
 
-def check_extents(t, row, imgs, oracle):
+def check_extents(t, row, imgs, p):
     """The image really holds the extents the row is named for."""
     good = True
     if SPECS[row]["extents"]:
-        r = run([oracle, "list", "-b", "extents"] + imgs, secret=secret(row))
+        r = p.oracle(["list", "-b", "extents", IMGS], imgs, secret(row))
         for want in SPECS[row]["extents"]:
             good &= t.check(re.search(want, r.stdout) is not None, "%s: no extent shows %r" % (row, want))
     return good
@@ -460,7 +523,9 @@ def check_extents(t, row, imgs, oracle):
 def type_passphrases(cmd, lines, timeout=120):
     """@cmd on a terminal of its own (under Wine, Wine's console on it), each of @lines typed at a
     prompt of its own once the terminal's echo is off (Wine turns it off as the read begins, after
-    the prompt): its exit code, its stdout (a pipe) and all the terminal showed."""
+    the prompt): its exit code, its stdout (a pipe) and all the terminal showed. Unix only."""
+    import pty
+    import termios
     terminal, stdio = pty.openpty()
     p = subprocess.Popen(cmd, stdin=stdio, stdout=subprocess.PIPE, stderr=stdio, start_new_session=True)
     shown, typed, deadline = b"", 0, time.monotonic() + timeout
@@ -483,11 +548,11 @@ def type_passphrases(cmd, lines, timeout=120):
         os.close(terminal)
 
 
-def check_console(t, row, imgs, native, exe):
+def check_console(t, row, imgs, p):
     """At a terminal: asked again after a wrong passphrase, nothing typed is shown, then opened."""
     wrong, good, outs = b"wrong " + PASSPHRASE, True, []
-    for name, cmd in (("wine", ["wine", exe, "list", arg(imgs, True)]), ("native", [native, "list", arg(imgs, False)])):
-        code, out, shown = type_passphrases(cmd, [wrong, PASSPHRASE])
+    for name, program in (("wine", p.windows), ("native", p.native)):
+        code, out, shown = type_passphrases(program.command(["list", IMGS], imgs), [wrong, PASSPHRASE])
         outs.append(out)
         good &= t.check(code == 0 and out and shown.count(b"Enter passphrase:") == 2
                         and shown.count(b"incorrect passphrase") == 1, "%s: %s at a terminal: exit %s" % (row, name, code))
@@ -495,47 +560,45 @@ def check_console(t, row, imgs, native, exe):
     return good & t.check(outs[0] == outs[1], "%s: the listings read at a terminal differ" % row)
 
 
-def check_locked(t, row, imgs, oracle, native, exe, work):
+def check_locked(t, row, imgs, p, work):
     """Without the passphrase, or with a wrong one, every command is refused by exit code and in
     words, as the oracle's show-super refuses; with it in a file, the filesystem opens. No output
     holds the passphrase."""
-    out, files = os.path.join(work, row + ".locked"), {}
+    files = {}
     for name, line in (("right", PASSPHRASE), ("wrong", b"wrong " + PASSPHRASE)):
         files[name] = os.path.join(work, name + ".passphrase")
         with open(files[name], "wb") as f:
             f.write(line)
     good, seen = True, []
 
-    def both(cmd, options, key):
-        w = run(["wine", exe] + [c.format(imgs=arg(imgs, True)) for c in cmd] + options, secret=key)
-        n = run([native] + [c.format(imgs=arg(imgs, False)) for c in cmd] + options, secret=key)
+    def both(cmd, key):
+        w, n, out = run_both(cmd, imgs, os.path.join(work, row + ".locked"), p, key, timeout=600, **files)
         seen.extend((w.stdout, w.stderr, n.stdout, n.stderr))
-        return w, n
+        return w, n, out
 
     for what, options, key, msg in (
             ("no passphrase", [], b"", b"no_encryption_key"),
             ("a wrong passphrase", [], b"wrong " + PASSPHRASE, b"ENOKEY_passphrase_rejected"),
-            ("a wrong passphrase file", ["--passphrase-file", files["wrong"]], b"", b"incorrect passphrase")):
-        for cmd in (["show-super", "{imgs}"], ["list", "-R", "{imgs}"], ["cat", "{imgs}", "any"],
-                    ["export", "{imgs}", out]):
-            w, n = both(cmd, options, key)
+            ("a wrong passphrase file", ["--passphrase-file", "{wrong}"], b"", b"incorrect passphrase")):
+        for cmd in (["show-super", IMGS], ["list", "-R", IMGS], ["cat", IMGS, "any"], ["export", IMGS, OUT]):
+            w, n, out = both(cmd + options, key)
             good &= t.check(w.returncode == Exit.OPEN == n.returncode and not w.stdout and not os.path.exists(out)
                             and msg in w.stderr,
                             "%s: %s, %s: exit %d (native %d), want %d and %r"
                             % (row, cmd[0], what, w.returncode, n.returncode, Exit.OPEN, msg))
     for what, key, msg in (("no passphrase", b"", b"no_encryption_key"),
                            ("a wrong passphrase", b"wrong " + PASSPHRASE, b"ENOKEY_passphrase_rejected")):
-        o = run([oracle, "show-super"] + imgs, secret=key)
+        o = p.oracle(["show-super", IMGS], imgs, key)
         good &= t.check(o.returncode != 0 and msg in o.stderr, "%s: the oracle's show-super, %s: exit %d"
                         % (row, what, o.returncode))
-    w, n = both(["list", "-R", "{imgs}"], ["--passphrase-file", files["right"]], b"")
+    w, n, _ = both(["list", "-R", IMGS, "--passphrase-file", "{right}"], b"")
     good &= t.check(w.returncode == 0 == n.returncode and w.stdout and w.stdout == n.stdout,
                     "%s: list with a passphrase file: exit %d (native %d)" % (row, w.returncode, n.returncode))
     return good & t.check(not any(PASSPHRASE.strip() in s for s in seen), "%s: the passphrase was printed" % row)
 
 
 def write_results(path, values, comment):
-    with open(path, "w") as f:
+    with open(path, "w", newline="\n") as f:
         f.write("# Written by scripts/corpus/corpus.py; do not edit. Floors: scorecard/floors.toml.\n")
         f.write("# %s\n" % comment)
         for k, v in values.items():
@@ -557,53 +620,38 @@ def manifest_matches(row, d):
     return False
 
 
-def run_both(cmd, base, native, exe):
-    """@cmd by bcw.exe under Wine and by bcw on Linux, each with an export directory of its own in
-    place of "{out}", absent before: both results, and Wine's directory."""
-    outs, results = (base + ".wine.out", base + ".native.out"), []
-    for out, program in zip(outs, (["wine", exe], [native])):
-        shutil.rmtree(out, ignore_errors=True)
-        results.append(run(program + [c.format(out=out) for c in cmd], timeout=120))
-    return (*results, outs[0])
+def run_both(args, imgs, base, p, key=b"", timeout=120, **places):
+    """@args by bcw.exe and by bcw on Linux, each with an export directory of its own as OUT: both
+    answers, and bcw.exe's directory."""
+    out = base + ".wine.out"
+    w = p.windows(args, imgs, key, timeout, out=out, **places)
+    return w, p.native(args, imgs, key, timeout, out=base + ".native.out", **places), out
 
 
-def check_refusals(t, work, native, exe, counts):
-    """SAFE-5: future versions and unknown incompatible features refused, never read; a newer
-    compatible minor version read; a damaged superblock flag an error, not a hang."""
-    for name, (base, change, code, msg, key) in REFUSALS.items():
-        src = images_of(base, os.path.join(work, base))[0]
-        if not os.path.exists(src):
-            t.check(False, "%s: %s was not built" % (name, src))
-            continue
-        img = os.path.join(work, base, name + ".img")
-        shutil.copyfile(src, img)
-        try:
-            change(img)
-        except ValueError as e:
-            t.check(False, "%s: %s is not a built image: %s" % (name, src, e))
-            continue
-        before = file_sha(img)
-        good = True
-        for cmd in (["list", "-R", img], ["cat", img, "files/size-1.bin"], ["export", img, "{out}"]):
-            w, n, out = run_both(cmd, img, native, exe)
-            good &= t.check(w.returncode == code == n.returncode and re.search(msg, w.stderr) is not None
-                            and (code == 0 or not os.path.exists(out)),
-                            "%s: %s: exit %d (native %d), want %d and %r: %s"
-                            % (name, cmd[0], w.returncode, n.returncode, code, msg, w.stderr[-300:]))
-        good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
-        counts[key] += good
-        print("%-14s %s %s" % (name, "refused" if code else "read", ok(good)))
+def check_refusal(t, name, img, p):
+    _, _, code, msg, _ = REFUSALS[name]
+    before = file_sha(img)
+    good = True
+    for cmd in (["list", "-R", IMGS], ["cat", IMGS, "files/size-1.bin"], ["export", IMGS, OUT]):
+        w, n, out = run_both(cmd, [img], img, p)
+        good &= t.check(w.returncode == code == n.returncode and re.search(msg, w.stderr) is not None
+                        and (code == 0 or not os.path.exists(out)),
+                        "%s: %s: exit %d (native %d), want %d and %r: %s"
+                        % (name, cmd[0], w.returncode, n.returncode, code, msg, w.stderr[-300:]))
+    good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
+    print("%-14s %s %s" % (name, "refused" if code else "read", ok(good)))
+    return good
 
 
-def check_limits(t, work, native, exe, counts):
+def check_limits(t, work, p, counts):
     """The output cap (bcw --max-output): over it, cat and export exit 8 and write nothing."""
     imgs = images_of("v1.40-plain", os.path.join(work, "v1.40-plain"))
     if not t.check(os.path.exists(imgs[0]), "output limit: %s was not built" % imgs[0]):
         return
     good = True
-    for cmd in (["cat", "--max-output", "1", imgs[0], "files/size-4096.bin"],
-                ["export", "--max-output", "1", imgs[0], "{out}"]):
-        w, n, out = run_both(cmd, imgs[0] + ".limit", native, exe)
+    for cmd in (["cat", "--max-output", "1", IMGS, "files/size-4096.bin"],
+                ["export", "--max-output", "1", IMGS, OUT]):
+        w, n, out = run_both(cmd, imgs, imgs[0] + ".limit", p)
         good &= t.check(w.returncode == Exit.TOO_BIG == n.returncode and not w.stdout and not os.path.exists(out)
                         and b"output limit" in w.stderr,
                         "output limit: %s: exit %d (native %d), want %d and nothing written: %s"
@@ -612,61 +660,171 @@ def check_limits(t, work, native, exe, counts):
     print("%-14s %s" % ("output-limit", ok(good)))
 
 
-def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS)):
-    t = Tally()
+class Built:
+    """The images, built in @work by @oracle, the writer rows by @writer; with @reuse those that are
+    there already are taken as they are."""
+    def __init__(self, work, oracle, writer=None, reuse=False):
+        self.work, self.oracle, self.writer, self.reuse = work, oracle, writer, reuse
+
+    def row(self, row):
+        d = os.path.join(self.work, row)
+        os.makedirs(d, exist_ok=True)
+        imgs = images_of(row, d)
+        if self.reuse and all(map(os.path.exists, imgs)):
+            return imgs, generate(row, d)[1]
+        return build(row, d, self.writer if ROWS[row]["writer"] else self.oracle)
+
+    def refusal(self, name):
+        base, change = REFUSALS[name][:2]
+        img = refusal_image(name, self.work)
+        shutil.copyfile(images_of(base, os.path.join(self.work, base))[0], img)
+        change(img)
+        return img
+
+
+def refusal_image(name, work):
+    return os.path.join(work, REFUSALS[name][0], name + ".img")
+
+
+class Bundle:
+    """The images of the bundle @path, unpacked in @work, and its recorded answers."""
+    def __init__(self, path, work):
+        self.path, self.work = path, work
+        with open(os.path.join(path, "bundle.json")) as f:
+            content = json.load(f)
+        self.images, self.answers = content["images"], content["answers"]
+
+    def unpack(self, img):
+        name = os.path.basename(img)
+        try:
+            with gzip.open(os.path.join(self.path, name + ".gz")) as src, open(img, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1 << 20)
+        except (EOFError, zlib.error) as e:
+            raise RuntimeError("%s.gz: %s" % (name, e)) from e
+        if file_sha(img) != self.images.get(name):
+            raise RuntimeError("%s is not the image the answers were recorded from" % name)
+        return img
+
+    def row(self, row):
+        d = os.path.join(self.work, row)
+        os.makedirs(d)
+        manifest = os.path.join(d, "manifest.tsv")
+        shutil.copyfile(os.path.join(self.path, row + ".tsv"), manifest)
+        return [self.unpack(i) for i in images_of(row, d)], trees.read_manifest(manifest)
+
+    def refusal(self, name):
+        return self.unpack(refusal_image(name, self.work))
+
+
+def write_bundle(path, work, answers):
+    """DIR of `corpus.py bundle` (docs/contracts/test-images.md, "The bundle")."""
+    os.makedirs(path)
+    images = [i for row in BUNDLE_ROWS for i in images_of(row, os.path.join(work, row))]
+    images += [refusal_image(name, work) for name in REFUSALS]
+    for img in images:
+        with open(img, "rb") as src, gzip.open(os.path.join(path, os.path.basename(img) + ".gz"), "wb") as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+    for row in BUNDLE_ROWS:
+        shutil.copyfile(os.path.join(work, row, "manifest.tsv"), os.path.join(path, row + ".tsv"))
+    with open(os.path.join(path, "bundle.json"), "w") as f:
+        json.dump({"images": {os.path.basename(i): file_sha(i) for i in images}, "answers": answers}, f, indent=1)
+
+
+# what stops one row or refusal, and fails it, but not the run
+STOPS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
+
+
+def check_images(t, rows, source, p, work):
+    """Every check of @rows, the refusals and the output limit on @source's images: the counts."""
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0, "images_unchanged": 0, "old_version_rows": 0,
               "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0, "encrypted_rows": 0,
               "refused_future": 0, "future_compatible_read": 0,
               "refused_damaged": 0, "output_limited": 0}
     for row in rows:
-        spec = ROWS[row]
-        d = os.path.join(work, row)
-        os.makedirs(d, exist_ok=True)
-        maker = oracle
-        if spec["writer"]:
-            if not writer:
-                counts["blocked_rows"] += 1
-                print("%-14s BLOCKED: no corpus writer given (scripts/corpus/build-writer.sh)" % row)
-                continue
-            maker = writer
         try:
-            imgs, m = build(row, d, maker)
-        except (subprocess.CalledProcessError, RuntimeError) as e:
-            t.check(False, "%s: %s could not build the image: %s" % (row, maker, e))
-            continue
-        counts["images"] += 1
-        t.check(manifest_matches(row, d), "%s: the generated manifest differs from scripts/corpus/manifests/%s"
-                % (row, row))
-        held = check_extents(t, row, imgs, oracle)
-        counts["compressed_rows_verified"] += held and any(b"compress" in e for e in spec["extents"])
-        before = [file_sha(i) for i in imgs]
-        r = check_row(t, row, imgs, m, oracle, native, exe, work)
-        if spec["locked"]:
-            r["extra"] &= held & check_locked(t, row, imgs, oracle, native, exe, d)
-            r["extra"] &= check_console(t, row, imgs, native, exe)
-        unchanged = t.check([file_sha(i) for i in imgs] == before, "%s: the reads changed the image" % row)
-        counts["images_unchanged"] += unchanged
-        counts["list_match"] += r["list"]
-        counts["hash_match"] += r["hash"]
-        counts["show_super_match"] += r["super"]
-        counts["refused_correctly"] += bool(r["refused"])
-        whole = r["list"] and r["hash"] and r["super"] and r["extra"] and unchanged
-        for flag, key in (("empty", "old_version_rows"), ("unclean", "unclean_rows"), ("aliases", "casefold_rows"),
-                          ("dirents_min", "big_dir_rows"), ("locked", "encrypted_rows")):
-            counts[key] += bool(spec[flag]) and whole
-        counts["multi_device_rows"] += spec["devices"] > 1 and whole
-        print("%-14s list %s  data %s  show-super %s  unchanged %s%s" % (
-            row, ok(r["list"]), ok(r["hash"]), ok(r["super"] and r["extra"]), ok(unchanged),
-            "" if r["refused"] is None else "  export refused %s" % ok(r["refused"])))
-    check_refusals(t, work, native, exe, counts)
-    check_limits(t, work, native, exe, counts)
+            imgs, m = source.row(row)
+            counts["images"] += 1
+            check_image(t, row, imgs, m, p, os.path.join(work, row), counts)
+        except STOPS as e:
+            t.check(False, "%s: %s: %s" % (row, type(e).__name__, e))
+    for name, spec in REFUSALS.items():
+        try:
+            counts[spec[-1]] += check_refusal(t, name, source.refusal(name), p)
+        except STOPS as e:
+            t.check(False, "%s: %s: %s" % (name, type(e).__name__, e))
+    check_limits(t, work, p, counts)
     counts["checks"], counts["passes"] = t.checks, t.passes
-    write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
+    return counts
+
+
+def check_image(t, row, imgs, m, p, d, counts):
+    spec = ROWS[row]
+    t.check(manifest_matches(row, d), "%s: the manifest differs from scripts/corpus/manifests/%s" % (row, row))
+    held = check_extents(t, row, imgs, p)
+    counts["compressed_rows_verified"] += held and any(b"compress" in e for e in spec["extents"])
+    before = [file_sha(i) for i in imgs]
+    r = check_row(t, row, imgs, m, p, d)
+    if spec["locked"]:
+        r["extra"] &= held & check_locked(t, row, imgs, p, d)
+        if p.console:
+            r["extra"] &= check_console(t, row, imgs, p)
+    unchanged = t.check([file_sha(i) for i in imgs] == before, "%s: the reads changed the image" % row)
+    counts["images_unchanged"] += unchanged
+    counts["list_match"] += r["list"]
+    counts["hash_match"] += r["hash"]
+    counts["show_super_match"] += r["super"]
+    counts["refused_correctly"] += bool(r["refused"])
+    whole = r["list"] and r["hash"] and r["super"] and r["extra"] and unchanged
+    for flag, key in (("empty", "old_version_rows"), ("unclean", "unclean_rows"), ("aliases", "casefold_rows"),
+                      ("dirents_min", "big_dir_rows"), ("locked", "encrypted_rows")):
+        counts[key] += bool(spec[flag]) and whole
+    counts["multi_device_rows"] += spec["devices"] > 1 and whole
+    print("%-14s list %s  data %s  show-super %s  unchanged %s%s" % (
+        row, ok(r["list"]), ok(r["hash"]), ok(r["super"] and r["extra"]), ok(unchanged),
+        "" if r["refused"] is None else "  export refused %s" % ok(r["refused"])), flush=True)
+
+
+def report(t, counts):
+    """The counts and the first failures, printed; the exit code."""
     print("images %d, checks %d, passes %d" % (counts["images"], t.checks, t.passes))
     for f in t.failures[:40]:
         print("FAIL:", f)
     return 0 if not t.failures else 1
+
+
+def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS)):
+    blocked = [row for row in rows if ROWS[row]["writer"] and not writer]
+    for row in blocked:
+        print("%-14s BLOCKED: no corpus writer given (scripts/corpus/build-writer.sh)" % row)
+    t = Tally()
+    counts = check_images(t, [row for row in rows if row not in blocked], Built(work, oracle, writer),
+                          programs(oracle, native, exe), work)
+    counts["blocked_rows"] = len(blocked)
+    write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
+    return report(t, counts)
+
+
+def cmd_bundle(work, oracle, native, path):
+    t, answers = Tally(), {}
+    linux = Program([native], ":")
+    p = Programs(Recorder("oracle", Program([oracle]), answers), Recorder("native", linux, answers), linux, False)
+    code = report(t, check_images(t, BUNDLE_ROWS, Built(work, oracle, reuse=True), p, work))
+    if code == 0:
+        write_bundle(path, work, answers)
+    return code
+
+
+def cmd_check_bundle(path, exe, results):
+    t = Tally()
+    with tempfile.TemporaryDirectory() as work:
+        bundle = Bundle(path, work)
+        p = Programs(Recorded("oracle", bundle.answers), Recorded("native", bundle.answers), windows(exe), False)
+        counts = check_images(t, BUNDLE_ROWS, bundle, p, work)
+    where = "on " + platform.platform() if ON_WINDOWS else "under Wine"
+    write_results(results, counts, "check-bundle: bcw.exe %s vs the generator and the recorded answers of bcw on "
+                                   "Linux and the oracle" % where)
+    return report(t, counts)
 
 
 def ok(b):
@@ -702,10 +860,9 @@ def mutate(src, dst, how):
 def hostile_one(exe, imgs, scratch, timeout, key):
     """'clean', or 'crash'/'hang' and what was seen."""
     out = os.path.join(scratch, "out")
-    for cmd in (["list", "-R", arg(imgs, True)], ["export", arg(imgs, True), out]):
-        shutil.rmtree(out, ignore_errors=True)
+    for cmd in (["list", "-R", IMGS], ["export", IMGS, OUT]):
         try:
-            r = run(["wine", exe] + cmd, timeout=timeout, secret=key)
+            r = windows(exe)(cmd, imgs, key, timeout, out=out)
         except subprocess.TimeoutExpired as e:
             subprocess.run(["wineserver", "-k"], capture_output=True)
             return "hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr))
@@ -803,6 +960,10 @@ def main(argv):
         return cmd_check(*argv[2:], rows=SUBSET)
     if len(argv) in (6, 7) and argv[0] == "check":
         return cmd_check(*argv[1:])
+    if argv[:1] == ["bundle"] and len(argv) == 5:
+        return cmd_bundle(*argv[1:])
+    if argv[:1] == ["check-bundle"] and len(argv) == 4:
+        return cmd_check_bundle(*argv[1:])
     if argv[:1] == ["hostile"]:
         rest, rerun, args = [], [], iter(argv)
         for a in args:

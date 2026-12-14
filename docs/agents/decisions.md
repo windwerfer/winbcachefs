@@ -455,3 +455,11 @@ Point 5 of the cleanup plan's decisions (2026-12-13), finished. In the append-on
 pointed at one, were replaced by a neutral word, and nothing else in an old entry was changed. The
 briefs that asked for the search, `prompts/cleanup-a.md` and `prompts/cleanup-review.md`, keep the list. Old
 commits keep the names.
+
+## 2026-12-14 (adopted under the C3 brief): images reach Windows as a bundle with recorded answers
+
+Point 9 of the cleanup plan. The Windows runner cannot make the images (the oracle is Linux-only) and git may not hold
+them, so the Linux job `port-corpus` hands them over as an artifact, with what the oracle and bcw on Linux answered:
+[test-images](../contracts/test-images.md#the-bundle). One set of comparisons serves both: `corpus.py` asks
+"programs", which run or are read from the recording. The results stay out of `scorecard/corpus-results.toml`, whose
+counts are Wine's. The Windows jobs do not gate until they have run ([G17](../gaps.md#g17-known-ci-exceptions)).

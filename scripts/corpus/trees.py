@@ -153,6 +153,22 @@ def esc(b):
     return "".join(chr(c) if 0x21 <= c < 0x7f and c != 0x5c else "\\x%02x" % c for c in b)
 
 
+def unesc(s):
+    out, i = bytearray(), 0
+    while i < len(s):
+        if s[i] == "\\":
+            if s[i + 1] == "\\":
+                out += b"\\"
+                i += 2
+            else:
+                out.append(int(s[i + 2:i + 4], 16))
+                i += 4
+        else:
+            out += s[i].encode()
+            i += 1
+    return bytes(out)
+
+
 def write_manifest(m, path):
     with open(path, "w") as f:
         f.write("# path\tkind\tperm\tsize\tmtime\tsha256\ttarget (bytes as \\xHH)\n")
@@ -160,6 +176,19 @@ def write_manifest(m, path):
             e = m[p]
             f.write("%s\t%s\t%04o\t%d\t%s\t%s\t%s\n" % (esc(p), e["kind"], e["perm"], e["size"], e["mtime"],
                                                        e["sha256"], esc(e["target"]) if e["target"] else "-"))
+
+
+def read_manifest(path):
+    """What write_manifest() wrote there, as manifest() gave it."""
+    out = {}
+    with open(path) as f:
+        for line in f:
+            if line.startswith("# "):
+                continue
+            p, kind, perm, size, mtime, sha256, target = line.rstrip("\n").split("\t")
+            out[unesc(p)] = {"kind": kind, "perm": int(perm, 8), "size": int(size), "mtime": mtime,
+                             "sha256": sha256, "target": unesc(target) if kind == "l" else None}
+    return out
 
 
 def gen(row, kind, d):
