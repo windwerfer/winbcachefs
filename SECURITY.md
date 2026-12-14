@@ -44,8 +44,8 @@ belong upstream at [koverstreet/bcachefs-tools](https://github.com/koverstreet/b
   token or private key.
 - **Disks.** The reader opens everything read-only, and the Windows backend refuses
   every write ([SAFE-1](docs/scorecard.md#safety-and-hardening)). One test script,
-  `scripts/realdev.sh`, does write: it formats the whitelisted partitions of one
-  dedicated test card with the Linux tools. Nothing else in this repository writes to a
+  `scripts/realdev.sh`, does write: it formats the whitelisted partitions of two
+  dedicated test drives with the Linux tools. Nothing else in this repository writes to a
   block device.
 - **Hostile images.** bcachefs images are untrusted input: a malformed image must
   produce an error, never a crash or memory corruption. What has been run, under

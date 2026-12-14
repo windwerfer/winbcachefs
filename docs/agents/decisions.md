@@ -435,3 +435,15 @@ series" instead of "patch 0001"; [layout](layout.md#the-shape-of-the-series) lis
 The history was rewritten to `Thomas Barth`, and no patch or commit has the agents' former name. Its row in
 `xtask/src/hygiene.rs`, the time limit only it had, and their test are gone. Supersedes the sentence in point 8 of the
 cleanup plan's decisions that kept it valid.
+
+## 2026-12-14 (adopted): a second, hot-pluggable test drive for speed and TRIM
+
+On the owner's decision (Thomas, 2026-12-14): the Samsung PM981 256 GB (MZVLB256HAHQ) in a JMicron JMS583 USB
+enclosure is a whitelisted second test drive, for speed comparisons and TRIM tests. He runs
+`.devcontainer/host/install-nvme-testdrive.sh`, which wipes it. Destructive I/O is allowed on its test
+partitions only (`/dev/bcw-hot/nvmeN`), taken from `.devcontainer/testdrive.sh path nvme` and through
+`scripts/realdev.sh`, which uses them only when they are named. The SD card remains the correctness drive:
+its setup, its numbering and what `realdev.sh run` does by default are unchanged. The container must
+start without the NVMe drive. Mechanism and open proofs: [nvme-testdrive](nvme-testdrive.md). Extends
+"real-device tests on the dedicated test partitions" and "`scripts/realdev.sh` hands out device paths"
+(both 2026-12-13): a partition is now named by `N` or `nvmeN`.

@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (a second whitelisted test drive, only when named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -108,11 +108,15 @@ floor lowered from the previous commit, fails).
 
 ## Real devices (2026-12-13)
 
-**Safety rule.** Only `scripts/realdev.sh` touches a device. It takes partition *numbers*, never paths,
+**Safety rule.** Only `scripts/realdev.sh` touches a device. It takes partition *names* (`N`, `nvmeN`), never paths,
 resolves them through `.devcontainer/testdrive.sh`, and refuses anything that is not a whitelisted
-`/dev/bcachefs-testN` partition on USB, or a run outside the dev container (`realdev.sh selftest` shows
+`/dev/bcachefs-testN` or `/dev/bcw-hot/nvmeN` partition on USB, or a run outside the dev container (`realdev.sh selftest` shows
 the refusals). The only writer is the Linux oracle's (for lz4 the corpus writer's) `bcachefs format`,
 which **erases** the partition, and for `dev-encrypted` its `set-passphrase`. Never `dd`, `wipefs`, `mkfs` or discard.
+
+The SD card is the correctness drive: every case runs on it, and only its results are recorded. The NVMe
+drive (decision 2026-12-14, [how it works](../agents/nvme-testdrive.md)) is for speed and TRIM tests; a case
+runs there only with `--on nvme1,...`. Its trimmed blocks need not read as zeros: no test may assume zeros.
 
 `scripts/realdev.sh run` formats each case of `corpus.py`'s `DEVICE_ROWS` on real partitions and then
 compares `bcw.exe` under Wine, reading the device, exactly as `check` does for an image. The trees are
@@ -186,3 +190,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-13 | minor | Real devices: the safety rule, the cases, the unchanged-device evidence (decision 2026-12-13) |
 | 2026-12-13 | minor | Passphrase-locked rows, `scrypt-huge`, and `dev-encrypted` with content (decision 2026-12-13) |
 | 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |
+| 2026-12-14 | minor | Real devices: the NVMe test drive, only when named, never recorded (decision 2026-12-14) |

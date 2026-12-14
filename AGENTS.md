@@ -50,6 +50,7 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
 | [docs/agents/decisions.md](docs/agents/decisions.md) | frozen decisions; do not reopen them without a new entry |
 | [docs/agents/glossary.md](docs/agents/glossary.md) | words we use precisely |
 | [docs/agents/layout.md](docs/agents/layout.md) | two-tree layout, rebase, what may be patched |
+| [docs/agents/nvme-testdrive.md](docs/agents/nvme-testdrive.md) | the second real test drive: how it is plugged in, what is proved |
 | [docs/agents/claude-loop.md](docs/agents/claude-loop.md) | how sessions are run and verified |
 | [docs/development.md](docs/development.md) | commands: build, test, regenerate, check upstream facts |
 | [docs/hardening.md](docs/hardening.md), [docs/performance.md](docs/performance.md) | hostile-image rules; how a number may be measured |
@@ -72,6 +73,9 @@ upstream bcachefs-tools (and Linux bcachefs documentation) is required.
    only from `.devcontainer/testdrive.sh path` (never a hand-typed
    device) and only through `scripts/realdev.sh`. Formatting them is
    allowed; no other device is, and our own reader never writes to one.
+   Since 2026-12-14 this covers the partitions `/dev/bcw-hot/nvmeN` of
+   the hot-pluggable NVMe test drive (speed and TRIM tests), from
+   `testdrive.sh path nvme`, through the same script, and only when named.
 2. **Keep the upstream diff small and rebasable.** Windows behaviour
    goes in `os/windows_user/`. The only expected edits *outside* that
    directory are a `cfg` path hook (see layout) and, if unavoidable,

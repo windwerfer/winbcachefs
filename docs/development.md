@@ -121,6 +121,16 @@ scripts/realdev.sh run dev-encrypted            # one case: erases partition 4 o
 scripts/realdev.sh run --full-hash dev-plain    # one case, the whole partition hashed before and after
 ```
 
+These are the SD card's partitions. The hot-pluggable NVMe drive ([how it works](agents/nvme-testdrive.md)) is
+used only when named, and its results are printed, not recorded:
+
+```sh
+.devcontainer/testdrive.sh nvme --strict               # plugged in? USB 3? TRIM on? opens no device
+scripts/realdev.sh run --on nvme1 dev-plain            # erases nvme1
+scripts/realdev.sh run --on nvme1,nvme2,nvme3 dev-ec   # a case takes the first as many as it needs
+.devcontainer/host/test-nvme-testdrive.sh              # tests of the drive's scripts; no device, no root
+```
+
 ## Checking upstream facts
 
 Every upstream fact in the docs names the file and SHA it was read at. To re-check after a rebase:

@@ -16,3 +16,12 @@ Test drive: put in a DEDICATED drive (USB SSD or SD card), then on the host:
 folder (`/mnt/vm/data` on the host, `/vm` in the container); partitions 2..N appear as `/dev/bcachefs-test2`
 .. `N`. Rebuild the container afterwards; it only starts while the drive is plugged in.
 Use `testdrive.sh path` to get the test partitions. Your system disk stays inaccessible.
+
+Second test drive, hot-pluggable (a PM981 NVMe in a USB enclosure, for speed and TRIM tests; the container
+starts with or without it): on the host,
+`sudo bash .devcontainer/host/install-nvme-testdrive.sh /dev/sdX [SIZE...]` (WIPES it; default four
+partitions of 50G), then rebuild the container once. Its partitions are `/dev/bcw-hot/nvme1` .. `N` while it
+is plugged in: `testdrive.sh nvme` shows it, `testdrive.sh path nvme` lists them. `--uninstall` in place of the
+device undoes the setup. Until the script has run, devcontainer.json does not mount the directory; do not add
+the line by hand, podman refuses to start with a missing source.
+[How it works](../docs/agents/nvme-testdrive.md).
