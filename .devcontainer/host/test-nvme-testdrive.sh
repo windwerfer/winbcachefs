@@ -10,6 +10,8 @@ source "$HERE/bcw-hot-node"
 
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+NVME_DIR=$T/nodes # a real drive may be plugged in, with the numbers used below
+mkdir "$NVME_DIR"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 refuses() { if ("$@") >/dev/null 2>&1; then fail "accepted: $*"; fi; }
 is() { [ "$2" = "$3" ] || fail "$1: '$2', not '$3'"; }
