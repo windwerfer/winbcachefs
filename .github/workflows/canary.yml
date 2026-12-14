@@ -1,8 +1,9 @@
 name: Canary
 
 # Nightly and non-blocking: does the patch series still apply on upstream
-# master, and does the engine still check for windows-gnu? Gates nothing: a
-# failed canary is a warning, the run stays green. The result and its reason are
+# master, does the engine still check for windows-gnu and pass its tests under
+# Wine, and which of the files the port reuses changed? Gates nothing: a failed
+# canary is a warning, the other two jobs may fail, the run stays green. The result and its reason are
 # in the job summary and the canary-result artifact, which the manager records into
 # scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. This job
 # never pushes.
@@ -57,3 +58,52 @@ jobs:
           path: canary.txt
           if-no-files-found: warn
           retention-days: 30
+
+  # What changed in the files a compile error does not cover. The list of files
+  # comes from a build at the pin, so it is there when master does not build.
+  reused:
+    name: Reused files, pin to master
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        run: scripts/apply-patches.sh
+      - uses: ./.github/actions/setup-port
+        with:
+          windows: true
+          cache: false
+      - name: Build for windows-gnu at the pin
+        working-directory: bcachefs-tools
+        run: cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
+      - name: Changes since the pin
+        run: |
+          pin=$(sed -n 's/^sha=//p' UPSTREAM)
+          git -C bcachefs-tools fetch -q --unshallow origin master
+          cargo xtask reused "$pin" "$(git -C bcachefs-tools rev-parse FETCH_HEAD)"
+
+  # A change of behaviour compiles: the engine's tests on master find it.
+  wine:
+    name: Engine tests on upstream master under Wine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on upstream master
+        run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
+      - uses: ./.github/actions/setup-port
+        with:
+          windows: true
+          wine: true
+          cache: false
+      # master may want newer entries than the series' lockfile has, as in canary.sh
+      - name: Update the lockfile where master needs it
+        working-directory: bcachefs-tools
+        run: cargo metadata --format-version 1 > /dev/null
+      - name: Engine and console tests under Wine
+        run: scripts/port-tests.sh wine

@@ -34,6 +34,7 @@ cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base-dir DIR (a checkout) marks the new ones
 scripts/unsafe-report.sh BASE  # CI's report: the series applied at HEAD and at BASE (fetches upstream)
 cargo xtask port-status        # is bcachefs-tools/ present?
+cargo xtask reused OLD NEW     # upstream's changes to the files the port reuses or follows
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
 scripts/run-gated.sh NAME FILE # start a briefed Claude session (usage gate + in-session watchdog)
@@ -73,7 +74,9 @@ failed canary is a warning on a green run) and never pushes: `scripts/canary.sh`
 (`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
 windows-gnu, and writes the outcome, with the first errors as `reason=` lines, to `canary.txt`: in the
 job summary and the `canary-result` artifact. To record it: `gh run download -n canary-result` (manager), then
-`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit.
+`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Two more jobs, whose failure
+leaves the run green and is not recorded: the engine's tests under Wine on master, and `cargo xtask reused`
+from the pin to master in the job summary ([layout](agents/layout.md#a-pin-bump-the-reused-files)).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
 ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `workqueue`) go through
