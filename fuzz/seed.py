@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """Seed images for the fuzz targets (fuzz/fuzz_targets/common.rs): images only, never a device.
 
-  fuzz/seed.py ORACLE [DIR]     DIR defaults to $BCW_FUZZ_SEEDS or /var/tmp/bcw/fuzz-seeds
+  fuzz/seed.py ORACLE [DIR]     DIR defaults to $BCW_FUZZ_SEEDS, else a new private temporary directory
 
 For each target, DIR/<target>.img and DIR/<target>.region ("offset length", bytes): the on-disk
 structure the target overwrites, found with the oracle (`list -m nodes`, `show-super -f
@@ -14,6 +14,7 @@ import re
 import shutil
 import struct
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True  # nothing written next to the scripts
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "corpus"))
@@ -48,10 +49,11 @@ def bucket_size(oracle, img):
 def root_node(oracle, img, btree):
     """offset and length of @btree's first node: `ptr: <dev> 0:<bucket>:<sector>`, `written <n>`."""
     out = run([oracle, "list", "-b", btree, "-m", "nodes", img])
-    m = re.search(r"written (\d+).*?ptr: \S+ \d+:(\d+):(\d+)", out, re.S)
-    if not m:
+    written = re.search(r"written (\d+)", out)
+    ptr = written and re.compile(r"ptr: \S+ \d+:(\d+):(\d+)").search(out, written.end())
+    if not ptr:
         raise SystemExit("seed: no %s node in %s" % (btree, img))
-    written, bucket, sector = (int(g) for g in m.groups())
+    written, bucket, sector = int(written.group(1)), int(ptr.group(1)), int(ptr.group(2))
     return bucket * bucket_size(oracle, img) + sector * 512, written * 512
 
 
@@ -77,7 +79,8 @@ def main(argv):
         print(__doc__)
         return 2
     oracle = argv[0]
-    out = argv[1] if len(argv) > 1 else os.environ.get("BCW_FUZZ_SEEDS", "/var/tmp/bcw/fuzz-seeds")
+    out = argv[1] if len(argv) > 1 else os.environ.get("BCW_FUZZ_SEEDS")
+    out = out or tempfile.mkdtemp(prefix="bcw-fuzz-seeds-")
     os.makedirs(out, exist_ok=True)
     import random
     work = os.path.join(out, "trees")
@@ -113,6 +116,7 @@ def main(argv):
         with open(os.path.join(corpus, "seed"), "wb") as f:
             f.write(seed)
         print("%-11s %s at %d, %d bytes" % (target, os.path.basename(img), offset, length))
+    print("BCW_FUZZ_SEEDS=%s" % out)
     return 0
 
 

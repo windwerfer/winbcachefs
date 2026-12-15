@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (wording: other projects no longer named) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
+> **Last reviewed:** 2026-12-15 · **Last updated:** 2026-12-15 · **Change:** minor (fuzz seeds: a private temporary directory, `BCW_FUZZ_SEEDS` required) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -64,7 +64,8 @@ journal is read). Btree node and journal checksums are not made again, so most o
 end at the checksum check; that is a known limit of these targets. Seeds: `fuzz/seed.py ORACLE`.
 
 ```sh
-python3 -I fuzz/seed.py /var/tmp/bcw/oracle-target/release/bcachefs     # seeds in /var/tmp/bcw/fuzz-seeds
+python3 -I fuzz/seed.py /var/tmp/bcw/oracle-target/release/bcachefs     # prints BCW_FUZZ_SEEDS=<dir>
+export BCW_FUZZ_SEEDS=<dir>                                              # the targets read the seeds there
 cd fuzz && cargo fuzz run --sanitizer none --features libfuzzer superblock -- -max_total_time=60
 cd fuzz && cargo run --release --bin superblock -- 100                    # without libFuzzer: 100 seeded mutations
 ```

@@ -7,7 +7,7 @@
 //! dirents as files and directories are read.
 //!
 //! The seeds are made by `fuzz/seed.py` (with the Linux oracle) into
-//! `$BCW_FUZZ_SEEDS` (default /var/tmp/bcw/fuzz-seeds): `<target>.img` and
+//! `$BCW_FUZZ_SEEDS` (seed.py prints it): `<target>.img` and
 //! `<target>.region` ("offset length", bytes). Only bcw's own error exits
 //! are clean; a panic aborts, which is the finding.
 
@@ -32,7 +32,7 @@ struct Seed {
 fn seeds_dir() -> PathBuf {
     std::env::var_os("BCW_FUZZ_SEEDS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/var/tmp/bcw/fuzz-seeds"))
+        .unwrap_or_else(|| fail("BCW_FUZZ_SEEDS is not set".to_string()))
 }
 
 fn fail(what: String) -> ! {
