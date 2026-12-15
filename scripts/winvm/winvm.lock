@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0
+# The install media of the Windows 11 test VM: name, path, SHA-256. create.sh checks them all.
+windows-iso /vm/Windows11_Client_x64_en-us_26300_9457.iso bd4307df32bc8af33b39ccecb1174aeb345386630f89a2b86c7a4e36b55ea650
+virtio-win-iso /vm/win11/virtio-win.iso 303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d
