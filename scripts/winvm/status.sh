@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 
 [ -f "$DISK" ] || { echo "winvm: no VM in $WINVM_DIR"; exit 1; }
 echo "winvm: disk $DISK ($(du -h "$DISK" | cut -f1) used)"
-qemu-img snapshot -l "$DISK" | sed 's/^/winvm:   /'
+qemu-img snapshot -U -l "$DISK" | sed 's/^/winvm:   /'
 running || { echo "winvm: not running"; exit 1; }
 echo "winvm: running, pid $(cat "$QEMU_PID"), $(qmp query-status)"
 if vm_ssh exit >/dev/null 2>&1; then
