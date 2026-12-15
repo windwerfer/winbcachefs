@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G10: a Windows 11 VM in the dev container) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G2, G10: the corpus bundle on Windows 11, a heap corruption found) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -87,6 +87,16 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `sys::errno()`. Tests: `sys::tests` (4, under Wine). The module constructor (`bcachefs_init()`)
   runs from `.CRT$XCU` (`module.rs`), PE's equivalent of `.init_array`, which never ran on Windows.
   What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status).
+- **Freed with another alignment (2026-12-15, Windows 11 VM; an upstream bug):** on real Windows, `list` and
+  `export` of the `unclean` row abort with `0xC0000374` (heap corruption); Wine lets it pass, with 7
+  `warn:heap` "invalid block type". Upstream's `JournalReplay::alloc()` (`fs/journal/read.rs`) takes its memory
+  from `kvzalloc()`, aligned by `kv_layout()` to the largest power of two in the size, up to a page; `ThinBox`'s
+  drop frees it through `RcuFreeing::free` (`fs/util/maybe_rcu_alloc.rs`) by `Layout::for_value`, align 8. Rust's
+  allocator contract wants the same layout back; glibc's `free()` ignores it, Windows' std allocator hands an
+  over-aligned block's interior pointer to `HeapFree`. Found on Linux with a layout-checking global allocator in
+  a scratch copy of `bcw` (not committed): all 7 mismatches are this one (align 4096 freed as 8), from
+  `journal_replay_free()` in `entry_add()`, on `unclean` only; no other bundle image, command or row shows one.
+  Not fixed: the fix is in `fs/` or an allocator of the port's own, a `NEED_MANAGER` (HANDOFF, session W2).
 - **Percpu commit charge:** Windows has no overcommit. A thread's percpu chunk (256 MiB of address
   space) is reserved and only the used part of the arena committed, growing under the allocator's
   lock (`sys::mm::reserve`/`commit`, patch 0002; review finding 3). The commit charge is not
@@ -258,9 +268,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Status (2026-12-15, VM):** a Windows 11 Pro VM under QEMU/KVM in the dev container, with a TPM 2.0
   (swtpm) and Secure Boot, built unattended by `scripts/winvm/create.sh` ([winvm](agents/winvm.md)).
   `bcw.exe` (windows-gnu, release) ran there over ssh: `version`, and `list -R`, `show-super` and a `cat`
-  of `v1.40-plain`, each byte-equal to native `bcw` on Linux.
-- **Missing:** the corpus in the VM (`corpus.py check-bundle` needs Python there, or a runner that calls
-  `bcw.exe` over ssh); the console passphrase prompt (G11); WinFsp; a dedicated machine and real devices.
+  of `v1.40-plain`, each byte-equal to native `bcw` on Linux. The bundle runs there by one command,
+  `scripts/winvm/corpus.sh`: **448 of 452** checks (session W2); the 4 failures are the `unclean` row's heap
+  corruption (G2).
+- **Missing:** the console passphrase prompt (G11); WinFsp; a dedicated machine and real devices.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
 - **Human:** the machine, a Windows licence for the VM, and explicit approval of any scratch device.
 - **Impact:** phases 2 and 3 cannot be claimed without it.

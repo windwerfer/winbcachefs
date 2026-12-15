@@ -44,11 +44,13 @@ lock_path() {
   printf '%s\n' "$path"
 }
 
-# Every file in winvm.lock exists and has its pinned SHA-256.
+# check_lock NAME...: each named file of winvm.lock exists and has its pinned SHA-256.
 check_lock() {
   local name path sum actual
+  for name; do lock_path "$name" >/dev/null; done
   while read -r name path sum; do
     case $name in ''|'#'*) continue ;; esac
+    [[ " $* " == *" $name "* ]] || continue
     [ -f "$path" ] || die "$name: $path is missing (see docs/agents/winvm.md)"
     echo "winvm: checking $path"
     actual=$(sha256sum -- "$path" | cut -d' ' -f1)

@@ -52,7 +52,7 @@ if [ -e "$DISK" ]; then
   [ -n "$force" ] || die "$DISK exists; --force replaces the VM and its snapshots"
   rm -rf -- "$DISK" "$VARS" "$TPM_STATE" "$SNAPSHOTS" "$UNATTEND_DIR" "$KNOWN_HOSTS"
 fi
-check_lock
+check_lock windows-iso virtio-win-iso
 mkdir -p "$WINVM_DIR" "$UNATTEND_DIR"
 chmod 700 "$WINVM_DIR"
 

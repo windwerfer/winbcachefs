@@ -42,6 +42,7 @@ scripts/winvm/ssh.sh 'ver'         # cmd.exe as bcw, an administrator
 scripts/winvm/copy-in.sh bcw.exe C:/bcw/    # scp; copy-out.sh C:/bcw/out.txt .
 scripts/winvm/snapshot.sh save|restore|delete NAME; snapshot.sh list
 scripts/winvm/screen.sh            # $WINVM_DIR/screen.png
+scripts/winvm/corpus.sh BUNDLE RESULTS      # corpus.py check-bundle in the VM, from `clean`; see below
 ```
 
 Snapshots are taken with the VM stopped: a qcow2 internal snapshot of the disk, and copies of the UEFI
@@ -51,6 +52,20 @@ Windows with `snapshot.sh restore clean`.
 
 Everything the VM writes is under `$WINVM_DIR` (default `/vm/winvm`), outside the repository: disk, keys,
 password, TPM state, logs. Never commit any of it.
+
+## The corpus in the VM
+
+`scripts/winvm/corpus.sh BUNDLE RESULTS` runs `corpus.py check-bundle` on Windows, as CI's
+`port-windows-corpus` job does: it builds `bcw.exe` (windows-gnu, release), restores `clean`, boots, copies in
+`bcw.exe`, `scripts/corpus/` and the bundle, runs the checks in the guest, copies the counts out to RESULTS (all
+it printed to `RESULTS.log`) and stops the VM. BUNDLE comes from `scripts/port-tests.sh bundle WORK ORACLE DIR`
+on this box, or CI's `corpus-bundle` artifact.
+
+Python in the guest is Python.org's **embeddable package** for Windows amd64, pinned in `winvm.lock` by the
+SHA-256 python.org publishes on the release page (checked by hand when pinned, by the script on every run). It is
+fetched by hand into `/vm/python/`, as the ISOs are, and unpacked in the guest; nothing is installed. Chosen over
+running the checks from Linux over ssh: corpus.py then runs exactly as on CI's Windows runner (its `ON_WINDOWS`
+path, Windows paths, files hashed where they were written), and no second way of calling bcw.exe exists.
 
 ## Measured (session W1, 2026-12-15, this box, other sessions running)
 
@@ -65,3 +80,11 @@ password, TPM state, logs. Never commit any of it.
   refused (`Permission denied (publickey)`).
 - `bcw.exe` (windows-gnu, release, built as `scripts/port-tests.sh` builds it): `--version`; `list -R`,
   `show-super`, `list` and `cat /d0/f0.txt` of `v1.40-plain.img`, byte-equal to native `bcw` on Linux.
+
+## Measured (session W2, 2026-12-15, this box)
+
+- `corpus.sh` from `clean`, a bundle made here (`port-tests.sh bundle`, 452 of 452 on Linux): **4 min 38 s**,
+  Python 3.15.3 on `Windows-11-10.0.26300-SP0`. **448 of 452**: 7 of 8 rows, every refusal and the output
+  limit pass; the `unclean` row fails 4 checks. Its `list` and `export` end with exit 3221226356,
+  `0xC0000374`, STATUS_HEAP_CORRUPTION, after "recovering from unclean shutdown". Under Wine the same bundle
+  passes. Cause and evidence: [gaps G2](../gaps.md#g2-os-port-threads-time-memory-stubs).
