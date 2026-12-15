@@ -61,7 +61,7 @@ def plain(shown):
     """What the console showed as lines of text: ConPTY draws runs of spaces as cursor moves."""
     text = re.sub(rb"\x1b\[(\d*)C", lambda m: b" " * int(m.group(1) or 1), shown)
     text = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[=>]", b"", text)
-    return [line.rstrip() for line in re.split(rb"\r*\n", text)]
+    return [line.rstrip() for line in text.split(b"\n")]
 
 
 def drive(cmd, keys):
