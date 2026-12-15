@@ -1,3 +1,37 @@
+# HANDOFF: session C3-fix, the exit -9 under Wine found and fixed; verify.sh 1 passes (2026-12-15)
+
+## Goal
+Brief `prompts/c3-fix.md`: the manager's `scripts/verify.sh 1` after C3 failed once (`encrypted-zstd: list, a wrong
+passphrase: exit -9`); find the cause, fix it, run the check to its end.
+
+## Cause
+Not C3 and not the process teardown at 21:25: the same failure was seen in session C (`encrypted`). Reproduced alone:
+13 of 1790 runs of `wine bcw.exe list` with a wrong passphrase (fresh Wine session each), 0 of 40 native. wineserver sends
+the SIGKILL, after bcw has printed everything and wineserver has the exit code 4. The process hung in glibc's `exit()`:
+Wine stops other threads with `pthread_exit()` from a signal handler, which leaves a lock (loader, TLS, malloc arena) held
+when it hits a thread inside libc; three stack dumps showed three such cycles. The busy thread is our `rcu-callbacks`,
+freeing what the failed open queued. Wine only; real Windows ends threads in the kernel. Note: `docs/agents/wine-exit.md`.
+
+## Fix, 1109da5
+`bcw::engine::settle()` (an `rcu_barrier()` once the engine has started), called by `main()` before `exit`. After it:
+0 of 990 runs. No retry, no timeout changed; corpus.py is unchanged.
+
+## Verify (this box, 2026-12-15 00:10:49-00:56:49 UTC, log /var/tmp/c3fix/verify1.log)
+`scripts/verify.sh 1`: exit 0. Gates, corpus script and NVMe script tests; engine 138 native, 160 under Wine (3 ignored,
+1 skipped), console test ok; bcw 12 + 12 under Wine; loom models 9; differential 18 images, **20658 of 20658**; hostile
+18 rows, 576 variants, 576 clean, 0 crash, 0 hang; floors met. The first start failed at the floors gate only because the
+manager's failing `corpus-results.toml` was still in the working tree; it was restored to the committed file first.
+
+## Only a push proves
+Unchanged from C3 (next section): the Windows jobs `port-windows` (gnu, msvc), `port-corpus`'s bundle and
+`port-windows-corpus`, and one canary run by hand. On real Windows `settle()` costs one barrier; it was not run there.
+
+## Commits
+1109da5 (fix and note), and this commit (records). Uncommitted: nothing. Not pushed.
+
+## Next step
+Thomas pushes and starts the canary once (`gh workflow run canary.yml`); read the Windows jobs' logs.
+
 # HANDOFF: session C3 stopped by the watchdog, all items committed (2026-12-14)
 
 ## State

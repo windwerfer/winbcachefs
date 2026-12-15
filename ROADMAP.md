@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only image reader (`bcw.exe`) works under Wine; nothing has been tested on real Windows
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (current focus: Windows CI; two measured sessions) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (one measured session, c3-fix) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -97,6 +97,7 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | CI fix on the cloud box | 2026-12-14 | not recorded | 5 | the Fuzz workflow (the manager's own timing, no log) |
 | docs-d | 2026-12-14 | 17:38:01-18:22:07 | 44 | documents, this table, the canary's Wine job; stopped by the watchdog (five-hour window at 0.45) |
 | c3 | 2026-12-14 | 20:56:12-21:16:06 | 20 | Windows CI: two jobs and the corpus bundle; from file times, up to the last code commit |
+| c3-fix | 2026-12-14 | 23:02:46-00:57:01 (next day) | 114 | the exit -9 under Wine found and fixed, `verify.sh 1` run to its end; up to the last code commit |
 
 ## Progress log
 
