@@ -18,21 +18,21 @@ running && die "the VM is running; scripts/winvm/stop.sh first"
 side=$SNAPSHOTS/$name
 case $1 in
   save)
-    [ -e "$side" ] && die "snapshot $name exists; delete it first"
+    [[ -e "$side" ]] && die "snapshot $name exists; delete it first"
     mkdir -p "$side"
     cp "$VARS" "$side/vars.fd"
     cp -r "$TPM_STATE" "$side/tpm"
     qemu-img snapshot -c "$name" "$DISK"
     ;;
   restore)
-    [ -d "$side" ] || die "no snapshot $name"
+    [[ -d "$side" ]] || die "no snapshot $name"
     qemu-img snapshot -a "$name" "$DISK"
     cp "$side/vars.fd" "$VARS"
     rm -rf -- "$TPM_STATE"
     cp -r "$side/tpm" "$TPM_STATE"
     ;;
   delete)
-    [ -d "$side" ] || die "no snapshot $name"
+    [[ -d "$side" ]] || die "no snapshot $name"
     qemu-img snapshot -d "$name" "$DISK"
     rm -rf -- "$side"
     ;;

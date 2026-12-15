@@ -32,15 +32,15 @@ die() { echo "winvm: $*" >&2; exit 1; }
 
 qmp() { python3 -I "$WINVM/qmp.py" "$QMP_SOCK" "$@"; }
 
-running() { [ -f "$QEMU_PID" ] && kill -0 "$(cat "$QEMU_PID")" 2>/dev/null; }
+running() { [[ -f "$QEMU_PID" ]] && kill -0 "$(cat "$QEMU_PID")" 2>/dev/null; }
 
-need_created() { [ -f "$DISK" ] && [ -f "$VARS" ] || die "no VM in $WINVM_DIR: run scripts/winvm/create.sh"; }
+need_created() { [[ -f "$DISK" ]] && [[ -f "$VARS" ]] || die "no VM in $WINVM_DIR: run scripts/winvm/create.sh"; }
 
 # lock_path NAME: the path the lock file pins for NAME.
 lock_path() {
   local path
   path=$(awk -v n="$1" '$1 == n { print $2 }' "$WINVM/winvm.lock")
-  [ -n "$path" ] || die "winvm.lock has no entry $1"
+  [[ -n "$path" ]] || die "winvm.lock has no entry $1"
   printf '%s\n' "$path"
 }
 
@@ -51,10 +51,10 @@ check_lock() {
   while read -r name path sum; do
     case $name in ''|'#'*) continue ;; esac
     [[ " $* " == *" $name "* ]] || continue
-    [ -f "$path" ] || die "$name: $path is missing (see docs/agents/winvm.md)"
+    [[ -f "$path" ]] || die "$name: $path is missing (see docs/agents/winvm.md)"
     echo "winvm: checking $path"
     actual=$(sha256sum -- "$path" | cut -d' ' -f1)
-    [ "$actual" = "$sum" ] || die "$name: $path has SHA-256 $actual, winvm.lock pins $sum"
+    [[ "$actual" = "$sum" ]] || die "$name: $path has SHA-256 $actual, winvm.lock pins $sum"
   done <"$WINVM/winvm.lock"
 }
 
@@ -62,8 +62,8 @@ check_lock() {
 start_vm() {
   need_created
   running && die "already running (pid $(cat "$QEMU_PID"))"
-  [ "$WINVM_MEM" -le "$WINVM_MEM_MAX" ] || die "WINVM_MEM=$WINVM_MEM: at most $WINVM_MEM_MAX MiB on this box"
-  [ -w /dev/kvm ] || die "/dev/kvm is not usable"
+  [[ "$WINVM_MEM" =~ ^[0-9]+$ && "$WINVM_MEM" -le "$WINVM_MEM_MAX" ]] || die "WINVM_MEM=$WINVM_MEM: at most $WINVM_MEM_MAX MiB on this box"
+  [[ -w /dev/kvm ]] || die "/dev/kvm is not usable"
   rm -f "$TPM_SOCK" "$QMP_SOCK"
   mkdir -p "$TPM_STATE"
   swtpm socket --tpm2 --tpmstate dir="$TPM_STATE" --ctrl type=unixio,path="$TPM_SOCK" \
@@ -88,7 +88,7 @@ wait_for() {
   local deadline=$((SECONDS + $1))
   shift
   until "$@"; do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
+    [[ "$SECONDS" -lt "$deadline" ]] || return 1
     sleep 1
   done
 }

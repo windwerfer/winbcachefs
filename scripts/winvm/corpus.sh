@@ -15,9 +15,9 @@ WINDOWS=x86_64-pc-windows-gnu
 EXE=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}/$WINDOWS/release/bcw.exe
 GUEST='C:\bcw' GUEST_SCP=C:/bcw  # cmd.exe's path, and the same as scp writes it
 
-[ $# -eq 2 ] || die "usage: corpus.sh BUNDLE RESULTS"
+[[ $# -eq 2 ]] || die "usage: corpus.sh BUNDLE RESULTS"
 bundle=$1 results=$2
-[ -f "$bundle/bundle.json" ] || die "$bundle: no bundle.json (scripts/port-tests.sh bundle makes one)"
+[[ -f "$bundle/bundle.json" ]] || die "$bundle: no bundle.json (scripts/port-tests.sh bundle makes one)"
 running && die "the VM is running; scripts/winvm/stop.sh first (this run starts from the snapshot clean)"
 check_lock python-embed
 python_zip=$(lock_path python-embed)
@@ -42,7 +42,7 @@ vm_ssh "$GUEST\\python\\python.exe -I $GUEST\\corpus\\corpus.py check-bundle $GU
   2>&1 | tee "$results.log" || code=$?
 if ! "$WINVM/copy-out.sh" "$GUEST_SCP/results.toml" "$results"; then
   echo "winvm: no counts to copy out" >&2
-  [ "$code" -ne 0 ] || code=1
+  [[ "$code" -ne 0 ]] || code=1
 fi
 echo "winvm: corpus.py check-bundle exited $code; counts in $results, output in $results.log"
 
@@ -51,5 +51,5 @@ console=0
 python3 -I "$WINVM/console.py" "$bundle" "$GUEST\\bcw.exe" "$GUEST\\encrypted.img" \
   ssh "${opts[@]}" -p "$WINVM_SSH_PORT" "$WINVM_USER@127.0.0.1" 2>&1 | tee -a "$results.log" || console=$?
 echo "winvm: console.py exited $console"
-[ "$code" -ne 0 ] || code=$console
+[[ "$code" -ne 0 ]] || code=$console
 exit "$code"

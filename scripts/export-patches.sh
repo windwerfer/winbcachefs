@@ -11,8 +11,8 @@ cd "$ROOT"
 
 SHA=$(upstream_field sha)
 DIR=bcachefs-tools
-[ -d "$DIR/.git" ] || { echo "export-patches: $DIR is not a git clone" >&2; exit 1; }
-[ -z "$(git -C "$DIR" status --porcelain)" ] || { echo "export-patches: $DIR is dirty; commit first" >&2; exit 1; }
+[[ -d "$DIR/.git" ]] || { echo "export-patches: $DIR is not a git clone" >&2; exit 1; }
+[[ -z "$(git -C "$DIR" status --porcelain)" ]] || { echo "export-patches: $DIR is dirty; commit first" >&2; exit 1; }
 git -C "$DIR" merge-base --is-ancestor "$SHA" HEAD || { echo "export-patches: HEAD is not on the pin $SHA" >&2; exit 1; }
 
 mkdir -p patches

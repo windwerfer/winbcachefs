@@ -21,7 +21,7 @@ if APPLY_UPSTREAM_REF="$REF" scripts/apply-patches.sh 2>&1 | tee "$LOG"; then
   else
     check=fail
   fi
-elif [ -d bcachefs-tools/.git ]; then
+elif [[ -d bcachefs-tools/.git ]]; then
   upstream=$(git -C bcachefs-tools rev-parse --short=12 HEAD 2>/dev/null || echo unknown)  # am aborted: the base
 fi
 {
@@ -30,9 +30,9 @@ fi
   echo "upstream=$upstream"
   echo "apply=$apply"
   echo "check=$check"
-  if [ "$apply" != ok ] || [ "$check" != ok ]; then
+  if [[ "$apply" != ok ]] || [[ "$check" != ok ]]; then
     grep -E '^(error|fatal|Patch failed|apply-patches:)' "$LOG" | head -n 10 | sed 's/^/reason=/'
   fi
 } > "$RESULT"
 cat "$RESULT"
-[ "$apply" = ok ] && [ "$check" = ok ]
+[[ "$apply" = ok ]] && [[ "$check" = ok ]]

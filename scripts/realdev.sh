@@ -22,17 +22,17 @@ guard() {
     esac
     [[ $p =~ ^/dev/(bcachefs-test|bcw-hot/nvme)[0-9]+$ ]] || die "$p: not a test partition (/dev/bcachefs-testN, /dev/bcw-hot/nvmeN)"
     grep -qxF -- "$p" <<<"$("$TESTDRIVE" "${list[@]}")" || die "$p: not listed by .devcontainer/testdrive.sh"
-    [ "$(readlink -f -- "$p")" = "$p" ] || die "$p: a symlink to $(readlink -f -- "$p"), not the passed-in node"
-    [ -b "$p" ] || die "$p: not a block device"
+    [[ "$(readlink -f -- "$p")" = "$p" ]] || die "$p: a symlink to $(readlink -f -- "$p"), not the passed-in node"
+    [[ -b "$p" ]] || die "$p: not a block device"
     node=$(stat -c '%Hr:%Lr' -- "$p")
-    [ -f "/sys/dev/block/$node/partition" ] || die "$p: device $node is not a partition"
+    [[ -f "/sys/dev/block/$node/partition" ]] || die "$p: device $node is not a partition"
     # the node keeps its number when the card is pulled; another disk may then answer to it
     [[ $(readlink -f "/sys/dev/block/$node") == */usb* ]] || die "$p: device $node is not on USB"
 }
 
 paths() {
     local n p
-    [ $# -gt 0 ] || die "which test partitions? give their names (N or nvmeN)"
+    [[ $# -gt 0 ]] || die "which test partitions? give their names (N or nvmeN)"
     for n in "$@"; do
         [[ $n =~ ^(nvme)?[0-9]+$ ]] || die "$n: a test partition's name (N or nvmeN), not a path"
         p=$("$TESTDRIVE" path "$n") || die "no test partition $n"
@@ -70,8 +70,8 @@ selftest() {
     echo "realdev: selftest ok"
 }
 
-[ -e /run/.containerenv ] || [ -e /.dockerenv ] || die "runs only in the dev container"
-[ -x "$TESTDRIVE" ] || die "no $TESTDRIVE"
+[[ -e /run/.containerenv ]] || [[ -e /.dockerenv ]] || die "runs only in the dev container"
+[[ -x "$TESTDRIVE" ]] || die "no $TESTDRIVE"
 
 case "${1:-}" in
   path) shift; paths "$@" ;;
@@ -81,7 +81,7 @@ case "${1:-}" in
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/var/tmp/bcachefs-windows-target}
     export WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=${WINEPREFIX:-/var/tmp/bcw/wineprefix}
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
-    [ -x "$ORACLE" ] || die "no Linux oracle at $ORACLE (docs/development.md)"
+    [[ -x "$ORACLE" ]] || die "no Linux oracle at $ORACLE (docs/development.md)"
     WRITER=$("$ROOT/scripts/corpus/build-writer.sh")
     (cd "$ROOT/crates/bcw" && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu)
     mkdir -p /var/tmp/bcw/realdev

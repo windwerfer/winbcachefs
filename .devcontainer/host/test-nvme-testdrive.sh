@@ -14,7 +14,7 @@ NVME_DIR=$T/nodes # a real drive may be plugged in, with the numbers used below
 mkdir "$NVME_DIR"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 refuses() { if ("$@") >/dev/null 2>&1; then fail "accepted: $*"; fi; }
-is() { [ "$2" = "$3" ] || fail "$1: '$2', not '$3'"; }
+is() { [[ "$2" = "$3" ]] || fail "$1: '$2', not '$3'"; }
 
 # a disk $1 on bus $2 with model $3, its link at $4 Mbit/s, TRIM mode $5
 disk() {
@@ -26,7 +26,7 @@ disk() {
     echo "$3    " > "$d/device/model"
     echo "$4" > "$port/speed"
     echo "$5" > "$d/device/scsi_disk/4:0:0:0/provisioning_mode"
-    if [ "$5" = unmap ]; then echo 4294966784; else echo 0; fi > "$d/queue/discard_max_bytes"
+    if [[ "$5" = unmap ]]; then echo 4294966784; else echo 0; fi > "$d/queue/discard_max_bytes"
     echo 500118192 > "$d/size"
     echo 512 > "$d/queue/logical_block_size"
     echo 4096 > "$d/queue/physical_block_size"

@@ -12,7 +12,7 @@ case ${1:-} in
 esac
 start_vm
 echo "winvm: started (pid $(cat "$QEMU_PID")), ssh on 127.0.0.1:$WINVM_SSH_PORT"
-[ "${1:-}" = --no-wait ] && exit 0
+[[ "${1:-}" = --no-wait ]] && exit 0
 ssh_up() { vm_ssh exit >/dev/null 2>&1; }
 wait_for "$BOOT_TIMEOUT" ssh_up || die "no ssh login after ${BOOT_TIMEOUT}s; scripts/winvm/screen.sh shows the screen"
 echo "winvm: ssh is up after ${SECONDS}s"

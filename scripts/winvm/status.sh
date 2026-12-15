@@ -3,7 +3,7 @@
 # Whether the Windows 11 test VM exists, runs, and answers on ssh. Exit 0 only when ssh answers.
 source "$(dirname "$0")/lib.sh"
 
-[ -f "$DISK" ] || { echo "winvm: no VM in $WINVM_DIR"; exit 1; }
+[[ -f "$DISK" ]] || { echo "winvm: no VM in $WINVM_DIR"; exit 1; }
 echo "winvm: disk $DISK ($(du -h "$DISK" | cut -f1) used)"
 qemu-img snapshot -U -l "$DISK" | sed 's/^/winvm:   /'
 running || { echo "winvm: not running"; exit 1; }

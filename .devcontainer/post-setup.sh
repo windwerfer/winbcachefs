@@ -15,11 +15,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/lib.sh"
 SHA=$(upstream_field sha)
 CLONE=$ROOT/bcachefs-tools
-if [ ! -d "$CLONE/.git" ]; then
+if [[ ! -d "$CLONE/.git" ]]; then
     git clone --no-checkout "$(upstream_field url)" "$CLONE"
     git -C "$CLONE" cat-file -e "$SHA^{commit}" 2>/dev/null || git -C "$CLONE" fetch origin "$SHA"
     git -C "$CLONE" checkout -q --detach "$SHA"
-elif [ "$(git -C "$CLONE" rev-parse HEAD)" != "$SHA" ]; then
+elif [[ "$(git -C "$CLONE" rev-parse HEAD)" != "$SHA" ]]; then
     echo "bcachefs-tools/ is not at the pin $SHA (patched, or another commit): left as it is"
 fi
 

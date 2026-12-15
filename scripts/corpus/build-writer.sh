@@ -16,10 +16,10 @@ TARGET=${BCW_WRITER_TARGET:-/var/tmp/bcw/writer-target}
 PATCH="$ROOT/scripts/corpus/writer-fix.patch"
 export GIT_PAGER=cat GIT_EDITOR=true
 
-if [ ! -d "$SRC/.git" ] && [ ! -f "$SRC/.git" ]; then
+if [[ ! -d "$SRC/.git" ]] && [[ ! -f "$SRC/.git" ]]; then
     git clone --quiet --no-checkout "$URL" "$SRC" >&2
 fi
-if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$SHA" ]; then
+if [[ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$SHA" ]]; then
     git -C "$SRC" cat-file -e "$SHA^{commit}" 2>/dev/null || git -C "$SRC" fetch --quiet origin "$SHA" >&2
     git -C "$SRC" checkout --quiet --force --detach "$SHA" >&2
 fi

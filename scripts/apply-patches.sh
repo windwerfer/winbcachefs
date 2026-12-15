@@ -17,12 +17,12 @@ URL=$(upstream_field url)
 DIR=bcachefs-tools
 REF=${APPLY_UPSTREAM_REF:-}
 
-if [ ! -d "$DIR/.git" ]; then
-  [ ! -e "$DIR" ] || { echo "apply-patches: $DIR exists but is not a git clone" >&2; exit 1; }
+if [[ ! -d "$DIR/.git" ]]; then
+  [[ ! -e "$DIR" ]] || { echo "apply-patches: $DIR exists but is not a git clone" >&2; exit 1; }
   git init -q "$DIR"
   git -C "$DIR" remote add origin "$URL"
   # A shallow fetch of one SHA is enough (GitHub allows it); fall back to a full fetch.
-  if [ -n "$REF" ]; then
+  if [[ -n "$REF" ]]; then
     git -C "$DIR" fetch -q --depth 1 origin "$REF"
     git -C "$DIR" checkout -q --detach FETCH_HEAD
     SHA=$(git -C "$DIR" rev-parse HEAD)
@@ -31,26 +31,26 @@ if [ ! -d "$DIR/.git" ]; then
     git -C "$DIR" fetch -q --depth 1 origin "$SHA" || git -C "$DIR" fetch -q origin
     git -C "$DIR" checkout -q --detach "$SHA"
   fi
-elif [ -n "$REF" ]; then
+elif [[ -n "$REF" ]]; then
   echo "apply-patches: APPLY_UPSTREAM_REF needs a fresh $DIR (none there yet)" >&2
   exit 1
 fi
 
-if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
+if [[ -n "$(git -C "$DIR" status --porcelain)" ]]; then
   echo "apply-patches: $DIR has uncommitted changes; export or discard them first" >&2
   exit 1
 fi
 
 HEAD=$(git -C "$DIR" rev-parse HEAD)
-if git -C "$DIR" merge-base --is-ancestor "$SHA" HEAD 2>/dev/null && [ "$HEAD" != "$SHA" ]; then
+if git -C "$DIR" merge-base --is-ancestor "$SHA" HEAD 2>/dev/null && [[ "$HEAD" != "$SHA" ]]; then
   echo "apply-patches: $DIR is already ahead of the pin ($(git -C "$DIR" rev-list --count "$SHA..HEAD") commits); nothing applied"
   exit 0
 fi
-[ "$HEAD" = "$SHA" ] || { echo "apply-patches: $DIR is at $HEAD, not the pin $SHA" >&2; exit 1; }
+[[ "$HEAD" = "$SHA" ]] || { echo "apply-patches: $DIR is at $HEAD, not the pin $SHA" >&2; exit 1; }
 
 shopt -s nullglob
 PATCHES=(patches/*.patch)
-[ ${#PATCHES[@]} -gt 0 ] || { echo "apply-patches: no patches; $DIR is plain upstream at $SHA"; exit 0; }
+[[ ${#PATCHES[@]} -gt 0 ]] || { echo "apply-patches: no patches; $DIR is plain upstream at $SHA"; exit 0; }
 
 export_identity
 git -C "$DIR" checkout -q -B windows-user

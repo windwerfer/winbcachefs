@@ -6,7 +6,7 @@
 upstream_field() {
   local value
   value=$(sed -n "s/^$1=//p" "$ROOT/UPSTREAM")
-  [ -n "$value" ] || { echo "$(basename "$0"): UPSTREAM needs $1=" >&2; return 1; }
+  [[ -n "$value" ]] || { echo "$(basename "$0"): UPSTREAM needs $1=" >&2; return 1; }
   printf '%s\n' "$value"
 }
 

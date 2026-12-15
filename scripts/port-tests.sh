@@ -19,7 +19,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WINDOWS=x86_64-pc-windows-gnu
 CORPUS=$ROOT/scripts/corpus/corpus.py
 BCW_TARGET=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}
-if [ "${OS:-}" = Windows_NT ]; then
+if [[ "${OS:-}" = Windows_NT ]]; then
   PYTHON=python
 else
   PYTHON=python3
@@ -47,7 +47,7 @@ bcw_tests() {
   cargo test --locked --target "$1"
 }
 
-[ $# -gt 0 ] || usage
+[[ $# -gt 0 ]] || usage
 mode=$1
 shift
 case "$mode" in
@@ -63,15 +63,15 @@ case "$mode" in
   bcw) lint_and_test bcw ;;
   bcw-wine) bcw_tests "$WINDOWS" ;;
   windows)
-    [ $# -eq 1 ] || usage
+    [[ $# -eq 1 ]] || usage
     engine_tests "$1"
     bcw_tests "$1"
     ;;
   rcu) lint_and_test rcu-model ;;
   corpus)
     subset=()
-    if [ "${1:-}" = --subset ]; then subset=(--subset); shift; fi
-    [ $# -ge 3 ] || usage
+    if [[ "${1:-}" = --subset ]]; then subset=(--subset); shift; fi
+    [[ $# -ge 3 ]] || usage
     dir=$1 oracle=$2 results=$3
     shift 3
     (cd "$ROOT/crates/bcw" && cargo build --locked && cargo build --locked --release --target "$WINDOWS")
@@ -79,12 +79,12 @@ case "$mode" in
       "$BCW_TARGET/debug/bcw" "$BCW_TARGET/$WINDOWS/release/bcw.exe" "$results" "$@"
     ;;
   bundle)
-    [ $# -eq 3 ] || usage
+    [[ $# -eq 3 ]] || usage
     (cd "$ROOT/crates/bcw" && cargo build --locked)
     "$PYTHON" -I "$CORPUS" bundle "$1" "$2" "$BCW_TARGET/debug/bcw" "$3"
     ;;
   check-bundle)
-    [ $# -eq 2 ] || usage
+    [[ $# -eq 2 ]] || usage
     (cd "$ROOT/crates/bcw" && cargo build --locked --release --target "$WINDOWS")
     "$PYTHON" -I "$CORPUS" check-bundle "$1" "$BCW_TARGET/$WINDOWS/release/bcw.exe" "$2"
     ;;

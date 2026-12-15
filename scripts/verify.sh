@@ -23,7 +23,7 @@ python3 -I scripts/corpus/test_corpus.py || fail "corpus script tests failed"
 
 case "$PHASE" in
   0)
-    if [ -f bcachefs-tools/Cargo.toml ]; then
+    if [[ -f bcachefs-tools/Cargo.toml ]]; then
       (cd bcachefs-tools && cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel) \
         || fail "windows-gnu check of bcachefs-kernel failed"
       echo "verify: windows-gnu bcachefs-kernel check passed"
@@ -32,10 +32,10 @@ case "$PHASE" in
     fi
     ;;
   1)
-    [ -f bcachefs-tools/Cargo.toml ] || fail "phase 1 needs bcachefs-tools/ (scripts/apply-patches.sh)"
+    [[ -f bcachefs-tools/Cargo.toml ]] || fail "phase 1 needs bcachefs-tools/ (scripts/apply-patches.sh)"
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
     CORPUS=${BCW_CORPUS:-/var/tmp/bcw/images/corpus}
-    [ -x "$ORACLE" ] || fail "no Linux oracle at $ORACLE (docs/development.md: build pure upstream at the pin)"
+    [[ -x "$ORACLE" ]] || fail "no Linux oracle at $ORACLE (docs/development.md: build pure upstream at the pin)"
     scripts/port-tests.sh native -p bcachefs-kernel || fail "native engine tests failed"
     scripts/port-tests.sh wine || fail "engine tests or the console test under Wine failed"
     scripts/port-tests.sh bcw || fail "front end (crates/bcw) failed"

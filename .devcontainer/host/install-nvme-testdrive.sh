@@ -26,7 +26,7 @@ die() { echo "refusing: $*" >&2; exit 1; }
 # $1 ID_SERIAL, $2 size in sectors, $3 ID_WWN or nothing, $4 the user
 rules() {
     local drive="SUBSYSTEM==\"block\", ACTION!=\"remove\", ENV{ID_SERIAL}==\"$1\", ATTRS{size}==\"$2\""
-    [ -z "$3" ] || drive+=", ENV{ID_WWN}==\"$3\""
+    [[ -z "$3" ]] || drive+=", ENV{ID_WWN}==\"$3\""
     cat <<R
 # winbcachefs NVMe test drive (install-nvme-testdrive.sh): $1 size=$2 wwn=${3:-none}
 # keep the desktop from mounting it
@@ -74,7 +74,7 @@ total_mib() {
     local s sum=0
     for s in "$@"; do
         [[ $s =~ ^([1-9][0-9]{0,6})([MG])$ ]] || die "$s: a partition size looks like 50G or 512M"
-        if [ "${BASH_REMATCH[2]}" = G ]; then sum=$((sum + BASH_REMATCH[1] * 1024)); else sum=$((sum + BASH_REMATCH[1])); fi
+        if [[ "${BASH_REMATCH[2]}" = G ]]; then sum=$((sum + BASH_REMATCH[1] * 1024)); else sum=$((sum + BASH_REMATCH[1])); fi
     done
     echo "$sum"
 }
@@ -86,7 +86,7 @@ uninstall() {
     rm -f -- "$RULES" "$UNIT" "$TMPFILES" "$HELPER"
     systemctl daemon-reload
     udevadm control --reload
-    [ ! -d "$HOT" ] || { rm -f -- "$HOT"/nvme[0-9]*; rmdir -- "$HOT"; }
+    [[ ! -d "$HOT" ]] || { rm -f -- "$HOT"/nvme[0-9]*; rmdir -- "$HOT"; }
     write_block ""
     echo "ok - removed. Rebuild the container: the old one still wants $HOT and will not start again."
     echo "Replug the drive to take back the ownership of its partitions and its TRIM setting."
@@ -110,27 +110,27 @@ install_files() {
 
 main() {
     local dev name sys props serial wwn size sizes sum user answer i m
-    [ "$(id -u)" = 0 ] || die "run with sudo"
+    [[ "$(id -u)" = 0 ]] || die "run with sudo"
     for m in begin end; do
-        [ "$(grep -c "nvme-hotplug-$m" "$JSON")" = 1 ] || die "$JSON has no nvme-hotplug-begin/end block"
+        [[ "$(grep -c "nvme-hotplug-$m" "$JSON")" = 1 ]] || die "$JSON has no nvme-hotplug-begin/end block"
     done
-    if [ "${1:-}" = --uninstall ]; then uninstall; return; fi
+    if [[ "${1:-}" = --uninstall ]]; then uninstall; return; fi
 
-    [ -b "${1:-}" ] || die "usage: sudo bash $0 /dev/sdX [SIZE...] | --uninstall"
+    [[ -b "${1:-}" ]] || die "usage: sudo bash $0 /dev/sdX [SIZE...] | --uninstall"
     dev=$(readlink -f -- "$1")
     shift
     sizes=("$@")
-    [ ${#sizes[@]} -gt 0 ] || sizes=(50G 50G 50G 50G)
+    [[ ${#sizes[@]} -gt 0 ]] || sizes=(50G 50G 50G 50G)
     user=${SUDO_USER:-}
-    [ -n "$user" ] && [ "$user" != root ] || die "run with sudo from your own account: the partitions become yours"
+    [[ -n "$user" ]] && [[ "$user" != root ]] || die "run with sudo from your own account: the partitions become yours"
 
     name=$(basename "$dev")
     sys=$(readlink -f -- "/sys/class/block/$name")
-    [ "$(lsblk -dno TYPE "$dev")" = disk ] || die "$dev is not a whole disk"
+    [[ "$(lsblk -dno TYPE "$dev")" = disk ]] || die "$dev is not a whole disk"
     [[ $sys == */usb*/* ]] || die "$dev is not on USB"
-    [ "$(nvme_disk /sys)" = "$sys" ] || die "$dev is not the NVMe test drive ($NVME_MODEL)"
-    [ -z "$(lsblk -nro MOUNTPOINTS "$dev")" ] || die "$dev has mounted partitions: unmount them first"
-    [ "$(lsblk -nro TYPE "$dev" | sort -u | tr '\n' ' ' | sed 's/part //')" = "disk " ] || die "$dev is in use (LUKS, LVM or RAID on it)"
+    [[ "$(nvme_disk /sys)" = "$sys" ]] || die "$dev is not the NVMe test drive ($NVME_MODEL)"
+    [[ -z "$(lsblk -nro MOUNTPOINTS "$dev")" ]] || die "$dev has mounted partitions: unmount them first"
+    [[ "$(lsblk -nro TYPE "$dev" | sort -u | tr '\n' ' ' | sed 's/part //')" = "disk " ]] || die "$dev is in use (LUKS, LVM or RAID on it)"
 
     props=$(udevadm info --query=property --name="$dev")
     serial=$(sed -n 's/^ID_SERIAL=//p' <<<"$props")
@@ -140,13 +140,13 @@ main() {
     [[ $serial =~ ^[A-Za-z0-9_.:-]+$ ]] || die "$dev has no usable ID_SERIAL: '$serial'"
     [[ $wwn =~ ^[A-Za-z0-9_.:-]*$ ]] || die "$dev has no usable ID_WWN: '$wwn'"
     sum=$(total_mib "${sizes[@]}")
-    [ "$sum" -le $((size / 2048 - 2)) ] || die "$sum MiB of partitions do not fit on $((size / 2048)) MiB"
+    [[ "$sum" -le $((size / 2048 - 2)) ]] || die "$sum MiB of partitions do not fit on $((size / 2048)) MiB"
 
     lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,LABEL "$dev"
     echo "match:  serial=$serial size=$size sectors wwn=${wwn:-none}"
     echo "layout: ${#sizes[@]} raw test partitions: ${sizes[*]}"
     read -rp "EVERYTHING on $dev will be erased. Type YES to continue: " answer
-    [ "$answer" = YES ] || die "not confirmed, nothing changed"
+    [[ "$answer" = YES ]] || die "not confirmed, nothing changed"
 
     stop_units
     install_files "$serial" "$size" "$wwn" "$user"
@@ -166,5 +166,5 @@ main() {
     echo "ok - rebuild the container once; after that plugging and unplugging needs nothing"
 }
 
-[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+[[ "${BASH_SOURCE[0]}" = "$0" ]] || return 0
 main "$@"

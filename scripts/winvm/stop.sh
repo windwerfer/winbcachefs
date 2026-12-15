@@ -16,7 +16,7 @@ case ${1:-} in
     deadline=$((SECONDS + SHUTDOWN_TIMEOUT))
     # Windows may miss a press while it is still booting; press again until it goes.
     until gone; do
-      [ "$SECONDS" -lt "$deadline" ] || die "still running after ${SHUTDOWN_TIMEOUT}s; stop.sh --force pulls the plug"
+      [[ "$SECONDS" -lt "$deadline" ]] || die "still running after ${SHUTDOWN_TIMEOUT}s; stop.sh --force pulls the plug"
       qmp system_powerdown >/dev/null || true
       wait_for "$POWERDOWN_REPEAT" gone || true
     done

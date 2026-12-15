@@ -18,9 +18,9 @@ finish() {
   next_report=$((EPOCHSECONDS + PROGRESS_SECONDS))
   until ready; do
     running || die "QEMU exited during the install"
-    [ $((EPOCHSECONDS - started)) -lt "$INSTALL_TIMEOUT" ] ||
+    [[ $((EPOCHSECONDS - started)) -lt "$INSTALL_TIMEOUT" ]] ||
       die "no ssh login after ${INSTALL_TIMEOUT}s; scripts/winvm/screen.sh shows the screen"
-    if [ "$EPOCHSECONDS" -ge "$next_report" ]; then
+    if [[ "$EPOCHSECONDS" -ge "$next_report" ]]; then
       echo "winvm: still installing, $(((EPOCHSECONDS - started) / 60)) min"
       next_report=$((EPOCHSECONDS + PROGRESS_SECONDS))
     fi
@@ -39,7 +39,7 @@ force=
 case ${1:-} in
   --force) force=1 ;;
   --resume)
-    [ -f "$WINVM_DIR/create.started" ] && running || die "no install is running"
+    [[ -f "$WINVM_DIR/create.started" ]] && running || die "no install is running"
     finish
     exit 0
     ;;
@@ -48,15 +48,15 @@ case ${1:-} in
 esac
 
 running && die "the VM is running; scripts/winvm/stop.sh first"
-if [ -e "$DISK" ]; then
-  [ -n "$force" ] || die "$DISK exists; --force replaces the VM and its snapshots"
+if [[ -e "$DISK" ]]; then
+  [[ -n "$force" ]] || die "$DISK exists; --force replaces the VM and its snapshots"
   rm -rf -- "$DISK" "$VARS" "$TPM_STATE" "$SNAPSHOTS" "$UNATTEND_DIR" "$KNOWN_HOSTS"
 fi
 check_lock windows-iso virtio-win-iso openssh-msi
 mkdir -p "$WINVM_DIR" "$UNATTEND_DIR"
 chmod 700 "$WINVM_DIR"
 
-[ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C winvm -f "$KEY"
+[[ -f "$KEY" ]] || ssh-keygen -q -t ed25519 -N '' -C winvm -f "$KEY"
 python3 -I -c 'import secrets; print(secrets.token_urlsafe(18))' >"$WINVM_DIR/password"
 chmod 600 "$WINVM_DIR/password"
 sed "s/@PASSWORD@/$(cat "$WINVM_DIR/password")/g" "$WINVM/unattend/autounattend.xml.in" \

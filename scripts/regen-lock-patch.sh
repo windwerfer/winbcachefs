@@ -21,15 +21,15 @@ SUBJECT="Cargo: Windows dependencies and the lockfile"
 
 shopt -s nullglob
 LOCKS=(patches/*-Cargo-Windows-dependencies-and-the-lockfile.patch)
-[ ${#LOCKS[@]} -eq 1 ] || { echo "regen-lock-patch: want exactly one lock patch in patches/" >&2; exit 1; }
+[[ ${#LOCKS[@]} -eq 1 ]] || { echo "regen-lock-patch: want exactly one lock patch in patches/" >&2; exit 1; }
 PATCH=$ROOT/${LOCKS[0]}
-[ -d "$DIR/.git" ] || { echo "regen-lock-patch: no $DIR (scripts/apply-patches.sh)" >&2; exit 1; }
-[ -z "$(git -C "$DIR" status --porcelain)" ] || { echo "regen-lock-patch: $DIR is dirty" >&2; exit 1; }
-[ "$(git -C "$DIR" rev-parse --abbrev-ref HEAD)" = windows-user ] \
+[[ -d "$DIR/.git" ]] || { echo "regen-lock-patch: no $DIR (scripts/apply-patches.sh)" >&2; exit 1; }
+[[ -z "$(git -C "$DIR" status --porcelain)" ]] || { echo "regen-lock-patch: $DIR is dirty" >&2; exit 1; }
+[[ "$(git -C "$DIR" rev-parse --abbrev-ref HEAD)" = windows-user ]] \
   || { echo "regen-lock-patch: $DIR is not on branch windows-user" >&2; exit 1; }
 
 BASE=HEAD
-[ "$(git -C "$DIR" log -1 --format=%s)" != "$SUBJECT" ] || BASE=HEAD~1
+[[ "$(git -C "$DIR" log -1 --format=%s)" != "$SUBJECT" ]] || BASE=HEAD~1
 BASE=$(git -C "$DIR" rev-parse "$BASE")
 MSG=$(mktemp)
 trap 'rm -f "$MSG"' EXIT
