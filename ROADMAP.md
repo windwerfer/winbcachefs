@@ -1,8 +1,8 @@
 # winbcachefs roadmap
 
-**Stage: pre-alpha** · a read-only image reader (`bcw.exe`) works under Wine; nothing has been tested on real Windows
+**Stage: pre-alpha** · a read-only image reader (`bcw.exe`) works under Wine; on a Windows 11 VM the corpus bundle passes (452 of 452); no dedicated machine yet
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (one measured session, w1) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (sessions w2 and w2b; the stage line) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -47,7 +47,7 @@ Any **no** keeps the project at the lower stage.
 | W8 Open an unclean image read-only | alpha | yes | Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06) |
 | W9 Mount in a real Windows VM; Explorer lists it; copy a file out | beta | no | none yet |
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |
-| W11 Read an encrypted filesystem | beta | no | Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); not on real Windows |
+| W11 Read an encrypted filesystem | beta | no | Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); Windows 11 VM: the encrypted bundle row and the prompt at a ConPTY console, 16 of 16 (scripts/winvm/corpus.sh, 2026-12-15); no dedicated machine |
 | W12 Read a multi-device filesystem | beta | no | Wine, SD card: two partitions (replicas=2) and three (erasure coded) read equal, erasure coded also with any one member missing (2026-12-13); not on real Windows |
 | W13 Read a real USB device, read-only | beta | no | Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); that is no evidence for real Windows, where raw disks are still refused |
 <!-- end of the generated stage gates -->
@@ -99,6 +99,8 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | c3 | 2026-12-14 | 20:56:12-21:16:06 | 20 | Windows CI: two jobs and the corpus bundle; from file times, up to the last code commit |
 | c3-fix | 2026-12-14 | 23:02:46-00:57:01 (next day) | 114 | the exit -9 under Wine found and fixed, `verify.sh 1` run to its end; up to the last code commit |
 | w1 | 2026-12-15 | 09:32:24-11:52:00 | 140 | a Windows 11 VM from scripts, installed once unattended (125 min of it); bcw.exe on it equal to Linux; up to the last code commit |
+| w2 | 2026-12-15 | 12:04:43-12:39:14 | 35 | the corpus bundle in the VM, 448 of 452, the heap corruption traced to upstream; stopped by the watchdog; from the brief's commit to the records' |
+| w2b | 2026-12-15 | 16:21:21-19:31:00 | 190 | console prompt 16 of 16, patch 0004 (452 of 452 in the VM, `verify.sh 1` passes), OpenSSH package on the stick (55 min install); from the brief's commit |
 
 ## Progress log
 

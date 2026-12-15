@@ -1,3 +1,53 @@
+# HANDOFF: session W2b, W2 finished and the heap corruption on `unclean` fixed (2026-12-15)
+
+## Goal
+Brief `prompts/w2b.md`: finish W2 (console.py), then the heap corruption by the manager's option (a).
+
+## Done
+- **Item 1, db81ba9:** `scripts/winvm/console.py` with a control (cmd's echoing `set /p` must show what is typed),
+  called by `corpus.sh` after check-bundle. From `clean`: console **16 of 16**, corpus 448 of 452 (before the fix).
+- **Item 2, 7823a92:** patch `0004-journal-read-allocate-a-replay-at-the-layout-its-Thi.patch`:
+  `JournalReplay::alloc()` makes the replay with `ThinBox::pin_init()`, at the layout the drop frees at (was
+  `kvzalloc()`, aligned up to a page; freed at align 8). Old 0004..0012 are now 0005..0013, otherwise unchanged;
+  `git am` on a fresh clone at the pin gives the clone's tree (a29b0ea2). Message written for Kent as is; gap G18.
+  Regression check: `corpus.py`'s `Wine` program runs bcw.exe with `WINEDEBUG=-all,warn+heap`; a heap warning
+  makes the answer `0xC0000374`. Before the patch, `check-bundle` under Wine: 449 of 452 (`unclean` list and
+  export); after it no warning. **VM from `clean` with the patch: 452 of 452, console 16 of 16, exit 0**
+  (12 min 56 s). `scripts/verify.sh 1`: exit 0, 16:45:45-17:52:16 UTC, log `/var/tmp/w2b/verify1.log`: engine
+  138 native, 160 under Wine (3 ignored); bcw 12 + 12; loom 9; differential 18 images, 20658 of 20658;
+  hostile 576 variants, 576 clean.
+- **Item 3, 86f4e2e:** `winvm.lock` pins `OpenSSH-Win64-v10.4.0.0.msi` (PowerShell/Win32-OpenSSH release
+  10.4.0.0p1; the SHA-256 GitHub publishes for the asset, equal to the file's; fetched by hand into `/vm/openssh/`).
+  `create.sh` puts it on the stick; `bcw-setup.ps1` installs the server from it and adds its directory to the
+  machine PATH (sshd runs `sftp-server.exe`, which scp needs, through cmd: without it every scp failed
+  "Connection closed"); Windows Update stays the fallback. From scratch in `WINVM_DIR=/vm/winvm-msi` (port 2223):
+  first ssh login after **55 min** (W1: 125); `corpus.sh` there: 452 of 452, console 16 of 16.
+- **Item 4:** this section, devlog, ROADMAP sessions rows (w2, w2b) and its stage line, W11's note (evidence only).
+
+## Decisions
+- Patch 0004 goes after the three Linux-valid edits and before the cfg hooks; layout.md lists the series.
+- The regression test is unsafe-free (our Rust stays so): Wine's own heap check, not a checking allocator in our tree.
+  A heap warning becomes exit `0xC0000374` in corpus.py, so every comparison and the hostile run count it.
+- The rebuild proof ran in a second VM directory, so /vm/winvm (inbox OpenSSH, `clean`) was not replaced.
+  /vm/winvm-msi (about 22 GB, snapshot `clean`, OpenSSH 10.4) is left in place; delete it or adopt it as the
+  VM as the owner prefers.
+
+## Open
+- W11 (stage gate) stays `missing`: the encrypted row and the console ran on the Windows 11 VM, not on a
+  dedicated machine. Whether a VM counts for beta is the manager's call.
+- The report of patch 0004 upstream: phase 4, the owner's call (G18).
+- Not tested: Windows Terminal itself, a non-ASCII passphrase, Ctrl-C at the prompt (G11).
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit. Logs: `/var/tmp/w2b/` (verify1.log,
+vm1..vm4 toml/log/out, create-msi*.log). Both VMs stopped; `clean` of /vm/winvm unchanged. Not pushed.
+
+## Commits
+db81ba9, 7823a92, 86f4e2e, and this commit (records). Uncommitted: nothing.
+
+## Next step
+Thomas pushes; CI's `port-windows-corpus` should now pass the `unclean` row too.
+
 # HANDOFF: session W2 stopped by the watchdog; item 1 committed, item 2 half done, NEED_MANAGER (2026-12-15)
 
 ## Goal

@@ -81,7 +81,7 @@ id = "W11"
 target = "Read an encrypted filesystem"
 status = "missing"
 phase = 3
-note = "Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); not on real Windows"
+note = "Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); Windows 11 VM: the encrypted bundle row and the prompt at a ConPTY console, 16 of 16 (scripts/winvm/corpus.sh, 2026-12-15); no dedicated machine"
 
 [[item]]
 id = "W12"
