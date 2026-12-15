@@ -23,6 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I lea
 import corpus  # noqa: E402
 import realdev  # noqa: E402
 
+sys.path.insert(0, os.path.join(corpus.HERE, "..", "winvm"))
+import console  # noqa: E402
+
 
 def entry(kind="f", perm=0o644):
     return {"kind": kind, "perm": perm, "size": 1, "mtime": "1.0", "target": None}
@@ -289,6 +292,51 @@ class RealdevPartitions(unittest.TestCase):
     def test_wrong_arguments(self):
         for args in (["--on"], ["--on", ""], ["--on", "nvme1,nvme1"], ["--on", "nvme1,"], ["nvme1"], ["--nvme"]):
             self.assertIsNone(realdev.options(args), args)
+
+
+# bcw's prompt at a terminal, in brief: asked until the passphrase, refused at the end of input
+FAKE_PROMPT = r"""
+import sys
+for line in sys.stdin:
+    if line.strip() == "right":
+        print("listed")
+        sys.exit(0)
+    print("incorrect passphrase", file=sys.stderr)
+    print("Enter passphrase: ", end="", file=sys.stderr, flush=True)
+sys.exit(4)
+"""
+
+
+class Console(unittest.TestCase):
+    """scripts/winvm/console.py: the console's screen as lines, and the keys typed at its prompts."""
+
+    def test_plain_undoes_conpty_drawing(self):
+        shown = b"\x1b[?25l\x1b[2J\x1b[mf 644\x1b[3C1 x\x1b[K\r\n\x1b]0;title\x07d 755 y\r\r\n"
+        self.assertEqual(console.plain(shown), [b"f 644   1 x", b"d 755 y", b""])
+
+    def test_exit_code_is_cmd_s_last_line(self):
+        self.assertEqual(console.exit_code([b"x", b"bcw-exit=4", b"Connection closed."]), 4)
+        self.assertEqual(console.exit_code([b"\x1b]0;t bcw-exit=0"]), 0)
+        self.assertIsNone(console.exit_code([b"bcw-exit="]))
+
+    def test_in_order(self):
+        self.assertTrue(console.in_order([b"a", b"c"], [b"x", b"a", b"b", b"c"]))
+        self.assertFalse(console.in_order([b"c", b"a"], [b"a", b"b", b"c"]))
+        self.assertFalse(console.in_order([b"a"], []))
+
+    def drive(self, keys):
+        cmd = [sys.executable, "-I", "-c", "print('Enter passphrase: ', end='', flush=True)\n" + FAKE_PROMPT]
+        return console.drive(cmd, keys)
+
+    def test_a_key_per_prompt(self):
+        code, shown = self.drive([b"wrong\n", b"right\n"])
+        self.assertEqual(code, 0)
+        self.assertEqual((shown.count(console.PROMPT), shown.count(b"incorrect")), (2, 1))
+        self.assertIn(b"listed", shown)
+
+    def test_the_end_of_input(self):
+        code, _ = self.drive([b"wrong\n", b"\x04"])
+        self.assertEqual(code, 4)
 
 
 if __name__ == "__main__":

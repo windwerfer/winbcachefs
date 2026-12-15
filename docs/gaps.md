@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G2, G10: the corpus bundle on Windows 11, a heap corruption found) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G10, G11: the console prompt on Windows 11) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -271,7 +271,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   of `v1.40-plain`, each byte-equal to native `bcw` on Linux. The bundle runs there by one command,
   `scripts/winvm/corpus.sh`: **448 of 452** checks (session W2); the 4 failures are the `unclean` row's heap
   corruption (G2).
-- **Missing:** the console passphrase prompt (G11); WinFsp; a dedicated machine and real devices.
+  `corpus.sh` then types passphrases at a real console (G11): 16 of 16 (session W2b).
+- **Missing:** WinFsp; a dedicated machine and real devices.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
 - **Human:** the machine, a Windows licence for the VM, and explicit approval of any scratch device.
 - **Impact:** phases 2 and 3 cannot be claimed without it.
@@ -287,9 +288,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   asks again: there is no keyring, by decision (2026-12-13). How the test filesystems are filled:
   [test-images](contracts/test-images.md).
 - **Missing:**
-  - Real Windows: the console prompt ran only in Wine's console on a Linux terminal. Nothing is known of
-    conhost, Windows Terminal, a non-ASCII passphrase typed there, or Ctrl-C at the prompt (nothing
-    of ours runs then, so the echo is the shell's to turn back on, as on Linux).
+  - Real Windows, in part: on the Windows 11 VM (2026-12-15, session W2b) `scripts/winvm/console.py`
+    types at `bcw.exe list -R` of `encrypted.img` in a ConPTY console (conhost, as Windows Terminal hosts
+    it), over `ssh -tt`: the right passphrase lists as Linux does; a wrong one is refused with "incorrect
+    passphrase" and asked again; a wrong one then end of input (Ctrl-Z) is exit 4, `no_encryption_key`.
+    No typed passphrase is shown, while cmd's own `set /p`, the control, shows what is typed:
+    16 of 16 checks. Not known: Windows Terminal itself, a non-ASCII passphrase, or Ctrl-C at the prompt
+    (nothing of ours runs then, so the echo is the shell's to turn back on, as on Linux).
   - A terminal that is no console (MSYS, Git Bash) has no echo to turn off: by design the prompt is refused
     and the passphrase file is the way; not tried on a real one.
   - Unlocking once for several commands (`bcachefs unlock`): not offered, and needs a decision first.
@@ -298,8 +303,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   - scrypt's parameters are bounded in `bcw` only: `derive_passphrase()` (`fs/data/checksum.rs`) aborts on a
     superblock that asks for more memory than there is. An upstream issue candidate, not raised
     (AGENTS.md 7).
-- **Impact:** encrypted filesystems are readable under Wine; whether a Windows user can type the
-  passphrase safely is unproven. The passphrase must never reach logs or the repository.
+- **Impact:** encrypted filesystems are readable under Wine and on Windows 11; at a real console the
+  passphrase is asked, hidden and checked. The passphrase must never reach logs or the repository.
 
 ### G12. Multi-device, tiers, erasure coding, degraded reads
 - **Status (2026-12-13, Wine, SD card):** with the members given explicitly, two partitions with

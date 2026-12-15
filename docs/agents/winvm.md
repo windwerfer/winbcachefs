@@ -67,6 +67,15 @@ fetched by hand into `/vm/python/`, as the ISOs are, and unpacked in the guest; 
 running the checks from Linux over ssh: corpus.py then runs exactly as on CI's Windows runner (its `ON_WINDOWS`
 path, Windows paths, files hashed where they were written), and no second way of calling bcw.exe exists.
 
+Then, still in the same boot, `scripts/winvm/console.py` types passphrases at bcw.exe's prompt in a real
+Windows console (gaps G11): from this box over `ssh -tt`, so Windows' sshd gives the session a pseudo console
+(ConPTY), and a local pty of ours sees what that console shows. With a pty Windows' sshd ends every session
+with status 0, so the remote is `cmd /v:on /c "... & echo bcw-exit=!errorlevel!"`. Cases: the right
+passphrase; a wrong one then the right; a wrong one then end of input (Ctrl-Z, Enter). Each wants the exit
+code, the number of prompts and refusals, the listing of bcw on Linux (from the bundle) and no passphrase on
+screen. The control is cmd's own prompt, `set /p`, which echoes: the typed text must be seen there, or "not
+shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
+
 ## Measured (session W1, 2026-12-15, this box, other sessions running)
 
 - `create.sh`: 09:39-11:45 UTC, **125 min** to the first ssh login. Screenshots: the desktop by minute 56,
@@ -88,3 +97,9 @@ path, Windows paths, files hashed where they were written), and no second way of
   limit pass; the `unclean` row fails 4 checks. Its `list` and `export` end with exit 3221226356,
   `0xC0000374`, STATUS_HEAP_CORRUPTION, after "recovering from unclean shutdown". Under Wine the same bundle
   passes. Cause and evidence: [gaps G2](../gaps.md#g2-os-port-threads-time-memory-stubs).
+
+## Measured (session W2b, 2026-12-15, this box, load about 14 from other sessions)
+
+- `corpus.sh` from `clean`, W2's bundle, before the fix of the heap corruption: **17 min**; corpus **448 of 452**
+  (`unclean` as in W2); console **16 of 16**: the control echoed, bcw's prompt asked once, twice, twice, and
+  showed no passphrase; exit codes 0, 0, 4.

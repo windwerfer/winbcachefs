@@ -65,7 +65,7 @@ target = "Encryption: passphrase unlock and chacha20-poly1305 data"
 status = "partial"
 phase = 3
 gap = "G11"
-note = "Wine: passphrase unlock from stdin, a file and Wine's console, chacha20-poly1305 data equal to Linux (corpus rows encrypted, encrypted-zstd, encrypted-big-dir; dev-encrypted on the SD card, 2026-12-13); the prompt on a real Windows console is untested"
+note = "Wine: passphrase unlock from stdin, a file and Wine's console, chacha20-poly1305 data equal to Linux (corpus rows encrypted, encrypted-zstd, encrypted-big-dir; dev-encrypted on the SD card, 2026-12-13); Windows 11 VM: the prompt at a ConPTY console over ssh (scripts/winvm/console.py from corpus.sh): right, wrong then right, wrong then end of input, nothing typed shown, cmd's echoing set /p as control, 16 of 16 (2026-12-15, session W2b); untested: Windows Terminal itself, a non-ASCII passphrase, Ctrl-C at the prompt"
 
 [[item]]
 id = "FEAT-9"
