@@ -14,6 +14,7 @@ use bcachefs_kernel::format::{DegradedAction, ErrorAction};
 use bcachefs_kernel::fs::{Fs, OpenFs};
 use bcachefs_kernel::opts::Opts;
 use bcachefs_kernel::os::bio::{BioBox, BioSubmit, Buffer, io_buf};
+use bcachefs_kernel::os::rcu::GraceDomain;
 use bcachefs_kernel::os::workqueue::Queue;
 use bcachefs_kernel::posix::inode::{self, InodeUnpacked};
 use bcachefs_kernel::posix::{dirent, str_hash};
@@ -43,8 +44,18 @@ fn engine_error(class: Class, what: &str, e: &BchError) -> Error {
 /// The process's part of opening a filesystem, once: the shrinker thread, and
 /// this thread's task and RCU registration (upstream's shrinkers_init()).
 fn process_init() {
-    static INIT: Once = Once::new();
     INIT.call_once(bcachefs_kernel::os::shrinker::linux_shrinkers_init);
+}
+
+static INIT: Once = Once::new();
+
+/// Before the process leaves: the RCU callbacks queued so far have run, so
+/// the callback thread is not freeing memory when the process ends it
+/// (docs/agents/wine-exit.md).
+pub fn settle() {
+    if INIT.is_completed() {
+        GraceDomain::RCU.barrier();
+    }
 }
 
 /// The member files of @image: one path, or several joined as in PATH (`;`
