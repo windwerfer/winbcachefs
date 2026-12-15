@@ -30,9 +30,9 @@ export COLORTERM=truecolor
 EOF
 fi
 
-curl -fsSL https://x.ai/cli/unified/install.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://x.ai/cli/unified/install.sh | bash
 
-curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd
+curl --proto '=https' --tlsv1.2 -fsSL https://claude.ai/install.sh | bash
 
 echo ""
 echo ""
