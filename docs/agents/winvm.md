@@ -1,0 +1,67 @@
+# The Windows 11 test VM
+
+A headless Windows 11 Pro VM under QEMU/KVM in the dev container, rebuilt from `scripts/winvm/` alone, so
+the port can be tested on real Windows and not only under Wine. What it proves: Windows user mode on a
+virtual machine. Not raw disks, not WinFsp, not hardware ([AGENTS.md](../../AGENTS.md) 1.5).
+
+## What it is
+
+| Part | Choice |
+|---|---|
+| Media | `scripts/winvm/winvm.lock` pins the Windows 11 ISO (build 26300, en-US) and virtio-win 0.1.302 by SHA-256; `create.sh` checks both. The ISOs are fetched by hand into `/vm` |
+| Firmware | OVMF `OVMF_CODE_4M.secboot.fd` with `OVMF_VARS_4M.ms.fd` (Microsoft keys): Secure Boot on; the ISO's loader is signed by Windows Production PCA 2011, which these keys hold |
+| TPM | swtpm 0.7.1, TPM 2.0 over a socket, state in `$WINVM_DIR/tpm`. No `swtpm_setup` (not installed): swtpm makes a fresh TPM itself, without an EK certificate, which setup does not ask for. No LabConfig bypass |
+| Machine | q35, KVM, `-cpu host` with Hyper-V hints, 2 vCPUs, 4 GiB (`WINVM_MEM`, at most 6 GiB on this box), 80 GB qcow2 |
+| Devices | Disk and DVD on q35's AHCI, network e1000e: Windows has drivers for both in the box, so setup needs no driver path and no guess at drive letters. virtio (viostor, NetKVM) would be faster; the virtio-win ISO is pinned for that switch, not used yet |
+| Network | QEMU user networking; the only forward is `127.0.0.1:2222` to the guest's port 22. The guest reaches the internet (Windows Update supplies the OpenSSH server) |
+| Display | none; `screen.sh` saves the screen as PNG through QMP (`$WINVM_DIR/qmp.sock`) |
+
+The CPU, an i5-6300U, is not on Windows 11's CPU list; a clean install from the ISO does not check that list.
+
+## The unattended install
+
+`create.sh` writes `$WINVM_DIR/unattend/` and gives it to the VM as a read-only FAT USB stick (QEMU's vvfat,
+so no `xorriso` or `mtools` is needed); Windows setup finds `autounattend.xml` at the root of removable media.
+It holds: Windows 11 Pro by its image name and the generic install key (`VK7JG-...`, installs, never
+activates); disk 0 as EFI, MSR and Windows partitions; no device encryption; local administrator `bcw` with a
+random password (`$WINVM_DIR/password`, only for the one automatic logon); at first logon `bcw-setup.ps1`.
+That script installs the `OpenSSH.Server` capability, writes `PasswordAuthentication no` into
+`sshd_config`, installs the public half of `$WINVM_DIR/id_ed25519` as `administrators_authorized_keys`
+(Administrators and SYSTEM only), opens port 22, turns off hibernation, sleep and automatic updates, and
+writes `C:\bcw-setup.done`. `create.sh` presses space during the first 30 s (the ISO asks for a key to boot
+from DVD), waits until ssh can read that file, shuts down and saves the snapshot `clean`.
+
+## Use
+
+```sh
+scripts/winvm/create.sh            # from nothing to the snapshot `clean` (--force replaces a VM)
+scripts/winvm/create.sh --resume   # rejoin an install whose create.sh was stopped; the VM runs on alone
+scripts/winvm/start.sh             # boot from the disk, wait for ssh; stop.sh shuts down (--force: plug)
+scripts/winvm/status.sh            # disk, snapshots, running, ssh
+scripts/winvm/ssh.sh 'ver'         # cmd.exe as bcw, an administrator
+scripts/winvm/copy-in.sh bcw.exe C:/bcw/    # scp; copy-out.sh C:/bcw/out.txt .
+scripts/winvm/snapshot.sh save|restore|delete NAME; snapshot.sh list
+scripts/winvm/screen.sh            # $WINVM_DIR/screen.png
+```
+
+Snapshots are taken with the VM stopped: a qcow2 internal snapshot of the disk, and copies of the UEFI
+variables and the TPM state in `$WINVM_DIR/snapshots/NAME/`, so a restore brings all three back together.
+Live (`savevm`) snapshots are not possible: the UEFI variable store is a raw pflash file. Go back to a fresh
+Windows with `snapshot.sh restore clean`.
+
+Everything the VM writes is under `$WINVM_DIR` (default `/vm/winvm`), outside the repository: disk, keys,
+password, TPM state, logs. Never commit any of it.
+
+## Measured (session W1, 2026-12-15, this box, other sessions running)
+
+- `create.sh`: 09:39-11:45 UTC, **125 min** to the first ssh login. Screenshots: the desktop by minute 56,
+  with `Add-WindowsCapability OpenSSH.Server` (a download from Windows Update) already running; that took
+  the rest. A pinned OpenSSH package on the answer-file stick would cut it; not done. The shell
+  running `create.sh` was stopped by the agent's 2-hour limit for a background command at 120 min; the
+  VM went on, `create.sh --resume` finished it. Disk after install: 22 GB of 80.
+- `start.sh` from `clean` to ssh: 55-103 s; `stop.sh`: 47 s.
+- In the guest: `ver` prints `Microsoft Windows [Version 10.0.26300.9457]`; Windows 11 Pro (generic key, activation not tried);
+  `Confirm-SecureBootUEFI` True; TPM present and ready; C: fully decrypted. Login with a password is
+  refused (`Permission denied (publickey)`).
+- `bcw.exe` (windows-gnu, release, built as `scripts/port-tests.sh` builds it): `--version`; `list -R`,
+  `show-super`, `list` and `cat /d0/f0.txt` of `v1.40-plain.img`, byte-equal to native `bcw` on Linux.

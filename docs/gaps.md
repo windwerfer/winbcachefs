@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (G17: the Windows jobs do not gate yet) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G10: a Windows 11 VM in the dev container) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -255,8 +255,12 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   G8.
 
 ### G10. Windows VM rig and real hardware
-- **Missing:** no Windows machine is available to agents yet. A 2017-class machine may follow, but
-  later.
+- **Status (2026-12-15, VM):** a Windows 11 Pro VM under QEMU/KVM in the dev container, with a TPM 2.0
+  (swtpm) and Secure Boot, built unattended by `scripts/winvm/create.sh` ([winvm](agents/winvm.md)).
+  `bcw.exe` (windows-gnu, release) ran there over ssh: `version`, and `list -R`, `show-super` and a `cat`
+  of `v1.40-plain`, each byte-equal to native `bcw` on Linux.
+- **Missing:** the corpus in the VM (`corpus.py check-bundle` needs Python there, or a runner that calls
+  `bcw.exe` over ssh); the console passphrase prompt (G11); WinFsp; a dedicated machine and real devices.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
 - **Human:** the machine, a Windows licence for the VM, and explicit approval of any scratch device.
 - **Impact:** phases 2 and 3 cannot be claimed without it.

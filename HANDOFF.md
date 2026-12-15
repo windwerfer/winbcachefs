@@ -1,3 +1,46 @@
+# HANDOFF: session W1, a Windows 11 test VM (2026-12-15)
+
+## Goal
+Brief `prompts/w1.md`: a Windows 11 VM in this container that anyone can rebuild from scripts; a first run of bcw.exe on real Windows.
+
+## Done
+- **Items 1-2, 2548cbe:** `scripts/winvm/` (create, start, stop, status, ssh, copy-in, copy-out, snapshot, screen, `qmp.py`,
+  `winvm.lock`, `unattend/`). QEMU/KVM q35, swtpm TPM 2.0, OVMF Secure Boot with Microsoft keys, QMP socket, user net with
+  only 127.0.0.1:2222 -> 22. Answer file on a read-only vvfat USB stick (no xorriso, mtools or wimtools needed). Windows 11 Pro,
+  generic key; user `bcw`; OpenSSH server, key-only, key in /vm/winvm. State only under /vm/winvm.
+- **Item 3, 849470b:** the one install ran end to end without a manual step, 09:39-11:45 UTC, **125 min** to the first ssh
+  login (80 min of it the OpenSSH download from Windows Update). The shell that ran `create.sh` hit this agent's 2-hour
+  background limit at 120 min; the VM went on alone, so `create.sh --resume` was added and finished it (ssh, `ver`, shutdown,
+  snapshot `clean`). `status.sh` needed `qemu-img -U` while the VM runs.
+- **Item 4:** bcw.exe (windows-gnu release, built as `port-tests.sh` does) in the VM over ssh: `--version`, `list -R`, `list`,
+  `show-super`, `cat /d0/f0.txt` of `v1.40-plain.img`, each **byte-equal** to native bcw on Linux. No failures, so no port bug.
+- **Item 5:** `docs/agents/winvm.md`; G10 and DIST-1 (`partial`); ROADMAP sessions row.
+
+## Decisions
+- AHCI disk and DVD, e1000e network: inbox drivers, so setup needs no driver path or drive-letter guess. virtio-win is pinned
+  and checked, not used.
+- Snapshots offline: qcow2 internal snapshot plus copies of the UEFI vars and TPM state (`savevm` cannot: raw pflash vars).
+- 4 GiB RAM by default (`WINVM_MEM`, capped at 6 GiB). Automatic updates, sleep, hibernation and device encryption are off.
+- No swtpm_setup: swtpm creates the TPM state itself (no EK certificate); Windows setup accepted it. No LabConfig bypass.
+
+## Not done
+- The corpus bundle in the VM: `check-bundle` needs Python on Windows (not installed; would mean a download in the guest), or a
+  corpus.py runner that calls bcw.exe over ssh. Recorded in G10.
+- The console passphrase prompt on real Windows (G11), WinFsp, real devices.
+
+## Verify (this box, 2026-12-15)
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit. `scripts/winvm/ssh.sh 'ver'`: `Microsoft Windows [Version
+10.0.26300.9457]`. stop, `snapshot.sh restore clean`, start (55 s to ssh), `ver`, stop: ok, and a file made before the restore
+was gone. Password login: `Permission denied (publickey)`. In the guest: Windows 11 Pro, Secure Boot on, TPM ready, C: decrypted.
+Nothing under /vm is in git.
+
+## Commits
+2548cbe, 849470b, and this commit (docs and records). Uncommitted: nothing. Not pushed.
+
+## Next step
+A runner for `corpus.py check-bundle` against bcw.exe in the VM (over ssh, or Python in the guest from a pinned package),
+then the console prompt (G11) on the VM. Faster rebuilds: a pinned OpenSSH package on the answer-file stick.
+
 # HANDOFF: session C3-fix, the exit -9 under Wine found and fixed; verify.sh 1 passes (2026-12-15)
 
 ## Goal

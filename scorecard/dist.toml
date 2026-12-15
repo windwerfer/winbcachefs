@@ -6,10 +6,10 @@ order = 7
 [[item]]
 id = "DIST-1"
 target = "Windows VM test rig on a dedicated machine"
-status = "missing"
+status = "partial"
 phase = 2
 gap = "G10"
-note = "owner is arranging hardware; until then Wine only"
+note = "a Windows 11 Pro VM (QEMU/KVM, swtpm, Secure Boot) in the dev container, rebuilt by scripts/winvm/create.sh (docs/agents/winvm.md); bcw.exe version, list -R, show-super, cat on v1.40-plain equal to Linux over ssh (session W1, 2026-12-15); no dedicated machine, no corpus run in the VM yet"
 
 [[item]]
 id = "DIST-2"
