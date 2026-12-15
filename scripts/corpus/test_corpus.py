@@ -139,6 +139,24 @@ class RunStdin(unittest.TestCase):
         self.assertEqual(self.stdin(secret=corpus.PASSPHRASE), (True, corpus.PASSPHRASE))
 
 
+class WineHeap(unittest.TestCase):
+    """A run Wine warns of a damaged heap in ends as on Windows: STATUS_HEAP_CORRUPTION."""
+    def answer(self, stderr, code):
+        wine = corpus.Wine("bcw.exe")
+        wine.cmd = [sys.executable, "-I", "-c", "import sys; sys.stderr.write(%r); sys.exit(%d)" % (stderr, code)]
+        return wine(["list", corpus.IMGS], ["a.img"])
+
+    def test_a_heap_warning_is_heap_corruption(self):
+        warning = "010c:warn:heap:unsafe_block_from_ptr heap 00007FFFFE320000, block 00007FFFFF3E7FF8: invalid block type"
+        self.assertEqual(self.answer(warning, 0).returncode, corpus.HEAP_CORRUPTION)
+
+    def test_without_one_the_exit_code_is_bcw_s(self):
+        self.assertEqual(self.answer("incorrect passphrase", 4).returncode, 4)
+
+    def test_wine_is_told_to_warn(self):
+        self.assertIn("WINEDEBUG=-all,warn+heap", corpus.windows("bcw.exe").cmd)
+
+
 class Manifest(unittest.TestCase):
     def test_it_is_read_as_it_was_generated(self):
         for kind in ("plain", "names", "empty"):

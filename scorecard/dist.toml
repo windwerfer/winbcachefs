@@ -9,7 +9,7 @@ target = "Windows VM test rig on a dedicated machine"
 status = "partial"
 phase = 2
 gap = "G10"
-note = "a Windows 11 Pro VM (QEMU/KVM, swtpm, Secure Boot) in the dev container, rebuilt by scripts/winvm/create.sh (docs/agents/winvm.md); bcw.exe version, list -R, show-super, cat on v1.40-plain equal to Linux over ssh (session W1, 2026-12-15); scripts/winvm/corpus.sh: check-bundle 448 of 452, the unclean row aborts with a heap corruption (gaps G2; session W2, 2026-12-15); no dedicated machine"
+note = "a Windows 11 Pro VM (QEMU/KVM, swtpm, Secure Boot) in the dev container, rebuilt by scripts/winvm/create.sh (docs/agents/winvm.md); bcw.exe version, list -R, show-super, cat on v1.40-plain equal to Linux over ssh (session W1, 2026-12-15); scripts/winvm/corpus.sh: check-bundle 448 of 452 in session W2 (the unclean row's heap corruption, an upstream bug, gaps G2), 452 of 452 with patch 0004 and the console prompt 16 of 16 (session W2b, 2026-12-15); no dedicated machine"
 
 [[item]]
 id = "DIST-2"

@@ -378,8 +378,27 @@ class Programs(typing.NamedTuple):
     console: bool
 
 
+# Windows ends a process whose heap it finds damaged with STATUS_HEAP_CORRUPTION; Wine warns and
+# carries on
+HEAP_CORRUPTION = 0xC0000374
+WINE_HEAP = b":warn:heap:"
+
+
+class Wine(Program):
+    """bcw.exe under Wine, its heap watched: a run Wine warns of a damaged heap in answers with the
+    exit code Windows would have ended it with."""
+    def __init__(self, exe):
+        super().__init__(["env", "WINEDEBUG=-all,warn+heap", "wine", exe], ";")
+
+    def __call__(self, args, imgs, key=b"", timeout=600, **places):
+        a = super().__call__(args, imgs, key, timeout, **places)
+        if WINE_HEAP in a.stderr:
+            a.returncode = HEAP_CORRUPTION
+        return a
+
+
 def windows(exe):
-    return Program([exe] if ON_WINDOWS else ["wine", exe], ";")
+    return Program([exe], ";") if ON_WINDOWS else Wine(exe)
 
 
 def programs(oracle, native, exe):

@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G10, G11: the console prompt on Windows 11) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G2 fixed by patch 0004, G10 452 of 452, G18 new: upstream bugs to report) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -35,6 +35,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | G15 | Distribution: build, installer, WinFsp dependency | release | phase 2 | [parity](parity.md#mount) |
 | G16 | Performance: throughput, mount latency, big directories | performance | phase 2 | [performance](performance.md) |
 | G17 | Known CI exceptions: upstream advisories, upstream test bugs, stub failures | process | none (CI green) | [layout](agents/layout.md) |
+| G18 | Upstream bugs the port found and fixed: to report | process | phase 4 | [layout](agents/layout.md) |
 
 ## Port gaps
 
@@ -96,7 +97,12 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   over-aligned block's interior pointer to `HeapFree`. Found on Linux with a layout-checking global allocator in
   a scratch copy of `bcw` (not committed): all 7 mismatches are this one (align 4096 freed as 8), from
   `journal_replay_free()` in `entry_add()`, on `unclean` only; no other bundle image, command or row shows one.
-  Not fixed: the fix is in `fs/` or an allocator of the port's own, a `NEED_MANAGER` (HANDOFF, session W2).
+  **Fixed (session W2b)** by patch 0004 (manager's decision on W2's `NEED_MANAGER`): `alloc()` makes the replay
+  with `ThinBox::pin_init()`, at the layout the drop frees at; to be reported upstream (G18). Regression check:
+  `corpus.py` runs bcw.exe under Wine with `WINEDEBUG=-all,warn+heap`, and a run Wine warns of a damaged heap
+  in answers with `0xC0000374`, the code Windows ends it with; the hostile run counts it a crash. Before the
+  patch `check-bundle` under Wine failed the `unclean` row (449 of 452); after it, on the Windows 11 VM,
+  452 of 452.
 - **Percpu commit charge:** Windows has no overcommit. A thread's percpu chunk (256 MiB of address
   space) is reserved and only the used part of the arena committed, growing under the allocator's
   lock (`sys::mm::reserve`/`commit`, patch 0002; review finding 3). The commit charge is not
@@ -269,8 +275,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   (swtpm) and Secure Boot, built unattended by `scripts/winvm/create.sh` ([winvm](agents/winvm.md)).
   `bcw.exe` (windows-gnu, release) ran there over ssh: `version`, and `list -R`, `show-super` and a `cat`
   of `v1.40-plain`, each byte-equal to native `bcw` on Linux. The bundle runs there by one command,
-  `scripts/winvm/corpus.sh`: **448 of 452** checks (session W2); the 4 failures are the `unclean` row's heap
-  corruption (G2).
+  `scripts/winvm/corpus.sh`: **452 of 452** checks with patch 0004 (session W2b; 448 before it, the
+  `unclean` row's heap corruption, G2).
   `corpus.sh` then types passphrases at a real console (G11): 16 of 16 (session W2b).
 - **Missing:** WinFsp; a dedicated machine and real devices.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
@@ -381,6 +387,15 @@ them after every upstream rebase and drop the ones that no longer apply.
   Goes away job by job: remove the line once the job has passed on `main`, for `port-windows` with both targets.
   Until then nothing may cite them as a pass. They replace the strict `cargo check` for MSVC.
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
+
+### G18. Upstream bugs the port found and fixed
+- **Status (2026-12-15):** one. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
+  frees`: upstream frees a journal replay at another alignment than it allocated it with, undefined
+  behaviour that glibc hides and Windows ends with `0xC0000374` (G2). The commit message is written to be
+  sent unchanged.
+- **Missing:** the report upstream, with the patch and its evidence (phase 4; the owner's call, AGENTS.md 7).
+  Upstream issue *candidates* without a patch stay in their gaps (G11 scrypt, G12 replicas).
+- **Impact:** until upstream takes it, the patch is one more edit to an upstream file to rebase.
 
 ### G14. Write support
 - **Not planned** (decision 2026-12-13): the program is read-only. The entry stays so that older

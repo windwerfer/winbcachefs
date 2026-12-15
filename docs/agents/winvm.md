@@ -103,3 +103,5 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
 - `corpus.sh` from `clean`, W2's bundle, before the fix of the heap corruption: **17 min**; corpus **448 of 452**
   (`unclean` as in W2); console **16 of 16**: the control echoed, bcw's prompt asked once, twice, twice, and
   showed no passphrase; exit codes 0, 0, 4.
+- `corpus.sh` from `clean`, the same bundle, bcw.exe with patch 0004 (gaps G2): **12 min 56 s**; corpus
+  **452 of 452**, console **16 of 16**, exit 0.

@@ -37,13 +37,14 @@ The list goes into HANDOFF, and each file gets a word: no effect, adapted (where
 
 Three kinds of patch, in this order, so a rebase conflicts in as few places as possible:
 
-1. `0001`..`0004`: every edit to an existing upstream file, no new files, no Cargo changes. The
-   patches upstream has to read closely. The first three are valid on Linux alone:
+1. `0001`..`0005`: every edit to an existing upstream file, no new files, no Cargo changes. The
+   patches upstream has to read closely. The first four are valid on Linux alone:
    - `0001` linux_user names its OS calls in one module, `sys` in `os/linux_user/mod.rs`;
    - `0002` percpu reserves address space and commits what is used;
    - `0003` percpu gives a thread's slot back without the lock (a better-design exception);
-   - `0004` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
-2. `0005`..`0011`: new files only, all under `os/windows_user/`.
+   - `0004` a journal replay is allocated at the layout its `ThinBox` frees (an upstream bug, gaps G25);
+   - `0005` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
+2. `0006`..`0012`: new files only, all under `os/windows_user/`.
 3. The last patch: the Cargo tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`) and
    `Cargo.lock`. It is regenerated, not rebased: on a rebase, apply every patch but the last, run
    `scripts/regen-lock-patch.sh` (it re-applies the Cargo.toml hunks, keeps the lockfile hunks if
