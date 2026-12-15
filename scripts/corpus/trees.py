@@ -2,7 +2,7 @@
 """Seeded directory trees for the corpus rows, and their manifests (docs/contracts/test-images.md).
 
 Every byte, mode and time of a tree comes from the row's seed, so a manifest is the same on every
-host: the umask is pinned, every mtime is set, a directory's size is not recorded.
+host: every mode and mtime is set, a directory's size is not recorded.
 """
 
 import hashlib
@@ -15,6 +15,8 @@ SEED = 20261206
 MTIME_BASE = 1_700_000_000
 
 TEXT = (b"bcachefs on Windows reads what Linux wrote. " * 3 + b"\n")
+DIR_MODE = 0o755
+FIFO_MODE = 0o644
 
 
 def mtime_ns(rng):
@@ -52,9 +54,11 @@ def gen_plain(root, rng):
     link(root, b"links/relative", b"../files/size-1.bin", rng)
     link(root, b"links/absolute", b"/etc/hostname", rng)
     link(root, b"links/dangling", b"nowhere/at/all", rng)
-    os.mkfifo(os.path.join(root, "special-fifo"))
+    fifo = os.path.join(root, "special-fifo")
+    os.mkfifo(fifo)
+    os.chmod(fifo, FIFO_MODE)
     t = mtime_ns(rng)
-    os.utime(os.path.join(root, "special-fifo"), ns=(t, t))
+    os.utime(fifo, ns=(t, t))
 
 
 def gen_bulk(root, rng):
@@ -68,7 +72,7 @@ def gen_bulk(root, rng):
 def gen_compressible(root, rng):
     for i in range(6):
         words = [rng.choice([b"alpha", b"beta", b"gamma", b"delta", b"\n"]) for _ in range(20000 * (i + 1))]
-        put(root, b"text/%d.txt" % i, b" ".join(words), 0o644, rng)
+        put(root, b"text/%d.txt" % (i,), b" ".join(words), 0o644, rng)
     put(root, b"zeros.bin", bytes(700_000), 0o644, rng)
     put(root, b"incompressible.bin", rng.randbytes(400_000), 0o644, rng)
     put(root, b"small.txt", TEXT, 0o644, rng)
@@ -112,7 +116,7 @@ def gen_casefold(root, rng):
 def gen_bigdir(root, rng):
     """One directory spanning several dirent btree nodes (10 at the default 256k node size)."""
     for i in range(5000):
-        put(root, b"big/entry-%05d-%s" % (i, b"n" * (i % 40)), b"%d\n" % i, 0o644, rng)
+        put(root, b"big/entry-%05d-%s" % (i, b"n" * (i % 40)), b"%d\n" % (i,), 0o644, rng)
 
 
 GENERATORS = {"plain": gen_plain, "bulk": gen_bulk, "compressible": gen_compressible, "names": gen_names,
@@ -197,11 +201,11 @@ def gen(row, kind, d):
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
     rng = random.Random("%s/%d" % (row, SEED))
-    os.umask(0o022)  # directory and FIFO modes in the manifest are the generator's, not the host's
     GENERATORS[kind](tree, rng)
     # directories last, deepest first, so adding their entries does not move them;
     # same-depth order is the path, not readdir (which differs between hosts)
     for dirpath, _, _ in sorted(os.walk(tree), key=lambda w: (-w[0].count(os.sep), w[0])):
+        os.chmod(dirpath, DIR_MODE)
         if dirpath != tree:
             t = mtime_ns(rng)
             os.utime(dirpath, ns=(t, t))
