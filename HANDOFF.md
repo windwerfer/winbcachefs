@@ -1,3 +1,51 @@
+# HANDOFF: session W2 stopped by the watchdog; item 1 committed, item 2 half done, NEED_MANAGER (2026-12-15)
+
+## Goal
+Brief `prompts/w2.md`: the corpus bundle and the console passphrase prompt (G11) on the Windows 11 VM.
+
+## Committed
+- **Item 1, 7d1a40d:** `scripts/winvm/corpus.sh BUNDLE RESULTS`: from `clean`, one command, builds bcw.exe, boots,
+  runs `corpus.py check-bundle` in the guest under Python.org's embeddable Python 3.15.3 (pinned in `winvm.lock`,
+  SHA-256 equal to the one python.org publishes), copies the counts out, stops. `check_lock` takes names now.
+  Run: 4 min 38 s, **448 of 452** (bundle made here: 452 of 452 on Linux). The 4 failures: the `unclean` row's
+  `list` and `export` abort with `0xC0000374` (heap corruption). Recorded in winvm.md, gaps G2 and G10, DIST-1.
+
+## NEED_MANAGER: the heap corruption is upstream's
+Cause, found natively with a layout-checking global allocator in a scratch copy of bcw (`/var/tmp/w2/bcw-check`,
+not committed): `JournalReplay::alloc()` (`fs/journal/read.rs:86`) takes memory from `kvzalloc()`, which
+`kv_layout()` aligns up to a page (4096 here); `ThinBox`'s drop frees it through `RcuFreeing::free`
+(`fs/util/maybe_rcu_alloc.rs:488`) by `Layout::for_value`, align 8. glibc ignores the layout; Windows' std
+allocator then passes an interior pointer to `HeapFree`. All 7 mismatches in the corpus are this one, `unclean`
+only (Wine shows the same 7 as `warn:heap` "invalid block type"). Not in the port, so not fixed (brief).
+Options: (a) a new patch in `patches/` on `fs/journal/read.rs` allocating with the layout ThinBox frees by
+(narrow, but outside os/windows_user: widens the upstream diff), and later an upstream report with results;
+(b) a Windows-own allocator that frees regardless of layout (copy of linux_user/alloc.rs in os/windows_user, or
+a global allocator crate in bcw: a new dependency); (c) leave it, unclean images abort on Windows.
+**Recommendation: (a)**, with a regression test (the scratch checker as a test allocator), and (a)'s fix
+offered upstream when the manager says so.
+
+## Uncommitted (half-done item 2, in the working tree, not stashed)
+- `scripts/winvm/console.py`: drives `bcw.exe list -R` of the bundle's `encrypted.img` at a real Windows console:
+  local pty -> `ssh -tt` -> Windows sshd's ConPTY (conhost, as under Windows Terminal). With a pty Windows' sshd
+  ends every session with status 0, so the remote is `cmd /v:on /c "... & echo bcw-exit=!errorlevel!"`.
+  **Ran once by hand in the VM from `clean`: 12 of 12**: right passphrase exit 0 with Linux's listing; wrong then
+  right: asked twice, "incorrect passphrase" once, exit 0; wrong then Ctrl-Z Enter: exit 4, `no_encryption_key`;
+  neither passphrase shown in any case.
+- `scripts/corpus/test_corpus.py`: tests of console.py (`plain`, `in_order`, `exit_code`, `drive` against a stand-in
+  prompt); all pass (`python3 -I scripts/corpus/test_corpus.py`).
+
+## Next step
+1. Add a control to console.py: cmd's echoing `set /p` prompt must show what is typed, so "not shown" means
+   something. Was being tried with Ctrl-C at the prompt (exit code, echo back afterwards) when stopped: no result.
+2. Call console.py from `corpus.sh` after check-bundle (copy the unpacked `encrypted.img` in; ssh argv from
+   `common_opts`), rerun `corpus.sh` from `clean`, record in winvm.md, G11 and FEAT-8; commit console.py with
+   its tests.
+3. Item 3 (pinned OpenSSH package) and item 4 (ROADMAP sessions row) not started.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before 7d1a40d. Gates not run on the uncommitted files.
+VM: stopped. Logs and bundle: `/var/tmp/w2/` (bundle, vm-results.toml, vm-results.toml.log). Not pushed.
+
 # HANDOFF: session W1, a Windows 11 test VM (2026-12-15)
 
 ## Goal
