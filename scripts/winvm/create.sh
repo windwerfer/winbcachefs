@@ -52,7 +52,7 @@ if [ -e "$DISK" ]; then
   [ -n "$force" ] || die "$DISK exists; --force replaces the VM and its snapshots"
   rm -rf -- "$DISK" "$VARS" "$TPM_STATE" "$SNAPSHOTS" "$UNATTEND_DIR" "$KNOWN_HOSTS"
 fi
-check_lock windows-iso virtio-win-iso
+check_lock windows-iso virtio-win-iso openssh-msi
 mkdir -p "$WINVM_DIR" "$UNATTEND_DIR"
 chmod 700 "$WINVM_DIR"
 
@@ -63,6 +63,7 @@ sed "s/@PASSWORD@/$(cat "$WINVM_DIR/password")/g" "$WINVM/unattend/autounattend.
   >"$UNATTEND_DIR/autounattend.xml"
 cp "$WINVM/unattend/bcw-setup.ps1" "$UNATTEND_DIR/"
 cp "$KEY.pub" "$UNATTEND_DIR/authorized_keys"
+cp "$(lock_path openssh-msi)" "$UNATTEND_DIR/OpenSSH-Win64.msi"
 
 qemu-img create -q -f qcow2 "$DISK" "$WINVM_DISK_SIZE"
 cp "$OVMF_VARS" "$VARS"

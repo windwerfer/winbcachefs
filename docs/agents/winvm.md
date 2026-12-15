@@ -13,7 +13,7 @@ virtual machine. Not raw disks, not WinFsp, not hardware ([AGENTS.md](../../AGEN
 | TPM | swtpm 0.7.1, TPM 2.0 over a socket, state in `$WINVM_DIR/tpm`. No `swtpm_setup` (not installed): swtpm makes a fresh TPM itself, without an EK certificate, which setup does not ask for. No LabConfig bypass |
 | Machine | q35, KVM, `-cpu host` with Hyper-V hints, 2 vCPUs, 4 GiB (`WINVM_MEM`, at most 6 GiB on this box), 80 GB qcow2 |
 | Devices | Disk and DVD on q35's AHCI, network e1000e: Windows has drivers for both in the box, so setup needs no driver path and no guess at drive letters. virtio (viostor, NetKVM) would be faster; the virtio-win ISO is pinned for that switch, not used yet |
-| Network | QEMU user networking; the only forward is `127.0.0.1:2222` to the guest's port 22. The guest reaches the internet (Windows Update supplies the OpenSSH server) |
+| Network | QEMU user networking; the only forward is `127.0.0.1:2222` to the guest's port 22. The guest reaches the internet; setup no longer needs it (OpenSSH comes from the stick) |
 | Display | none; `screen.sh` saves the screen as PNG through QMP (`$WINVM_DIR/qmp.sock`) |
 
 The CPU, an i5-6300U, is not on Windows 11's CPU list; a clean install from the ISO does not check that list.
@@ -25,7 +25,11 @@ so no `xorriso` or `mtools` is needed); Windows setup finds `autounattend.xml` a
 It holds: Windows 11 Pro by its image name and the generic install key (`VK7JG-...`, installs, never
 activates); disk 0 as EFI, MSR and Windows partitions; no device encryption; local administrator `bcw` with a
 random password (`$WINVM_DIR/password`, only for the one automatic logon); at first logon `bcw-setup.ps1`.
-That script installs the `OpenSSH.Server` capability, writes `PasswordAuthentication no` into
+That script installs OpenSSH from the stick: Microsoft's `OpenSSH-Win64-v10.4.0.0.msi` (PowerShell/Win32-OpenSSH
+release 10.4.0.0p1, server only), pinned in `winvm.lock` by the SHA-256 GitHub publishes for the asset and
+fetched by hand into `/vm/openssh/` as the ISOs are; without the file on the stick it falls back to Windows
+Update's `OpenSSH.Server` capability. The package's directory goes on the machine PATH: sshd starts its sftp
+subsystem, which scp speaks, through the shell (without it every scp ends "Connection closed"). It then writes `PasswordAuthentication no` into
 `sshd_config`, installs the public half of `$WINVM_DIR/id_ed25519` as `administrators_authorized_keys`
 (Administrators and SYSTEM only), opens port 22, turns off hibernation, sleep and automatic updates, and
 writes `C:\bcw-setup.done`. `create.sh` presses space during the first 30 s (the ISO asks for a key to boot
@@ -80,7 +84,7 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
 
 - `create.sh`: 09:39-11:45 UTC, **125 min** to the first ssh login. Screenshots: the desktop by minute 56,
   with `Add-WindowsCapability OpenSSH.Server` (a download from Windows Update) already running; that took
-  the rest. A pinned OpenSSH package on the answer-file stick would cut it; not done. The shell
+  the rest. The pinned OpenSSH package on the stick (session W2b) cut it to 62 min. The shell
   running `create.sh` was stopped by the agent's 2-hour limit for a background command at 120 min; the
   VM went on, `create.sh --resume` finished it. Disk after install: 22 GB of 80.
 - `start.sh` from `clean` to ssh: 55-103 s; `stop.sh`: 47 s.
@@ -105,3 +109,7 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
   showed no passphrase; exit codes 0, 0, 4.
 - `corpus.sh` from `clean`, the same bundle, bcw.exe with patch 0004 (gaps G2): **12 min 56 s**; corpus
   **452 of 452**, console **16 of 16**, exit 0.
+- `create.sh` with the pinned OpenSSH package (in `WINVM_DIR=/vm/winvm-msi`, port 2223): first ssh login after
+  **55 min** (W1: 125 min). A first try without the PATH line got to ssh in 62 min, but every scp ended
+  "Connection closed". On the rebuilt VM, `corpus.sh`: 452 of 452, console 16 of 16 (OpenSSH 10.4.0.0 from the
+  package, not the inbox one).

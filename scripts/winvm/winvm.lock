@@ -3,3 +3,4 @@
 windows-iso /vm/Windows11_Client_x64_en-us_26300_9457.iso bd4307df32bc8af33b39ccecb1174aeb345386630f89a2b86c7a4e36b55ea650
 virtio-win-iso /vm/win11/virtio-win.iso 303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d
 python-embed /vm/python/python-3.15.3-embed-amd64.zip 7a81e95e5d28752c0a22b3eb6511738ce22749c78d58785bcd41678477b1be50
+openssh-msi /vm/openssh/OpenSSH-Win64-v10.4.0.0.msi 788d8643464a01eb63640a2fd746f9ed23d106b5a901a35f88dc8cd40e446ac9

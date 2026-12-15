@@ -15,6 +15,15 @@ powercfg /change monitor-timeout-ac 0
 powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 3
 powercfg /setactive SCHEME_CURRENT
 
+# Microsoft's Win32-OpenSSH package on the stick: Windows Update's capability takes about 80 min
+$msi = Join-Path $here 'OpenSSH-Win64.msi'
+if (-not (Get-Service sshd -ErrorAction SilentlyContinue) -and (Test-Path $msi)) {
+    $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', 'ADDLOCAL=Server' -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "msiexec $msi exited $($p.ExitCode)" }
+    # sshd starts its sftp subsystem, which scp speaks, through the shell: on PATH, as the capability's is
+    $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    [Environment]::SetEnvironmentVariable('Path', "$path;$(Join-Path $env:ProgramFiles 'OpenSSH')", 'Machine')
+}
 if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
     $name = (Get-WindowsCapability -Online -Name 'OpenSSH.Server*').Name
     for ($i = 1; ; $i++) {
