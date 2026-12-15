@@ -1,3 +1,42 @@
+# HANDOFF: session S1, the SonarCloud findings (2026-12-15)
+
+## Goal
+Brief `prompts/s1.md` (d26fbdd): the 205 open SonarCloud issues of the analysis of 0a0ae55 (gate ERROR).
+
+## Done (from the public API, 205 open: S7688 162, taint 34, S8786 2, S6506 2, S3518 2, S2583 1, S2612 1, S5443 1)
+- **1c3d901 trees.py:** S3518 x2 and S2583 are one false positive: Sonar reads `b"..." % i` (i = 0) as a modulo
+  by zero and the rest of the loop as unreachable. The two indices are now tuples (`% (i,)`). S2612: `gen()` no
+  longer sets the process umask; it chmods directories 0755 and the FIFO 0644. Manifests of all 8 generators
+  byte-equal to before under umask 022, 077, 002.
+- **9afeec8 fuzz:** S5443: seed.py writes to DIR, else `$BCW_FUZZ_SEEDS`, else `tempfile.mkdtemp()`, and prints
+  `BCW_FUZZ_SEEDS=`; `common.rs` has no default any more (exit 2 with a message; CI sets it). S8786: the root
+  node found by two searches, equal to the old regex on 4 images x 3 btrees. hardening.md commands updated.
+- **ee3beaf console.py:** S8786: `text.split(b"\n")`, equal to `re.split(rb"\r*\n")` after rstrip (20000 inputs).
+- **dacb6f2 quality_of_life.sh:** S6506 x2: `--proto '=https' --tlsv1.2`. The Claude Code line ran the Windows
+  installer (`install.cmd`, `del`) in the Linux container, so it never installed; now `install.sh`.
+- **37ccff9 `[[`:** 123 tests in 24 bash files (117 flagged lines, plus the unflagged lib.sh x2 and bcw-hot-node).
+  No `-a`/`-o`, every `=` right side quoted or a plain literal. `WINVM_MEM` gets `^[0-9]+$` first, as `[[`
+  would read a non-number as 0. `testdrive.sh` (info, path, nvme): output and exit equal to before.
+- **fa990b1 sonar-project.properties:** multicriteria e1-e8 (S8701/S8703/S8705/S8707 on `scripts/**`,
+  `fuzz/**`), e9 (S7688 on `scripts/run-gated.sh`, not edited). Reasons: `docs/agents/sonarcloud.md`.
+
+## Expected after the push (not seen: SonarCloud only updates after the push)
+126 fixed in code, 79 ignored: 0 open. Reliability and security A. Risk: S2612 may come back on the new
+`os.chmod(..., DIR_MODE)` (0755: others may read) if Sonar resolves the constant; that is the corpus contract (the
+mode the image records), so mark it Safe in the UI rather than change it. **The gate stays ERROR** on
+`new_coverage` 56.9% < 80% (Rust lcov since 2026-12-05), which this brief did not cover.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit; `scripts/verify.sh 0`: exit 0 (includes
+test_corpus.py 32 OK and test-nvme-testdrive). shellcheck is not installed (no sudo): `bash -n` on every file
+instead. Logs `/var/tmp/s1/`. Not pushed.
+
+## Commits
+1c3d901, 9afeec8, ee3beaf, dacb6f2, 37ccff9, fa990b1, and this commit (records). Uncommitted: nothing.
+
+## Next step
+Thomas pushes; check the new analysis (open issues 0, or the S2612 above), then the coverage condition.
+
 # HANDOFF: session W2b, W2 finished and the heap corruption on `unclean` fixed (2026-12-15)
 
 ## Goal
