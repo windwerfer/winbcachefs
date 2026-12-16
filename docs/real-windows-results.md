@@ -1,7 +1,7 @@
 # Results on a real Windows PC
 
 What the owner ran with the kit ([how](real-windows-test.md)) and what came back. Facts only; the statuses
-they move are in the [scorecard](scorecard.md) (W1-W4, W11, W12).
+they move are in the [scorecard](scorecard.md) (W1-W4, W11-W13).
 
 ## 2026-12-16, kit 2f200a4
 
@@ -41,6 +41,15 @@ Checked on Linux, 2026-12-17, by reading only (no write to the card):
 So it is proved that p2 and p3 still hold members 0 and 1 of `dev-ec`, that the third member was p4 and was
 overwritten by `dev-encrypted`, and that the Windows runs changed none of those six GiB. It is not proved that
 they changed nothing elsewhere on the partitions: only the first and last GiB were hashed.
+
+## What the owner decided on it (2026-12-16 22:03 CET)
+
+- **W13 partial:** the reads above went through a USB SD reader, and the hashes in the section before show they
+  left the card unchanged where it was hashed. Not `done`: only the first and last GiB of each partition were
+  hashed, and only 512-byte sectors were read.
+- The next kit's self-test also holds `v1.37-empty` (an old on-disk version, W1) and `unclean` (W8).
+
+([decisions](agents/decisions.md))
 
 ## What was not covered
 

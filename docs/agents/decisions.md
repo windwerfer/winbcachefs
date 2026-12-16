@@ -472,3 +472,19 @@ Wine; they show a row is ready for that test. So the stage gates W1-W8, which pa
 `partial` until the run on a real PC ([ROADMAP](../../ROADMAP.md#stage-gates)). Supersedes "Alpha = W1-W8 under
 Wine against the corpus". `/vm/winvm-msi` (the same install with the pinned OpenSSH, port 2223) stays as a spare
 VM ([winvm](winvm.md)).
+
+## 2026-12-16 (adopted, owner): W13 partial; old versions and an unclean image in the self-test; the kit's harness in git
+
+On the owner's decisions (Thomas, 2026-12-16 22:03 CET, brief `prompts/r3.md`):
+
+1. **W13 is `partial`** on the real-PC run of 2026-12-16: bcw.exe read SD-card partitions through a USB SD reader,
+   and the hashes taken on Linux afterwards show those reads left the card unchanged
+   ([results](../real-windows-results.md)). Only the first and last GiB of each partition were hashed, and only
+   512-byte sectors were read, so not `done`.
+2. **The kit's self-test also ships `v1.37-empty` and `unclean`** (images and the generator's manifests), so an old
+   on-disk version (W1) and an unclean filesystem (W8) are read on a real PC. The self-test still needs no
+   administrator and no disk.
+3. **The harness that runs `test-real.ps1` on Linux PowerShell, with bcw.exe under Wine, is in git**
+   (`scripts/real/harness/`), PowerShell for Linux is pinned (version and sha256) in the dev container, and the
+   harness runs in `cargo xtask verify`, which says why when it skips. Its stubs and what stays untested:
+   [real-windows-test](../real-windows-test.md), "How the kit is tested here".

@@ -94,6 +94,6 @@ note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16):
 [[item]]
 id = "W13"
 target = "Read a real USB device, read-only"
-status = "missing"
+status = "partial"
 phase = 3
-note = "Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); no evidence for real Windows. Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2); not on a real PC"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): bcw.exe read SD-card partitions 2, 3 and 4 raw (`\\\\.\\Harddisk1PartitionN`) through a Generic- SD/MMC USB reader, 512-byte sectors; afterwards, on Linux, the sha256 of the first and the last GiB of each equal what scripts/realdev.sh recorded on 2026-12-13 (owner, 2026-12-16: partial); the rest of those partitions not hashed, 4096-byte sectors (the NVMe drive) not yet. Wine: SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run). Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2)"

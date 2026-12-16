@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC (2026-12-16) it lists, reads and exports the SD card's filesystems, the encrypted one included ([results](docs/real-windows-results.md)); alpha still needs W1 and W5–W8 there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-17 · **Change:** major (first real Windows PC: W2–W4 and W11 done, W12 partly; session r2) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-16 · **Change:** minor (W13 partly on the real-PC evidence, owner; session r3) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -49,7 +49,7 @@ Any **no** keeps the project at the lower stage.
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |
 | W11 Read an encrypted filesystem | beta | yes | real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `test-real.ps1 -Encrypted` on SD partition 4 (passphrase-locked, dev-bulk tree): 6 of 6, sha256 equal to dev-bulk.tsv; a wrong passphrase refused with exit 4. The passphrase went on stdin: bcw.exe's own console prompt not yet on a real PC. Wine and the Windows 11 VM (2026-12-13, 2026-12-15): images, SD card, prompt at a ConPTY console |
 | W12 Read a multi-device filesystem | beta | partly | real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): the SD card's erasure-coded filesystem (3 members, replicas 2) read from 2 of its members, degraded: `list -R` and all 36 exported files equal to dev-bulk.tsv; all members present and replicas=2 not yet there (the NVMe test is next). Wine, SD card: replicas=2 and erasure coded, also with any one member missing (2026-12-13) |
-| W13 Read a real USB device, read-only | beta | no | Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); no evidence for real Windows. Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2); not on a real PC |
+| W13 Read a real USB device, read-only | beta | partly | real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): bcw.exe read SD-card partitions 2, 3 and 4 raw (`\\.\Harddisk1PartitionN`) through a Generic- SD/MMC USB reader, 512-byte sectors; afterwards, on Linux, the sha256 of the first and the last GiB of each equal what scripts/realdev.sh recorded on 2026-12-13 (owner, 2026-12-16: partial); the rest of those partitions not hashed, 4096-byte sectors (the NVMe drive) not yet. Wine: SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run). Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2) |
 <!-- end of the generated stage gates -->
 
 **Alpha** = W1–W8 tested on a real Windows PC. **Beta** = alpha plus W9–W13 on a real Windows PC. Wine and the

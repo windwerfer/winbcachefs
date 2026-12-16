@@ -1,3 +1,16 @@
+# HANDOFF: session R3, owner decisions from R2: W13, the kit's self-test, the harness in git (2026-12-16)
+
+## Goal
+Brief `prompts/r3.md` (929d68b): record the owner's decisions (W13 partial; v1.37-empty and unclean in the
+self-test; the harness and a pinned PowerShell in git, run by `cargo xtask verify`); rebuild the kit.
+
+## Done
+- **Item 1 (records):** W13 `partial` (scorecard, ROADMAP table), the decisions in `docs/agents/decisions.md` and
+  `docs/real-windows-results.md`.
+
+## Next step
+Item 2: `v1.37-empty` and `unclean` in the kit's self-test.
+
 # HANDOFF: session R2, the first real-Windows results, kit fixes, the NVMe 4K preparation (2026-12-17)
 
 ## Goal
