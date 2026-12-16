@@ -136,6 +136,18 @@ scripts/realdev.sh run --on nvme1,nvme2,nvme3 dev-ec   # a case takes the first 
 .devcontainer/host/test-nvme-testdrive.sh              # tests of the drive's scripts; no device, no root
 ```
 
+## The kit for a real Windows PC
+
+The test the owner runs on a Windows PC of his own ([real-windows-test](real-windows-test.md)); nothing here
+touches a device of this box.
+
+```sh
+scripts/real/kit.sh OUT [BUNDLE]          # OUT/winbcachefs-real-kit-COMMIT.zip; without BUNDLE one is made
+scripts/real/manifest.sh --tree DIR M.tsv # the manifest of any directory (a generated tree)
+scripts/real/manifest.sh --bcw BCW IMG M.tsv   # of an image, read by bcw built for Linux
+scripts/winvm/kit-check.sh ZIP OUT IMG:PART:M.tsv...   # the kit in the VM from `clean`, IMG as USB disks
+```
+
 ## Checking upstream facts
 
 Every upstream fact in the docs names the file and SHA it was read at. To re-check after a rebase:

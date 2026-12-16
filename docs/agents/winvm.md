@@ -48,6 +48,7 @@ scripts/winvm/copy-in.sh bcw.exe C:/bcw/    # scp; copy-out.sh C:/bcw/out.txt .
 scripts/winvm/snapshot.sh save|restore|delete NAME; snapshot.sh list
 scripts/winvm/screen.sh            # $WINVM_DIR/screen.png
 scripts/winvm/corpus.sh BUNDLE RESULTS      # corpus.py check-bundle in the VM, from `clean`; see below
+scripts/winvm/kit-check.sh ZIP OUT DISK:PART:MANIFEST...   # the real-Windows kit, from `clean`
 ```
 
 Snapshots are taken with the VM stopped: a qcow2 internal snapshot of the disk, and copies of the UEFI

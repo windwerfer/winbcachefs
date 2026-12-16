@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Unit tests of corpus.py and of realdev.py's arguments: no device, no format, no Wine.
+"""Unit tests of corpus.py, realdev.py's arguments, console.py and scripts/real/manifest.py: no device, no
+format, no Wine.
 
 usage: python3 -I scripts/corpus/test_corpus.py
 """
@@ -25,6 +26,10 @@ import realdev  # noqa: E402
 
 sys.path.insert(0, os.path.join(corpus.HERE, "..", "winvm"))
 import console  # noqa: E402
+
+sys.path.insert(0, os.path.join(corpus.HERE, "..", "real"))
+import manifest  # noqa: E402
+import trees  # noqa: E402
 
 
 def entry(kind="f", perm=0o644):
@@ -363,6 +368,80 @@ class Console(unittest.TestCase):
         code, shown = console.drive(cmd, [(console.ECHO_BACK, b"shown\n")])
         self.assertEqual(code, 0)
         self.assertIn(b"got shown", shown)
+
+
+# A bcw for manifest.py's --bcw: lists one file, one symlink and lost+found, and cats the file.
+FAKE_BCW = r"""
+import sys
+args = [a for a in sys.argv[1:] if a not in ("--no-limit", "-R")]
+if args[0] == "list":
+    print("d 0755 0 1.000000000 d\\x01 x")
+    print("f 0644 5 2.500000000 d\\x01 x/f\\\\g")
+    print("l 0777 1 3.000000000 d\\x01 x/l -> f\\\\g")
+    print("d 0700 0 4.000000000 lost+found")
+elif args[0] == "cat" and args[-1] == "d\\x01\\x20x/f\\x5cg":
+    sys.stdout.write("hello")
+else:
+    sys.exit(5)
+"""
+
+
+class RealManifest(unittest.TestCase):
+    """scripts/real/manifest.py: the native manifest for the test on a real Windows PC."""
+
+    def test_a_tree_s_manifest_is_the_generator_s(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree, m = trees.gen("v1.40-plain", "plain", d)
+            os.mkdir(os.path.join(tree, "lost+found"))
+            got = manifest.of_tree(tree)
+            self.assertEqual(got.keys(), m.keys())
+            self.assertEqual(manifest.differences(m, got), [])
+
+    def test_a_read_write_mount_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(manifest.main([d, os.path.join(d, "out.tsv")]), 2)
+            self.assertIn("read-only mount", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(d, "out.tsv")))
+
+    def test_mount_options_of_the_root(self):
+        self.assertTrue({"ro", "rw"} & set(manifest.mount_options("/")))
+
+    def test_bcw_mode_lists_hashes_and_escapes(self):
+        with tempfile.TemporaryDirectory() as d:
+            bcw = os.path.join(d, "bcw")
+            with open(bcw, "w") as f:
+                f.write("#!%s\n%s" % (sys.executable, FAKE_BCW))
+            os.chmod(bcw, 0o755)
+            out = os.path.join(d, "m.tsv")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(manifest.main(["--bcw", bcw, "img", out]), 0)
+            m = trees.read_manifest(out)
+        self.assertEqual(sorted(m), [b"d\x01 x", b"d\x01 x/f\\g", b"d\x01 x/l"])
+        self.assertEqual(m[b"d\x01 x/f\\g"]["sha256"], corpus.sha(b"hello"))
+        self.assertEqual((m[b"d\x01 x/l"]["target"], m[b"d\x01 x/l"]["size"]), (b"f\\g", 1))
+        self.assertEqual(m[b"d\x01 x"]["size"], 0)
+
+    def test_differences(self):
+        f = manifest.entry("f", 0o644, 5, "1.0", "aa")
+        d = manifest.entry("d", 0o755, 4096, "1.0")
+        want = {b"a": f, b"d": d, b"gone": f}
+        got = {b"a": dict(f, sha256="bb"), b"d": dict(d, mtime="2.0"), b"new": f}
+        diffs = manifest.differences(want, got)
+        self.assertEqual(diffs, ["missing on Windows: gone", "only on Windows: new",
+                                 "a: sha256 'aa', Windows 'bb'"])
+
+    def test_compare_exits_1_on_a_difference(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
+            f = manifest.entry("f", 0o644, 5, "1.0", "aa")
+            trees.write_manifest({b"x": f, b"lost+found": manifest.entry("d", 0o700, 0, "1.0")}, a)
+            trees.write_manifest({b"x": f}, b)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(manifest.main(["compare", a, b]), 0)
+                trees.write_manifest({b"x": dict(f, size=6)}, b)
+                self.assertEqual(manifest.main(["compare", a, b]), 1)
+            self.assertIn("1 differences", out.getvalue())
 
 
 if __name__ == "__main__":

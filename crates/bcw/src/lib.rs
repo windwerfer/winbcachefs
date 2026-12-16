@@ -58,8 +58,9 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
         Command::Version => write_out(
             out,
             format!(
-                "bcw {} (bcachefs-tools {} with the winbcachefs patches)\n",
+                "bcw {} (winbcachefs {}, bcachefs-tools {} with the winbcachefs patches)\n",
                 env!("CARGO_PKG_VERSION"),
+                option_env!("BCW_COMMIT").unwrap_or("commit unknown"),
                 upstream_short()
             )
             .as_bytes(),

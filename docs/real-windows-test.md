@@ -1,0 +1,104 @@
+# The test on a real Windows PC / Der Test auf einem echten Windows-PC
+
+A workflow of winbcachefs reaches alpha only once it ran on a real Windows PC
+([ROADMAP](../ROADMAP.md#stage-gates)). This is that test: bcw.exe reads your bcachefs filesystem on
+Windows, and what it reads is compared, file by file, with what Linux reads. **Nothing writes to any disk.**
+
+Ein Ablauf von winbcachefs ist erst Alpha, wenn er auf einem echten Windows-PC lief. Dies ist dieser Test:
+bcw.exe liest dein bcachefs-Dateisystem unter Windows, und das Gelesene wird Datei für Datei mit dem verglichen,
+was Linux liest. **Nichts schreibt auf irgendeine Platte.**
+
+## English
+
+You need: the kit zip (`scripts/real/kit.sh OUT` makes it), a Windows 10 or 11 PC where you are an
+administrator, and the disk with the bcachefs filesystem (a USB SSD, say), which Linux can read.
+
+**On Linux, before:**
+
+1. Unmount the filesystem if it is mounted, so it is clean.
+2. Mount it read-only, so not even an access time changes:
+   `sudo mount -t bcachefs -o ro,nochanges /dev/sdX1 /mnt/ssd` (your device and folder).
+3. In the unpacked kit: `linux/manifest.sh /mnt/ssd ssd.tsv`. It refuses a folder that is not on a read-only
+   mount. It prints how many paths and files it found.
+   (No bcachefs in your kernel? Build bcw for Linux in this repository and run
+   `linux/manifest.sh --bcw path/to/bcw /dev/sdX1 ssd.tsv` instead.)
+4. Unmount: `sudo umount /mnt/ssd`. Copy `ssd.tsv` into the kit folder.
+
+**On Windows:**
+
+5. Copy the unpacked kit folder to the PC. Plug in the disk. Windows may offer to format or initialise it:
+   **say no**, close the dialog.
+6. Start PowerShell **as administrator** (right click, "Run as administrator") and go to the kit folder.
+7. `Set-ExecutionPolicy -Scope Process Bypass` (only for this window), then
+   `Get-ChildItem -Recurse | Unblock-File` (the zip came from another machine).
+8. `.\test-real.ps1 -SelfTest`: it must end with `RESULT: PASS`. It needs no disk.
+9. `.\test-real.ps1 -Manifest .\ssd.tsv`: it lists the disks and partitions. Type the number of the disk
+   with bcachefs on it, then its partition number (0 if bcachefs is on the whole disk, without a partition
+   table). The disk with Windows on it is refused. Encrypted filesystem: add `-Encrypted`; the passphrase is
+   asked once and never written down. An image file instead of a disk: `-Image D:\fs.img`.
+10. It reads the superblock, the top directory, the whole tree, three large files, then every file, and
+    compares everything with `ssd.tsv`. Large filesystems take a while.
+
+**Send back:** the `bcw-result-*.txt` files the two runs wrote into the kit folder. One file each, text.
+They hold the Windows and PC versions, the disk's model and size, every check, the differences, and the
+list of paths with their sha256 (file names, but no file contents).
+
+**A pass looks like this:** every line starts with `PASS` (`mount` says `SKIP`: there is no mount yet),
+`PASS manifest: N paths on Linux, N on Windows, 0 differences`, and the last line `RESULT: PASS`.
+Anything else is worth sending just the same.
+
+**Optional, afterwards on Linux:** mount read-only again and make a second manifest; it must equal the first
+(`linux/manifest.sh compare ssd.tsv ssd-after.tsv`): Windows changed nothing.
+
+## Deutsch
+
+Du brauchst: das Kit-Zip (`scripts/real/kit.sh OUT` baut es), einen PC mit Windows 10 oder 11, auf dem du
+Administrator bist, und die Platte mit dem bcachefs-Dateisystem (etwa eine USB-SSD), die Linux lesen kann.
+
+**Unter Linux, vorher:**
+
+1. Das Dateisystem aushängen, falls es eingehängt ist, damit es sauber ist.
+2. Nur lesend einhängen, damit sich nicht einmal eine Zugriffszeit ändert:
+   `sudo mount -t bcachefs -o ro,nochanges /dev/sdX1 /mnt/ssd` (dein Gerät und Ordner).
+3. Im entpackten Kit: `linux/manifest.sh /mnt/ssd ssd.tsv`. Es verweigert einen Ordner, der nicht nur lesend
+   eingehängt ist. Es zeigt, wie viele Pfade und Dateien es fand.
+   (Kein bcachefs im Kernel? bcw für Linux in diesem Repository bauen und stattdessen
+   `linux/manifest.sh --bcw pfad/zu/bcw /dev/sdX1 ssd.tsv` aufrufen.)
+4. Aushängen: `sudo umount /mnt/ssd`. `ssd.tsv` in den Kit-Ordner kopieren.
+
+**Unter Windows:**
+
+5. Den entpackten Kit-Ordner auf den PC kopieren. Die Platte anstecken. Bietet Windows an, sie zu formatieren
+   oder zu initialisieren: **ablehnen**, Fenster schließen.
+6. PowerShell **als Administrator** starten (Rechtsklick, „Als Administrator ausführen“) und in den
+   Kit-Ordner wechseln.
+7. `Set-ExecutionPolicy -Scope Process Bypass` (gilt nur für dieses Fenster), dann
+   `Get-ChildItem -Recurse | Unblock-File` (das Zip kam von einem anderen Rechner).
+8. `.\test-real.ps1 -SelfTest`: muss mit `RESULT: PASS` enden. Braucht keine Platte.
+9. `.\test-real.ps1 -Manifest .\ssd.tsv`: zeigt die Platten und Partitionen. Die Nummer der Platte mit
+   bcachefs eingeben, dann die Partitionsnummer (0, wenn bcachefs ohne Partitionstabelle auf der ganzen Platte
+   liegt). Die Platte mit Windows wird verweigert. Verschlüsseltes Dateisystem: `-Encrypted` anhängen; die
+   Passphrase wird einmal abgefragt und nirgends gespeichert. Eine Image-Datei statt einer Platte:
+   `-Image D:\fs.img`.
+10. Es liest den Superblock, das oberste Verzeichnis, den ganzen Baum, drei große Dateien, dann jede Datei, und
+    vergleicht alles mit `ssd.tsv`. Große Dateisysteme dauern eine Weile.
+
+**Zurückschicken:** die Dateien `bcw-result-*.txt`, die die beiden Läufe in den Kit-Ordner schrieben. Je eine
+Textdatei. Darin stehen Windows- und PC-Version, Modell und Größe der Platte, jede Prüfung, die Unterschiede
+und die Liste der Pfade mit ihrem sha256 (Dateinamen, aber keine Dateiinhalte).
+
+**So sieht ein Erfolg aus:** jede Zeile beginnt mit `PASS` (`mount` sagt `SKIP`: es gibt noch kein
+Einhängen), `PASS manifest: N paths on Linux, N on Windows, 0 differences`, und die letzte Zeile
+`RESULT: PASS`. Alles andere bitte genauso schicken.
+
+**Wahlweise, danach unter Linux:** wieder nur lesend einhängen und ein zweites Manifest machen; es muss dem
+ersten gleichen (`linux/manifest.sh compare ssd.tsv ssd-after.tsv`): Windows hat nichts verändert.
+
+## What it proves, and what not
+
+It proves that bcw.exe, on that PC, lists and reads that filesystem as Linux does: W1 to W4 (and W5, W7, W8 as
+far as the filesystem has compression or an unclean journal) on a real PC, and W13 on a real USB device. It
+proves nothing about a mount (there is none yet, [G9](gaps.md#g9-read-only-winfsp-mount-and-its-licence)),
+and the script cannot itself show that Windows wrote nothing: bcw.exe opens the disk for reading only, and the
+optional second manifest on Linux is the check. How the kit was tested before it was sent: on the Windows 11
+VM ([winvm](agents/winvm.md)), which is no evidence for alpha.
