@@ -15,8 +15,34 @@ self-test; the harness and a pinned PowerShell in git, run by `cargo xtask verif
   663b21d-dirty, bundle /var/tmp/w2/bundle: **33 of 33** (was 21: unclean 8, v1.37-empty 4), not as admin.
   test_corpus.py 51 of 51 (2 new).
 
+## Stopped by the usage watchdog during item 3 (nothing of it in the tree)
+- **Commits:** 663b21d (item 1), 12a185f (item 2), and this records commit. **Uncommitted: nothing**; item 3 had
+  not written a file yet (writing `.devcontainer/install-pwsh.sh` needed a permission for `.devcontainer/` that was
+  not granted).
+- **Found for item 3:** the pin is PowerShell **7.4.22**, `powershell-7.4.22-linux-x64.tar.gz`, sha256
+  `9de443bef974f219c98a33b0f4096aace7f30b42188f37a1b14c5da7e82c8a6a` (equal to GitHub's release digest and to
+  R2's `/var/tmp/r2/dl/psl.tgz`). pwsh needs `libicu76`, which the Dockerfile does not install now (it comes in
+  only through npm in quality_of_life.sh): add it. The Dockerfile's build context is `.devcontainer/`, so it can
+  `COPY` an install script.
+- **Plan for item 3** (decided, not started): `.devcontainer/install-pwsh.sh DIR` holds the pin and checks the
+  sha256; the Dockerfile copies it, installs into `/opt/pwsh`, links `/usr/local/bin/pwsh`; until a rebuild,
+  `install-pwsh.sh /var/tmp/bcw/pwsh-7.4.22` (no root). `scripts/real/harness/`: `run.sh` (R2's wrapper: Wine
+  bcw.exe, Unix paths to `Z:\`, the copied test-real.ps1 with `Is-Admin` = false and File-Sha without the `\\?\`
+  prefix), `prelude.ps1` (stubs of `Get-CimInstance`, `Get-Partition`, `cmd`), `units.ps1` (parse check;
+  Partition-List, Quote-Arg, escaping by AST), `check.sh` (pwsh from PATH, else /var/tmp/bcw/pwsh-7.4.22; exit 77
+  with a reason if pwsh, Wine, bcw.exe or the bundle `${BCW_BUNDLE:-/var/tmp/bcw/bundle}` is missing; kit.sh, then
+  self-test 33 of 33, `-Image` zero and one-member hints, encrypted through a pty). xtask: a `kit` module run by
+  `verify::run`, 0 = note, 77 = skip note, other = failure; a missing script is a note (verify's tests use temp
+  repos). Docs: a section "How the kit is tested here" in real-windows-test.md (decisions.md already names it):
+  what the stubs replace and what stays untested (Get-Disk, `-Disk/-Partition`, the `\\?\` prefix, CIM, admin).
+
 ## Next step
-Item 3: the harness in git, pwsh pinned in the container, the gate.
+Grant the edit of `.devcontainer/`, then item 3 as planned above; then item 4 (kit rebuild: `/var/tmp/bcw/nvme-kit`
+does not exist unless Thomas ran prepare-nvme; HANDOFF for Thomas, ROADMAP sessions row r3).
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit. `python3 -I scripts/corpus/test_corpus.py`: 51
+of 51. The clock reads 2026-12-16 (CET) while R2's records say 2026-12-17; dates here follow the clock. Not pushed.
 
 # HANDOFF: session R2, the first real-Windows results, kit fixes, the NVMe 4K preparation (2026-12-17)
 
