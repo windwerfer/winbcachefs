@@ -93,10 +93,11 @@ wait_for() {
   done
 }
 
-# Options ssh and scp share; the port is -p for one and -P for the other.
+# Options ssh and scp share; the port is -p for one and -P for the other. ConnectTimeout covers the
+# banner too, which the guest's sshd may take more than 10 s to send in the first minutes after boot.
 common_opts() {
   printf '%s\n' -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
-    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=60
 }
 
 scp_opts() { common_opts; printf '%s\n' -P "$WINVM_SSH_PORT"; }
