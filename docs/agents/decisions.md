@@ -463,3 +463,12 @@ them, so the Linux job `port-corpus` hands them over as an artifact, with what t
 [test-images](../contracts/test-images.md#the-bundle). One set of comparisons serves both: `corpus.py` asks
 "programs", which run or are read from the recording. The results stay out of `scorecard/corpus-results.toml`, whose
 counts are Wine's. The Windows jobs do not gate until they have run ([G17](../gaps.md#g17-known-ci-exceptions)).
+
+## 2026-12-16 (adopted, owner): alpha needs a real Windows PC; the second VM is a spare
+
+On the owner's decision (Thomas, 2026-12-16, brief `prompts/r1.md`): a workflow reaches **alpha** only once it
+was tested on a real Windows system, a PC and not a VM. The Windows 11 VM is no evidence for alpha or beta, nor is
+Wine; they show a row is ready for that test. So the stage gates W1-W8, which pass under Wine and in the VM, are
+`partial` until the run on a real PC ([ROADMAP](../../ROADMAP.md#stage-gates)). Supersedes "Alpha = W1-W8 under
+Wine against the corpus". `/vm/winvm-msi` (the same install with the pinned OpenSSH, port 2223) stays as a spare
+VM ([winvm](winvm.md)).

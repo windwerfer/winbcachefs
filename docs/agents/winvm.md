@@ -57,6 +57,13 @@ Windows with `snapshot.sh restore clean`.
 Everything the VM writes is under `$WINVM_DIR` (default `/vm/winvm`), outside the repository: disk, keys,
 password, TPM state, logs. Never commit any of it.
 
+**The spare VM** (owner, 2026-12-16): `/vm/winvm-msi` is a second VM of the same install, built in session W2b
+with the pinned OpenSSH package, snapshot `clean`, ssh on port 2223. Every script takes it with
+`WINVM_DIR=/vm/winvm-msi WINVM_SSH_PORT=2223`. It stays, for when `/vm/winvm` is busy or broken.
+
+**What the VM proves:** Windows user mode on a virtual machine. It is no evidence for alpha or beta (owner,
+2026-12-16, [decisions](decisions.md)): a workflow reaches alpha only on a real Windows PC.
+
 ## The corpus in the VM
 
 `scripts/winvm/corpus.sh BUNDLE RESULTS` runs `corpus.py check-bundle` on Windows, as CI's
