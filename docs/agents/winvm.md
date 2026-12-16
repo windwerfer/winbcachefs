@@ -41,6 +41,7 @@ from DVD), waits until ssh can read that file, shuts down and saves the snapshot
 scripts/winvm/create.sh            # from nothing to the snapshot `clean` (--force replaces a VM)
 scripts/winvm/create.sh --resume   # rejoin an install whose create.sh was stopped; the VM runs on alone
 scripts/winvm/start.sh             # boot from the disk, wait for ssh; stop.sh shuts down (--force: plug)
+scripts/winvm/start.sh --usb-disk F # also F, a raw image, as a read-only USB disk (repeatable)
 scripts/winvm/status.sh            # disk, snapshots, running, ssh
 scripts/winvm/ssh.sh 'ver'         # cmd.exe as bcw, an administrator
 scripts/winvm/copy-in.sh bcw.exe C:/bcw/    # scp; copy-out.sh C:/bcw/out.txt .
@@ -137,3 +138,8 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
   shown of what was typed, cmd asks "Terminate batch job (Y/N)?" and echoes the answer, exit -1073741510, nothing
   listed. Not in `console.py`: it needs the desktop session and reading pixels; the ConPTY cases cover the
   same prompt code.
+- Raw disks (patch 0013): `start.sh --usb-disk` with two images made here, a 256 MiB bcachefs on the whole disk
+  (the `v1.40-plain` tree) and a 512 MiB GPT disk with zstd-compressed bcachefs on partition 1 (the `dev-bulk`
+  tree, 48 MB in 36 files). Windows lists them as disks 1 and 2, BusType USB, IsReadOnly True. As administrator
+  over ssh, `bcw.exe list -R`, `cat` and `export` of `\\.\PhysicalDrive1` and `\\.\Harddisk2Partition1` equal
+  their Linux manifests (37 and 49 paths, 0 differences); both images' sha256 unchanged after.

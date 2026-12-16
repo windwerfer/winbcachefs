@@ -96,4 +96,4 @@ id = "W13"
 target = "Read a real USB device, read-only"
 status = "missing"
 phase = 3
-note = "Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); that is no evidence for real Windows, where raw disks are still refused"
+note = "Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); no evidence for real Windows. Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2); not on a real PC"

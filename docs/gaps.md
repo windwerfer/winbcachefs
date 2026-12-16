@@ -152,9 +152,14 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the whitelisted SD-card partitions and proves the reads wrote nothing
   ([test-images](contracts/test-images.md#real-devices-2026-12-13), results in
   `scorecard/realdev-results.toml`).
-- **Not done:** raw Windows devices. `\\.\PhysicalDriveN` is refused with `EOPNOTSUPP` and a message
-  (phase 3: `CreateFileW` read-only, `IOCTL_DISK_GET_LENGTH_INFO`, sector-aligned reads, the device's
-  own sector size). Wine cannot test any of these.
+- **Raw Windows devices (2026-12-16, patch 0013, Windows 11 VM):** `\\.\PhysicalDriveN` and
+  `\\.\HarddiskNPartitionM` open for reading (sharing writes: Windows holds its disks open, so no
+  exclusive open); size from `IOCTL_DISK_GET_LENGTH_INFO`, sector size from `IOCTL_DISK_GET_DRIVE_GEOMETRY`;
+  a read that is not whole sectors at a sector offset into 4096-aligned memory goes through a bounce
+  buffer (test `reads_whole_sectors_for_any_range`, under Wine on a file). In the VM, two read-only QEMU USB
+  disks, a whole-disk filesystem and one on a GPT partition, read equal to their Linux manifests
+  (session R1). Not done: a real PC;
+  unbuffered reads (`FILE_FLAG_NO_BUFFERING`) for a mount ([bio-queue](agents/bio-queue.md)).
 - **Impact:** phase 3 (devices) only.
 
 ### G5. Image reader

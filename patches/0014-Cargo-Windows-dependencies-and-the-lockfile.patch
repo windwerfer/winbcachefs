@@ -1,4 +1,4 @@
-From 438b2e9ce8a867994e69893ab63b42cae757ffcc Mon Sep 17 00:00:00 2001
+From 0ba2f14b616cb106b342786a3e23954de5fb02e8 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 22:15:44 +0100
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile
@@ -252,7 +252,7 @@ index 8b5dada..9192259 100644
  version = "0.10"
  default-features = false
 diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index d02b02d..f6e1eb1 100644
+index d02b02d..f7e6558 100644
 --- a/fs/Cargo.toml
 +++ b/fs/Cargo.toml
 @@ -61,18 +61,6 @@ zerocopy-derive = "0.8"
@@ -305,7 +305,7 @@ index d02b02d..f6e1eb1 100644
 +# os/windows_user/compress.rs's decompressors: zlib's and zstd's, in Rust.
 +miniz_oxide = { version = "0.9", default-features = false }
 +ruzstd      = "0.9"
-+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
++windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 diff --git a/futex/Cargo.toml b/futex/Cargo.toml
 index dcdf0ab..a78addc 100644
 --- a/futex/Cargo.toml

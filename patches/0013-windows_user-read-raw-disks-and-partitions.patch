@@ -1,0 +1,320 @@
+From 48b25e46abafdaa0d9b3d8dedd05f9659997d667 Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
+Date: Wed, 16 Dec 2026 07:59:50 +0100
+Subject: [PATCH] windows_user: read raw disks and partitions
+
+A path under \\.\ or \\?\GLOBALROOT (\\.\PhysicalDriveN,
+\\.\HarddiskNPartitionM) was refused with EOPNOTSUPP; now it is opened
+for reading, as a file is. Windows keeps its own disks open for writing,
+so the open shares writing as well: BLK_OPEN_EXCL can't be had on a raw
+device. Its size is IOCTL_DISK_GET_LENGTH_INFO's and its sector size
+IOCTL_DISK_GET_DRIVE_GEOMETRY's, which logical_block_size() now reports
+(512 for a file, as before).
+
+A raw device takes only whole sectors at sector offsets into suitably
+aligned memory, so any other read goes through a bounce buffer of whole
+sectors, 4096-aligned, at most 1 MiB at a time.
+---
+ os/windows_user/blkdev.rs | 202 +++++++++++++++++++++++++++++++-------
+ 1 file changed, 169 insertions(+), 33 deletions(-)
+
+diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
+index 75cc41f..4b45b11 100644
+--- a/os/windows_user/blkdev.rs
++++ b/os/windows_user/blkdev.rs
+@@ -1,12 +1,14 @@
+ // SPDX-License-Identifier: GPL-2.0
+ 
+-//! Block devices, read-only: an image file, or a device that opens as one
+-//! (Wine's Z:\dev), by ordinary positional reads.
++//! Block devices, read-only: an image file, a device that opens as one
++//! (Wine's Z:\dev), or a raw disk or partition (\\.\PhysicalDriveN,
++//! \\.\HarddiskNPartitionM), by ordinary positional reads.
+ //! linux_user's is io_uring over a file descriptor and writes as well; here
+ //! nothing opens a device for writing and a bio that would write fails, so
+-//! there is no write path to reach. A raw disk (\\.\PhysicalDriveN) is
+-//! refused. IO is synchronous: a bio completes before submit_bio() returns,
+-//! as linux_user's does without io_uring.
++//! there is no write path to reach. A raw device takes only whole sectors at
++//! sector offsets: other reads go through a buffer of whole sectors. IO is
++//! synchronous: a bio completes before submit_bio() returns, as linux_user's
++//! does without io_uring.
+ 
+ use crate::c;
+ use crate::os::{bio::Bio, kobject::Kobject};
+@@ -16,13 +18,27 @@ use crate::util::Printbuf;
+ use core::ffi::{c_void, CStr};
+ use std::fs::File;
+ use std::os::windows::fs::{FileExt, OpenOptionsExt};
++use std::os::windows::io::AsRawHandle;
+ use std::path::Path;
+ use windows_sys::Win32::Foundation::ERROR_INVALID_PARAMETER;
+ use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
++use windows_sys::Win32::System::Ioctl::{DISK_GEOMETRY, GET_LENGTH_INFORMATION, IOCTL_DISK_GET_DRIVE_GEOMETRY,
++                                        IOCTL_DISK_GET_LENGTH_INFO};
++use windows_sys::Win32::System::IO::DeviceIoControl;
+ 
+ /// The last sector a file offset, an i64 of bytes, reaches
+ const MAX_SECTOR: u64 = (i64::MAX >> 9) as u64;
+ 
++/// A raw device's reads are whole sectors into memory aligned to this, the
++/// strictest alignment a Windows disk driver asks of a buffer in practice
++const BOUNCE_ALIGN: usize = 4096;
++/// The most a read through the bounce buffer takes at a time
++const BOUNCE_PAGES: usize = 256;
++
++#[repr(C, align(4096))]
++#[derive(Clone, Copy)]
++struct Page([u8; BOUNCE_ALIGN]);
++
+ #[repr(C)]
+ pub struct blk_holder_ops {
+     _unused: [u8; 0],
+@@ -34,6 +50,8 @@ pub struct BlockDevice {
+     file: File,
+     /// Bytes, as it was when opened: nothing here changes it
+     size: u64,
++    /// A raw device's sector size; None for a file, which takes any read
++    sector: Option<u32>,
+     kobj: Kobject,
+ }
+ 
+@@ -65,7 +83,7 @@ fn size(file: &File) -> std::io::Result<Option<u64>> {
+ /// Wine reports as 0 and answers no IOCTL_DISK_GET_LENGTH_INFO for.
+ fn readable_size(file: &File) -> std::io::Result<u64> {
+     let mut buf = [0u8; 512];
+-    let mut readable = |sector: u64| match read_at(file, buf.as_mut_ptr(), buf.len(), sector << 9) {
++    let mut readable = |sector: u64| match read_into(file, &mut buf, sector << 9) {
+         Ok(()) => Ok(true),
+         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+         Err(e) => Err(e),
+@@ -90,31 +108,73 @@ fn readable_size(file: &File) -> std::io::Result<u64> {
+     Ok(start << 9)
+ }
+ 
+-/// @path, a file, opened for reading: bdev_file_open_by_path(). Write access
+-/// is refused with EACCES, which fs/ answers with a read-only, nochanges
+-/// open; BLK_OPEN_EXCL keeps writers out.
++/// The answer of the device @file has open to @code, an IOCTL with no input.
++fn ioctl<T: Copy + Default>(file: &File, code: u32) -> std::io::Result<T> {
++    let mut out = T::default();
++    let mut returned = 0u32;
++    let size = core::mem::size_of::<T>() as u32;
++    let ok = unsafe {
++        DeviceIoControl(file.as_raw_handle(), code, core::ptr::null(), 0, (&raw mut out).cast(), size,
++                        &mut returned, core::ptr::null_mut())
++    };
++    match ok != 0 && returned == size {
++        true  => Ok(out),
++        false if ok == 0 => Err(std::io::Error::last_os_error()),
++        false => Err(std::io::ErrorKind::InvalidData.into()),
++    }
++}
++
++/// A raw disk or partition opened for reading, and its size and sector size.
++/// Windows keeps its own disks open for writing, so an open that shares
++/// only reading would fail: BLK_OPEN_EXCL can't be had here.
++fn open_raw(path: &Path) -> std::io::Result<(File, u64, u32)> {
++    let file = std::fs::OpenOptions::new()
++        .read(true)
++        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
++        .open(path)?;
++    let size = ioctl::<GET_LENGTH_INFORMATION>(&file, IOCTL_DISK_GET_LENGTH_INFO)?.Length;
++    let sector = ioctl::<DISK_GEOMETRY>(&file, IOCTL_DISK_GET_DRIVE_GEOMETRY)?.BytesPerSector;
++    let sane = sector.is_power_of_two() && (512..=BOUNCE_ALIGN as u32).contains(&sector);
++    match u64::try_from(size) {
++        Ok(size) if sane => Ok((file, size, sector)),
++        _ => Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
++                                     format!("{size} bytes in sectors of {sector}"))),
++    }
++}
++
++/// @path, a file or a raw device, opened for reading:
++/// bdev_file_open_by_path(). Write access is refused with EACCES, which fs/
++/// answers with a read-only, nochanges open; BLK_OPEN_EXCL keeps writers out
++/// of a file.
+ pub fn open_by_path(path: &CStr, mode: c::blk_mode_t, _holder: *const c_void,
+                     _ops: *const c::blk_holder_ops) -> Result<BdevFile, Errno> {
+     let path = super::path::from_bytes(path.to_bytes())?;
+     if mode & c::BLK_OPEN_WRITE != 0 {
+         return Err(Errno::EACCES);
+     }
+-    if is_raw_device(&path) {
+-        eprintln!("{}: raw devices are not supported; use an image file", path.display());
+-        return Err(Errno::EOPNOTSUPP);
+-    }
+-
+-    /* An exclusive open still lets others read, as O_EXCL does; else std's default: */
+-    let share = match mode & c::BLK_OPEN_EXCL != 0 {
+-        true  => FILE_SHARE_READ,
+-        false => FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++    let (file, size, sector) = match is_raw_device(&path) {
++        true => {
++            let (file, size, sector) = open_raw(&path).map_err(|e| {
++                eprintln!("{}: {e}", path.display());
++                super::sys::errno(&e)
++            })?;
++            (file, size, Some(sector))
++        }
++        false => {
++            /* An exclusive open still lets others read, as O_EXCL does; else std's default: */
++            let share = match mode & c::BLK_OPEN_EXCL != 0 {
++                true  => FILE_SHARE_READ,
++                false => FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++            };
++            let file = std::fs::OpenOptions::new()
++                .read(true)
++                .share_mode(share)
++                .open(&path)
++                .map_err(|e| super::sys::errno(&e))?;
++            let size = size(&file).map_err(|e| super::sys::errno(&e))?.ok_or(Errno::ENOTBLK)?;
++            (file, size, None)
++        }
+     };
+-    let file = std::fs::OpenOptions::new()
+-        .read(true)
+-        .share_mode(share)
+-        .open(&path)
+-        .map_err(|e| super::sys::errno(&e))?;
+-    let size = size(&file).map_err(|e| super::sys::errno(&e))?.ok_or(Errno::ENOTBLK)?;
+ 
+     let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+ 
+@@ -123,6 +183,7 @@ pub fn open_by_path(path: &CStr, mode: c::blk_mode_t, _holder: *const c_void,
+         dev:  dev_t::NONE,
+         file,
+         size,
++        sector,
+         kobj: ::pin_init::zeroed(),
+     })))
+ }
+@@ -151,10 +212,11 @@ pub fn capacity(bdev: &BlockDevice) -> u64 {
+     bdev.size >> 9
+ }
+ 
+-/// 512: reads are buffered, so a file takes any sector-aligned IO; the
+-/// filesystem's own block size comes from its superblock.
+-pub fn logical_block_size(_bdev: &BlockDevice) -> u32 {
+-    512
++/// A raw device's sector size; 512 for a file, whose reads are buffered and
++/// take any sector-aligned IO. The filesystem's own block size comes from its
++/// superblock.
++pub fn logical_block_size(bdev: &BlockDevice) -> u32 {
++    bdev.sector.unwrap_or(512)
+ }
+ 
+ pub fn max_discard_sectors(_bdev: &BlockDevice) -> u32 {
+@@ -187,8 +249,13 @@ pub unsafe fn bio_bdev<'a>(bio: &c::bio) -> Option<&'a BlockDevice> {
+ pub fn init() {}
+ 
+ /// @len bytes at @offset into @p, whole: a short read is UnexpectedEof.
+-fn read_at(file: &File, p: *mut u8, len: usize, mut offset: u64) -> std::io::Result<()> {
+-    let buf = unsafe { core::slice::from_raw_parts_mut(p, len) };
++fn read_at(file: &File, p: *mut u8, len: usize, offset: u64) -> std::io::Result<()> {
++    read_into(file, unsafe { core::slice::from_raw_parts_mut(p, len) }, offset)
++}
++
++/// @buf's length in bytes at @offset into @buf, whole.
++fn read_into(file: &File, buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
++    let len = buf.len();
+     let mut done = 0;
+     while done < len {
+         match file.seek_read(&mut buf[done..], offset) {
+@@ -204,10 +271,59 @@ fn read_at(file: &File, p: *mut u8, len: usize, mut offset: u64) -> std::io::Res
+     Ok(())
+ }
+ 
++/// @buf's length in bytes at @offset of a raw device with sectors of
++/// @sector bytes: straight into @buf if it is whole sectors at a sector
++/// offset in aligned memory, else through whole sectors of a bounce buffer.
++fn read_sectors(file: &File, sector: u32, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
++    let sector = u64::from(sector);
++    let aligned = offset.is_multiple_of(sector) && (buf.len() as u64).is_multiple_of(sector)
++        && (buf.as_ptr() as usize).is_multiple_of(BOUNCE_ALIGN);
++    if aligned {
++        return read_into(file, buf, offset);
++    }
++
++    let mut bounce = vec![Page([0; BOUNCE_ALIGN]); BOUNCE_PAGES];
++    let mut done = 0;
++    while done < buf.len() {
++        let at = offset + done as u64;
++        let start = at - at % sector;
++        let skip = (at - start) as usize;
++        let want = (skip + buf.len() - done).min(BOUNCE_PAGES * BOUNCE_ALIGN);
++        let whole = want.div_ceil(sector as usize) * sector as usize;
++        let pages = &mut bounce[..whole.div_ceil(BOUNCE_ALIGN)];
++        read_at(file, pages.as_mut_ptr().cast(), whole, start)?;
++        let n = want - skip;
++        copy_out(pages, skip, &mut buf[done..done + n]);
++        done += n;
++    }
++    Ok(())
++}
++
++/// @out's length in bytes of @pages, from byte @skip on.
++fn copy_out(pages: &[Page], mut skip: usize, out: &mut [u8]) {
++    let mut done = 0;
++    for page in &pages[skip / BOUNCE_ALIGN..] {
++        if done == out.len() {
++            break;
++        }
++        let from = &page.0[skip % BOUNCE_ALIGN..];
++        let n = from.len().min(out.len() - done);
++        out[done..done + n].copy_from_slice(&from[..n]);
++        done += n;
++        skip = 0;
++    }
++}
++
+ fn read_bio(bdev: &BlockDevice, bio: &c::bio) -> Result<(), u8> {
+     let mut offset = bio.bi_iter.bi_sector.checked_mul(512).ok_or(c::BLK_STS_IOERR)?;
+     for chunk in unsafe { Bio::from_raw(bio) }.range() {
+-        let len = chunk.with_mapped(|p, len| read_at(&bdev.file, p, len, offset).map(|()| len))
++        let len = chunk.with_mapped(|p, len| {
++            let buf = unsafe { core::slice::from_raw_parts_mut(p, len) };
++            match bdev.sector {
++                Some(sector) => read_sectors(&bdev.file, sector, buf, offset),
++                None => read_into(&bdev.file, buf, offset),
++            }.map(|()| len)
++        })
+             .map_err(|e| {
+                 /* EOF is a probe past a small device's end: not worth a message */
+                 if e.kind() != std::io::ErrorKind::UnexpectedEof {
+@@ -323,14 +439,34 @@ mod tests {
+         let none = cpath(&std::env::temp_dir().join("bcw-blkdev-does-not-exist.img"));
+         assert_eq!(open_by_path(&none, c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).err(),
+                    Some(Errno::ENOENT));
+-        assert_eq!(open_by_path(c"\\\\.\\PhysicalDrive0", c::BLK_OPEN_READ, core::ptr::null(),
+-                                core::ptr::null()).err(), Some(Errno::EOPNOTSUPP));
++        assert!(open_by_path(c"\\\\.\\PhysicalDrive999", c::BLK_OPEN_READ, core::ptr::null(),
++                             core::ptr::null()).is_err());
+         let dir = cpath(&std::env::temp_dir());
+         assert!(open_by_path(&dir, c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).is_err());
+         assert_eq!(open_by_path(c"a\xffb", c::BLK_OPEN_READ, core::ptr::null(), core::ptr::null()).err(),
+                    Some(Errno::EINVAL));
+     }
+ 
++    /* A raw device's way, on a file: any bytes at any offset, read as whole sectors */
++    #[test]
++    fn reads_whole_sectors_for_any_range() {
++        let data: Vec<u8> = (0..3 * BOUNCE_PAGES * BOUNCE_ALIGN).map(|i| (i * 13 + i / 4096) as u8).collect();
++        let p = image("sectors", &data);
++        let file = File::open(&p).unwrap();
++        let big = BOUNCE_PAGES * BOUNCE_ALIGN + 4096 + 3;
++        for sector in [512u32, 4096] {
++            for (offset, len) in [(0, 512), (1, 1), (511, 2), (4095, 4097), (100, big), (8192, big - 3)] {
++                let mut buf = vec![0u8; len];
++                read_sectors(&file, sector, &mut buf, offset as u64).unwrap();
++                assert!(buf == data[offset..offset + len], "sector {sector}, {len} bytes at {offset}");
++            }
++            let mut past = vec![0u8; 2];
++            assert!(read_sectors(&file, sector, &mut past, data.len() as u64 - 1).is_err());
++        }
++        drop(file);
++        std::fs::remove_file(&p).unwrap();
++    }
++
+     /* A lossy conversion would open the U+FFFD file in an unpaired surrogate's place */
+     #[test]
+     fn opens_the_path_it_was_given() {

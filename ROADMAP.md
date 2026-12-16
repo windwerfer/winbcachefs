@@ -49,7 +49,7 @@ Any **no** keeps the project at the lower stage.
 | W10 Names that collide or are reserved on Windows come out right | beta | no | none yet |
 | W11 Read an encrypted filesystem | beta | no | Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); Windows 11 VM: the encrypted bundle row and the prompt at a ConPTY console, 16 of 16 (scripts/winvm/corpus.sh, 2026-12-15); a VM is no evidence for alpha or beta (owner, 2026-12-16) |
 | W12 Read a multi-device filesystem | beta | no | Wine, SD card: two partitions (replicas=2) and three (erasure coded) read equal, erasure coded also with any one member missing (2026-12-13); not on real Windows |
-| W13 Read a real USB device, read-only | beta | no | Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); that is no evidence for real Windows, where raw disks are still refused |
+| W13 Read a real USB device, read-only | beta | no | Wine only: bcw.exe reads SD-card partitions through the Linux block device, equal to the oracle and unchanged (2026-12-13, scripts/realdev.sh run); no evidence for real Windows. Windows 11 VM (2026-12-16): a whole USB disk and a GPT partition read raw, equal to Linux (PORT-3-2); not on a real PC |
 <!-- end of the generated stage gates -->
 
 **Alpha** = W1–W8 tested on a real Windows PC. **Beta** = alpha plus W9–W13 on a real Windows PC. Wine and the

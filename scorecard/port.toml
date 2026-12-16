@@ -65,7 +65,7 @@ target = "Block device and bio: read-only image file backend"
 status = "done"
 phase = 1
 gap = "G4"
-note = "os/windows_user/blkdev.rs: image file by positional reads, writes and discards refused; raw devices refused until phase 3"
+note = "os/windows_user/blkdev.rs: image file by positional reads, writes and discards refused; raw devices: PORT-3-2"
 
 [[item]]
 id = "PORT-3-1"
@@ -78,10 +78,10 @@ note = "os/windows_user/blkdev.rs takes the size from where reads end (test a_de
 [[item]]
 id = "PORT-3-2"
 target = "Block device: raw Windows disks (PhysicalDriveN), read-only"
-status = "missing"
+status = "partial"
 phase = 3
 gap = "G4"
-note = "refused with EOPNOTSUPP; needs IOCTL_DISK_GET_LENGTH_INFO, sector-aligned reads and a real Windows machine"
+note = "patch 0013: opened for reading, size and sector size by IOCTL, whole sectors through an aligned bounce buffer (test reads_whole_sectors_for_any_range); Windows 11 VM, session R1 (2026-12-16): \\\\.\\PhysicalDrive1 and \\\\.\\Harddisk2Partition1 on read-only QEMU USB disks equal their Linux manifests; not yet on a real PC"
 
 [[item]]
 id = "PORT-1-5"
