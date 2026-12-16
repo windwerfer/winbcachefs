@@ -144,3 +144,7 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
   tree, 48 MB in 36 files). Windows lists them as disks 1 and 2, BusType USB, IsReadOnly True. As administrator
   over ssh, `bcw.exe list -R`, `cat` and `export` of `\\.\PhysicalDrive1` and `\\.\Harddisk2Partition1` equal
   their Linux manifests (37 and 49 paths, 0 differences); both images' sha256 unchanged after.
+- The kit (`scripts/real/kit.sh`, 2f200a4) by `kit-check.sh` from `clean`, the two disks above: self-test 14 of 14,
+  each disk 7 of 7, 0 differences; 4 min 53 s. `corpus.sh` from `clean` with the bcw.exe of patch 0013:
+  452 of 452, console 24 of 24, 6 min 28 s (after two runs that stopped at the first ssh command, the banner
+  slower than the 10 s timeout then; now 60 s).

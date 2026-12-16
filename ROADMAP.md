@@ -102,6 +102,7 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | w1 | 2026-12-15 | 09:32:24-11:52:00 | 140 | a Windows 11 VM from scripts, installed once unattended (125 min of it); bcw.exe on it equal to Linux; up to the last code commit |
 | w2 | 2026-12-15 | 12:04:43-12:39:14 | 35 | the corpus bundle in the VM, 448 of 452, the heap corruption traced to upstream; stopped by the watchdog; from the brief's commit to the records' |
 | w2b | 2026-12-15 | 16:21:21-19:31:00 | 190 | console prompt 16 of 16, patch 0004 (452 of 452 in the VM, `verify.sh 1` passes), OpenSSH package on the stick (55 min install); from the brief's commit |
+| r1 | 2026-12-16 | 06:16:36-08:00:00 | 103 | alpha needs a real PC; console 24 of 24; raw Windows disks (patch 0013); the kit for a real PC, proved in the VM; from the brief's commit to the records' |
 
 ## Progress log
 

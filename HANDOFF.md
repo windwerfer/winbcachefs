@@ -1,3 +1,72 @@
+# HANDOFF: session R1, the kit for the first test on a real Windows PC (2026-12-16)
+
+## Goal
+Brief `prompts/r1.md` (b9586d4): the owner's decisions; console gaps; a kit Thomas runs on a Windows PC of his own;
+its guide; records.
+
+## Where the kit is
+**`/var/tmp/r1/kit/winbcachefs-real-kit-2f200a4.zip`** (5.8 MB, sha256
+`6c01c25f3ad67e69f0389ad3472b4ffc1c71581018fde8c7ade7cb0823891397`, also in the `.sha256` beside it). Outside
+git; rebuild it from any commit with `scripts/real/kit.sh OUT [BUNDLE]` (here: `BUNDLE=/var/tmp/w2/bundle`). The
+guide is `docs/real-windows-test.md` (English and German), also in the zip.
+
+## Done
+- **8c0da6e decisions:** alpha needs a real Windows PC; Wine and the VM make a stage gate `partial` at most:
+  W1-W5, W7, W8 flipped from done to partial ("partly"), W11's note says the VM does not count. New entry in
+  `docs/agents/decisions.md` (the brief's owner decision, recorded as the brief asks). `/vm/winvm-msi` is the
+  spare VM (winvm.md: `WINVM_DIR=/vm/winvm-msi WINVM_SSH_PORT=2223`).
+- **5200ea4 console (item 1):** console.py: `Grüße-ß` on `umlaut.img` (the bundle's encrypted.img, passphrase
+  changed by the oracle's `set-passphrase` in corpus.sh) and Ctrl-C at the prompt (exit -1073741510 =
+  0xC000013A, nothing listed, nothing typed shown, cmd's next `set /p` echoes). corpus.sh from `clean`:
+  **452 of 452, console 24 of 24**. **Windows Terminal** 1.24.11911.0 is inbox: driven by hand (scheduled task
+  into the desktop session, QMP keys, screenshots): wrong then right passphrase and Ctrl-C behave as in
+  ConPTY, nothing typed shown; not scripted (needs pixels), see winvm.md.
+- **b7862e4 raw disks (patch 0013):** `\\.\PhysicalDriveN`, `\\.\HarddiskNPartitionM` open read-only
+  (sharing writes), size and sector size by IOCTL, unaligned reads bounced through 4096-aligned whole sectors;
+  Cargo patch now 0014 (windows-sys Win32_System_IO, Win32_System_Ioctl); `git am` at the pin gives the clone's
+  tree (63635c3c). blkdev tests 5 of 5 under Wine (new: `reads_whole_sectors_for_any_range`).
+  `start.sh --usb-disk IMG`: a read-only QEMU USB disk. **New unsafe sites (2):** `blkdev.rs` `ioctl()`'s
+  `DeviceIoControl`, and `read_bio`'s slice over a mapped bio page (the bounce copy needs a slice).
+- **e444e31, 2f200a4 the kit (item 2) and guide (item 3):** `scripts/real/` (kit.sh, manifest.sh/.py,
+  test-real.ps1, README.txt), `scripts/winvm/kit-check.sh`, `docs/real-windows-test.md`; `bcw version` names
+  the winbcachefs commit (`BCW_COMMIT` at build time, else "commit unknown"). manifest.py: 6 unit tests in
+  test_corpus.py (39 of 39 pass).
+
+## Tested, where
+- VM (`/vm/winvm`), from `clean`, `kit-check.sh` with the kit of 2f200a4 (07:20-07:25 UTC): self-test **14 of 14**
+  (v1.40-plain by export, names by one cat a file as export refuses its names); disk 1 (256 MiB, bcachefs on the
+  whole disk) and disk 2 (512 MiB GPT, zstd bcachefs on partition 1), both read-only USB: **7 of 7** each,
+  0 differences from their Linux manifests (made by `manifest.sh --bcw` with Linux bcw; equal to the
+  generator's). Image sha256 unchanged. `-Encrypted` at a console (ssh -tt) with the 2f200a4 script on the
+  e444e31 kit: right passphrase 7 of 7, wrong one refused, neither shown. Disk 0 (Windows) refused.
+- Disks and manifests: `/var/tmp/r1/disks/` (usb-whole.img, usb-gpt.img, their .tsv, disks.sha256). Results:
+  `/var/tmp/r1/kit-check/`. corpus.sh from `clean` with patch 0013's bcw.exe (07:50-07:57 UTC):
+  **452 of 452, console 24 of 24** (two earlier tries stopped at their first ssh command: the guest's banner
+  took over the 10 s ConnectTimeout just after boot; e9dc6b5 makes it 60 s). Not tested: a real PC (the point of the kit), a disk with 4096-byte sectors,
+  a filesystem bigger than 0.5 GB, the DIR mode of manifest.sh on a real read-only bcachefs mount (no mount here).
+
+## Decisions
+- The kit links WinFsp 2.2 (`winfsp-2.2.26323.msi`, sha256 36ce01f9... as GitHub publishes it, equal to the file
+  fetched into `/vm/winfsp/`) instead of bundling it: there is no mount yet, so nothing needs it.
+- The native manifest is the corpus format (trees.py); a tree must be on a read-only mount (a read-write mount
+  would change access times), else `--bcw`. Directory size and mtime are not compared (as the corpus).
+- test-real.ps1 hashes by one export into %TEMP% when it fits and is not on the disk read; else one `cat` a file.
+- The self-test images are the bundle's `v1.40-plain` and `names` with their generator manifests.
+
+## Open
+- Thomas runs the kit on a PC; his result files decide W1-W8 (alpha) and W13/PORT-3-2.
+- Nothing else from this brief.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit; `scripts/verify.sh 0`: exit 0 (b7862e4).
+`scripts/port-tests.sh bcw`: 12 of 12. Logs `/var/tmp/r1/`. VMs stopped. Not pushed.
+
+## Commits
+8c0da6e, 5200ea4, b7862e4, e444e31, 2f200a4, e9dc6b5 (ssh banner timeout 60 s), and this commit (records). Uncommitted: nothing.
+
+## Next step
+Thomas pushes, copies the zip to a Windows PC and follows `docs/real-windows-test.md`; the result files come back.
+
 # HANDOFF: session S1, the SonarCloud findings (2026-12-15)
 
 ## Goal

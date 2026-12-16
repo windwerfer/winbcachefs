@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-16 · **Change:** minor (G11: non-ASCII passphrase, Ctrl-C, Windows Terminal on the VM) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-16 · **Change:** minor (G4 raw disks on the VM, G10 and G15 the real-Windows kit, G11 console cases) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -282,8 +282,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   of `v1.40-plain`, each byte-equal to native `bcw` on Linux. The bundle runs there by one command,
   `scripts/winvm/corpus.sh`: **452 of 452** checks with patch 0004 (session W2b; 448 before it, the
   `unclean` row's heap corruption, G2).
-  `corpus.sh` then types passphrases at a real console (G11): 16 of 16 (session W2b).
-- **Missing:** WinFsp; a dedicated machine and real devices.
+  `corpus.sh` then types passphrases at a real console (G11): 16 of 16 (session W2b), 24 of 24 (session R1).
+- **The kit for a real PC (session R1, 2026-12-16):** `scripts/real/kit.sh` makes one zip
+  ([real-windows-test](real-windows-test.md)); `scripts/winvm/kit-check.sh` runs it in the VM from `clean`:
+  self-test 14 of 14, and raw reads of two read-only USB disks (a whole disk, a GPT partition) equal to
+  their Linux manifests. The VM is no evidence for alpha (owner, 2026-12-16): the run on a real PC is the
+  owner's, with this kit.
+- **Missing:** WinFsp; the run on a real PC; real devices on it.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
 - **Human:** the machine, a Windows licence for the VM, and explicit approval of any scratch device.
 - **Impact:** phases 2 and 3 cannot be claimed without it.
@@ -409,8 +414,8 @@ them after every upstream rebase and drop the ones that no longer apply.
   records which cite G14 keep their meaning.
 
 ### G15. Distribution
-- **Missing:** a release build in CI, a portable zip or installer, and documentation of the WinFsp
-  dependency.
+- **Missing:** a release build in CI and an installer. A test zip exists (`scripts/real/kit.sh`, DIST-3), with
+  the WinFsp 2.2 installer linked and its sha256 in its README; it is built on this box.
 - **Human:** signing certificates, if ever wanted.
 
 ### G16. Performance
