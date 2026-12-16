@@ -314,8 +314,8 @@ function Hash-Files($entries, [string]$source, [string]$tmpRoot) {
     return "$how, $($files.Count) files, $total bytes"
 }
 
-# The checks on @source; @want: the native manifest, or $null. True if all passed.
-function Test-Source([string]$name, [string]$source, [string]$want, [string]$keep) {
+# The checks on @source; @want: the native manifest, or $null; @unclean: it must open as unclean. True if all passed.
+function Test-Source([string]$name, [string]$source, [string]$want, [string]$keep, [bool]$unclean = $false) {
     Say ''
     Say "== $name : $source"
     $before = $Results.Count
@@ -339,6 +339,12 @@ function Test-Source([string]$name, [string]$source, [string]$want, [string]$kee
     }
     $r = Invoke-Bcw @('list', $source)
     Record 'list' ($r.Code -eq 0) "exit $($r.Code), $(@($Utf8.GetString($r.Out) -split "`n" | Where-Object { $_ }).Count) entries at the top $(Fail-Text $r)"
+    $wasUnclean = $r.Err -match 'recovering from unclean shutdown'
+    if ($unclean) {
+        Record 'unclean' $wasUnclean 'opened as unclean (not cleanly unmounted), read-only: its journal read in memory'
+    } elseif ($wasUnclean) {
+        Say '    opened as unclean (not cleanly unmounted), read-only: its journal read in memory'
+    }
     $r = Invoke-Bcw @('list', '-R', $source)
     $entries = @()
     if ($r.Code -eq 0) {
@@ -403,7 +409,8 @@ try {
             $imgs = @(Get-ChildItem -LiteralPath $dir -Filter *.img | Where-Object { $_.BaseName -cmatch ('^' + [regex]::Escape($row) + '(-\d+)?$') } |
                 Sort-Object Name | ForEach-Object { $_.FullName })
             if (-not $imgs.Count) { Record "self-test $row" $false 'no image beside its manifest'; $all = $false; continue }
-            $all = (Test-Source "self-test $row" ($imgs -join ';') $tsv.FullName (Join-Path $work "$row.windows.tsv")) -and $all
+            $keep = Join-Path $work "$row.windows.tsv"
+            $all = (Test-Source "self-test $row" ($imgs -join ';') $tsv.FullName $keep ($row -ceq 'unclean')) -and $all
         }
     } else {
         if ($Image) {

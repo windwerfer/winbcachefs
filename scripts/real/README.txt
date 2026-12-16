@@ -7,8 +7,9 @@ real-windows-test.md (in this zip).
 Contents
   bcw.exe              winbcachefs's reader (bcw.exe version shows the commit it was built from)
   test-real.ps1        the test: run it in PowerShell as administrator
-  selftest\            three small bcachefs filesystems (one on two image files) and their Linux
-                       manifests: .\test-real.ps1 -SelfTest
+  selftest\            five small bcachefs filesystems and their Linux manifests: one on two image
+                       files, an old on-disk version (1.37), one left unclean (a format killed midway):
+                       .\test-real.ps1 -SelfTest
   linux\manifest.sh    on Linux, before: the manifest of your filesystem (read-only)
   nvme\                only if this kit is for the NVMe 4K test: the manifests of the prepared drive
                        and nvme\README.txt with the commands to run

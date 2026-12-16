@@ -31,7 +31,8 @@ administrator, and the disk with the bcachefs filesystem (a USB SSD, say), which
 6. Start PowerShell **as administrator** (right click, "Run as administrator") and go to the kit folder.
 7. `Set-ExecutionPolicy -Scope Process Bypass` (only for this window), then
    `Get-ChildItem -Recurse | Unblock-File` (the zip came from another machine).
-8. `.\test-real.ps1 -SelfTest`: it must end with `RESULT: PASS`. It needs no disk.
+8. `.\test-real.ps1 -SelfTest`: it must end with `RESULT: PASS`. It needs no disk and no administrator. Its
+   five small filesystems include one on two image files, an old on-disk version (1.37) and one left unclean.
 9. `.\test-real.ps1 -Manifest .\ssd.tsv`: it lists the disks and partitions. Type the number of the disk
    with bcachefs on it, then its partition number (0 if bcachefs is on the whole disk, without a partition
    table). One filesystem on several partitions (multi-device): type them all, e.g. `2,3`, or give
@@ -82,7 +83,9 @@ Administrator bist, und die Platte mit dem bcachefs-Dateisystem (etwa eine USB-S
    Kit-Ordner wechseln.
 7. `Set-ExecutionPolicy -Scope Process Bypass` (gilt nur für dieses Fenster), dann
    `Get-ChildItem -Recurse | Unblock-File` (das Zip kam von einem anderen Rechner).
-8. `.\test-real.ps1 -SelfTest`: muss mit `RESULT: PASS` enden. Braucht keine Platte.
+8. `.\test-real.ps1 -SelfTest`: muss mit `RESULT: PASS` enden. Braucht keine Platte und keinen Administrator.
+   Unter seinen fünf kleinen Dateisystemen sind eines über zwei Image-Dateien, eine alte Version (1.37) und eines,
+   das unsauber blieb.
 9. `.\test-real.ps1 -Manifest .\ssd.tsv`: zeigt die Platten und Partitionen. Die Nummer der Platte mit
    bcachefs eingeben, dann die Partitionsnummer (0, wenn bcachefs ohne Partitionstabelle auf der ganzen Platte
    liegt). Ein Dateisystem über mehrere Partitionen (multi-device): alle eingeben, etwa `2,3`, oder
@@ -148,7 +151,9 @@ Ergebnisdateien zurückschicken.
 ## What it proves, and what not
 
 It proves that bcw.exe, on that PC, lists and reads that filesystem as Linux does: W1 to W4 (and W5, W7, W8 as
-far as the filesystem has compression or an unclean journal) on a real PC, and W13 on a real USB device. It
+far as the filesystem has compression or an unclean journal) on a real PC, and W13 on a real USB device. The
+self-test adds an old on-disk version (W1) and an unclean image (W8), whose manifest is what bcw on Linux read
+when the corpus bundle was made (the generator cannot know what the kill left). It
 proves nothing about a mount (there is none yet, [G9](gaps.md#g9-read-only-winfsp-mount-and-its-licence)),
 and the script cannot itself show that Windows wrote nothing: bcw.exe opens the disk for reading only, and the
 optional second manifest on Linux is the check. How the kit was tested before it was sent: on the Windows 11

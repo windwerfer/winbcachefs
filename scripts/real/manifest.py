@@ -5,6 +5,7 @@
   manifest.py DIR OUT                  the tree under DIR, which must be on a read-only mount
   manifest.py --tree DIR OUT           the same, of any directory (a generated tree, not a device)
   manifest.py --bcw BCW SOURCE OUT     SOURCE (an image file or a device) as BCW, bcw built for Linux, reads it
+  manifest.py --bundle BUNDLE ROW OUT  ROW of a corpus bundle as bcw on Linux read it there (its recorded answers)
   manifest.py compare WANT GOT         two manifests, as test-real.ps1 compares them; exit 1 if they differ
 
 OUT is the corpus's manifest format (scripts/corpus/trees.py): one line per path, tab-separated: path, kind,
@@ -15,7 +16,9 @@ not even an access time changes; bcw opens SOURCE read-only. Passphrase options 
 """
 
 import hashlib
+import json
 import os
+import re
 import subprocess
 import sys
 
@@ -123,6 +126,30 @@ def of_bcw(bcw, source, opts):
     return out
 
 
+def of_answers(bundle, row):
+    """@row's manifest as bcw on Linux read it when the corpus bundle @bundle was made: its recorded answers to
+    `list -R` and `export` (docs/contracts/test-images.md, the bundle). For a row the generator cannot describe,
+    such as an unclean image, whose files are whatever the kill left."""
+    with open(os.path.join(bundle, "bundle.json"), encoding="utf-8") as f:
+        answers = json.load(f)["answers"]
+    image = re.compile(r"%s(-\d+)?\.img\Z" % re.escape(row))
+    found = {}
+    for q, a in answers.items():
+        who, args, imgs, key = json.loads(q)
+        if who == "native" and not key and imgs and all(image.match(i) for i in imgs):
+            found[tuple(args)] = a
+    listing, export = found.get(("list", "-R", "{imgs}")), found.get(("export", "{imgs}", "{out}"))
+    if not listing or not export or listing["returncode"] or export["returncode"]:
+        raise RuntimeError("%s: no answers of bcw on Linux to list -R and export of %s" % (bundle, row))
+    out = without_lost_found(parse_listing(listing["stdout"].encode("latin-1")))
+    for p, e in out.items():
+        if e["kind"] == "f":
+            if trees.esc(p) not in export["files"]:
+                raise RuntimeError("%s: %s was listed but not exported" % (row, trees.esc(p)))
+            e["sha256"] = export["files"][trees.esc(p)]
+    return out
+
+
 def differences(want, got):
     """What differs, as test-real.ps1 counts it: every path, kind, mode and symlink target; size and mtime
     of files and symlinks; a file's sha256. A directory's size and mtime are the host's, not compared."""
@@ -151,6 +178,8 @@ def main(argv):
     if len(argv) >= 4 and argv[0] == "--bcw":
         bcw, source, out, opts = argv[1], argv[2], argv[-1], argv[3:-1]
         m = of_bcw(bcw, source, opts)
+    elif len(argv) == 4 and argv[0] == "--bundle":
+        m, out = of_answers(argv[1], argv[2]), argv[3]
     elif len(argv) == 3 and argv[0] == "--tree":
         m, out = of_tree(argv[1]), argv[2]
     elif len(argv) == 2:

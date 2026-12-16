@@ -9,6 +9,7 @@ usage: python3 -I scripts/corpus/test_corpus.py
 import contextlib
 import gzip
 import io
+import json
 import os
 import re
 import stat
@@ -542,6 +543,33 @@ class RealManifest(unittest.TestCase):
         self.assertEqual(m[b"d\x01 x/f\\g"]["sha256"], corpus.sha(b"hello"))
         self.assertEqual((m[b"d\x01 x/l"]["target"], m[b"d\x01 x/l"]["size"]), (b"f\\g", 1))
         self.assertEqual(m[b"d\x01 x"]["size"], 0)
+
+    def bundle(self, d, exported):
+        """A bundle in @d with bcw on Linux's answers for row r's two members; @exported: what export wrote."""
+        def q(args, imgs=("r-0.img", "r-1.img"), key=""):
+            return json.dumps(["native", args, list(imgs), key])
+        listing = "d 0755 0 1.0 d\\x01\nf 0644 5 2.5 d\\x01/\\xff\nd 0700 0 4.0 lost+found\n"
+        answers = {q(["list", "-R", "{imgs}"]): {"returncode": 0, "stdout": listing, "files": {}},
+                   q(["export", "{imgs}", "{out}"]): {"returncode": 0, "stdout": "", "files": exported},
+                   q(["list", "-R", "{imgs}"], ("other.img",)): {"returncode": 0, "stdout": "f 0644 1 1.0 x\n"},
+                   q(["list", "-R", "{imgs}"], key="pass"): {"returncode": 0, "stdout": "f 0644 1 1.0 y\n"}}
+        with open(os.path.join(d, "bundle.json"), "w") as f:
+            json.dump({"images": {}, "answers": answers}, f)
+        return d
+
+    def test_bundle_mode_is_bcw_on_linux_s_recorded_answers(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = manifest.of_answers(self.bundle(d, {"d\\x01/\\xff": "aa"}), "r")
+        self.assertEqual(sorted(m), [b"d\x01", b"d\x01/\xff"])
+        self.assertEqual((m[b"d\x01/\xff"]["sha256"], m[b"d\x01/\xff"]["size"]), ("aa", 5))
+
+    def test_bundle_mode_refuses_a_file_not_exported_or_a_row_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.bundle(d, {})
+            with self.assertRaisesRegex(RuntimeError, "listed but not exported"):
+                manifest.of_answers(d, "r")
+            with self.assertRaisesRegex(RuntimeError, "no answers of bcw on Linux"):
+                manifest.of_answers(d, "other")
 
     def test_differences(self):
         f = manifest.entry("f", 0o644, 5, "1.0", "aa")

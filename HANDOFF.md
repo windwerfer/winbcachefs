@@ -7,9 +7,16 @@ self-test; the harness and a pinned PowerShell in git, run by `cargo xtask verif
 ## Done
 - **Item 1 (records):** W13 `partial` (scorecard, ROADMAP table), the decisions in `docs/agents/decisions.md` and
   `docs/real-windows-results.md`.
+- **Item 2 (self-test):** kit.sh ships `v1.37-empty` and `unclean` too. The bundle's `unclean.tsv` is the
+  generator's intended tree (6008 paths); the kill left 239, and the contract compares that row with bcw on Linux.
+  So kit.sh writes its manifest with the new `manifest.py --bundle BUNDLE ROW OUT`: bcw on Linux's recorded answers
+  to `list -R` and `export` in `bundle.json`. test-real.ps1: an `unclean` check in the self-test (bcw says
+  "recovering from unclean shutdown"), a note on any other source. Harness (the R2 one in /var/tmp/r2), kit of
+  663b21d-dirty, bundle /var/tmp/w2/bundle: **33 of 33** (was 21: unclean 8, v1.37-empty 4), not as admin.
+  test_corpus.py 51 of 51 (2 new).
 
 ## Next step
-Item 2: `v1.37-empty` and `unclean` in the kit's self-test.
+Item 3: the harness in git, pwsh pinned in the container, the gate.
 
 # HANDOFF: session R2, the first real-Windows results, kit fixes, the NVMe 4K preparation (2026-12-17)
 

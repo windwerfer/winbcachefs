@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 # The kit for the test on a real Windows PC (docs/real-windows-test.md), as one zip: bcw.exe (windows-gnu,
-# release, as scripts/winvm/corpus.sh builds it, with this commit in its version), test-real.ps1, three
+# release, as scripts/winvm/corpus.sh builds it, with this commit in its version), test-real.ps1, five
 # self-test filesystems with their manifests, the Linux manifest script, the guide, the licence, SHA256SUMS.
 # usage: scripts/real/kit.sh [--manifests DIR] OUT [BUNDLE]
 #   OUT     a directory; the kit goes to OUT/winbcachefs-real-kit-COMMIT.zip (and .sha256 beside it)
@@ -13,7 +13,9 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WINDOWS=x86_64-pc-windows-gnu
 EXE=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}/$WINDOWS/release/bcw.exe
 ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
-SELFTEST=(v1.40-plain names multi-2dev)  # export; one cat a file (names Windows cannot hold); two members
+SELFTEST=(v1.40-plain names multi-2dev v1.37-empty unclean)  # export; one cat a file (names Windows cannot hold);
+# two members; an old on-disk version, empty (W1); a format killed midway, read through its journal (W8)
+RECORDED=(unclean)  # the generator cannot describe these: their manifest is what bcw on Linux read in the bundle
 
 die() { echo "kit: $*" >&2; exit 1; }
 
@@ -54,7 +56,11 @@ for row in "${SELFTEST[@]}"; do
   while read -r img; do
     gzip -dc "$img" >"$kit/selftest/$(basename "$img" .gz)"
   done < <(images "$row")
-  cp "$bundle/$row.tsv" "$kit/selftest/"
+  if [[ " ${RECORDED[*]} " == *" $row "* ]]; then
+    python3 -I "$ROOT/scripts/real/manifest.py" --bundle "$bundle" "$row" "$kit/selftest/$row.tsv" >/dev/null
+  else
+    cp "$bundle/$row.tsv" "$kit/selftest/"
+  fi
 done
 if [[ -n "$manifests" ]]; then
   mkdir "$kit/nvme"
