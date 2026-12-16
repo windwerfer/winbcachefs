@@ -356,6 +356,14 @@ class Console(unittest.TestCase):
         code, _ = self.drive([b"wrong\n", b"\x04"])
         self.assertEqual(code, 4)
 
+    def test_keys_wait_for_their_text(self):
+        """A (text, keys) step is typed once that text shows, not at the next passphrase prompt."""
+        cmd = [sys.executable, "-I", "-c", "import sys\nprint('Echo back: ', end='', flush=True)\n"
+               "print('got', sys.stdin.readline().strip())"]
+        code, shown = console.drive(cmd, [(console.ECHO_BACK, b"shown\n")])
+        self.assertEqual(code, 0)
+        self.assertIn(b"got shown", shown)
+
 
 if __name__ == "__main__":
     unittest.main()

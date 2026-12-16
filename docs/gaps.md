@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-15 · **Change:** minor (G2 fixed by patch 0004, G10 452 of 452, G18 new: upstream bugs to report) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-16 · **Change:** minor (G11: non-ASCII passphrase, Ctrl-C, Windows Terminal on the VM) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -299,8 +299,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
     it), over `ssh -tt`: the right passphrase lists as Linux does; a wrong one is refused with "incorrect
     passphrase" and asked again; a wrong one then end of input (Ctrl-Z) is exit 4, `no_encryption_key`.
     No typed passphrase is shown, while cmd's own `set /p`, the control, shows what is typed:
-    16 of 16 checks. Not known: Windows Terminal itself, a non-ASCII passphrase, or Ctrl-C at the prompt
-    (nothing of ours runs then, so the echo is the shell's to turn back on, as on Linux).
+    16 of 16 checks. Session R1 (2026-12-16) added a non-ASCII passphrase (`Grüße-ß`: unlocks, lists as
+    Linux) and Ctrl-C at the prompt (exit `0xC000013A`, nothing listed, the console echoes again
+    afterwards): 24 of 24 from `clean`. Windows Terminal 1.24 by hand: the same answers
+    ([winvm](agents/winvm.md)). All on the VM: no evidence for alpha until a real PC (owner, 2026-12-16).
   - A terminal that is no console (MSYS, Git Bash) has no echo to turn off: by design the prompt is refused
     and the passphrase file is the way; not tried on a real one.
   - Unlocking once for several commands (`bcachefs unlock`): not offered, and needs a decision first.

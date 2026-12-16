@@ -82,9 +82,11 @@ Then, still in the same boot, `scripts/winvm/console.py` types passphrases at bc
 Windows console (gaps G11): from this box over `ssh -tt`, so Windows' sshd gives the session a pseudo console
 (ConPTY), and a local pty of ours sees what that console shows. With a pty Windows' sshd ends every session
 with status 0, so the remote is `cmd /v:on /c "... & echo bcw-exit=!errorlevel!"`. Cases: the right
-passphrase; a wrong one then the right; a wrong one then end of input (Ctrl-Z, Enter). Each wants the exit
-code, the number of prompts and refusals, the listing of bcw on Linux (from the bundle) and no passphrase on
-screen. The control is cmd's own prompt, `set /p`, which echoes: the typed text must be seen there, or "not
+passphrase; a wrong one then the right; a wrong one then end of input (Ctrl-Z, Enter); a non-ASCII passphrase
+(`Grüße-ß`, on `umlaut.img`: the bundle's `encrypted.img` with its passphrase changed by the Linux oracle's
+`set-passphrase`, made by `corpus.sh`); Ctrl-C at the prompt, after which cmd's `set /p` must echo again. Each
+wants the exit code, the number of prompts and refusals, the listing of bcw on Linux (from the bundle) and no
+passphrase on screen. The control is cmd's own prompt, `set /p`, which echoes: the typed text must be seen there, or "not
 shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
 
 ## Measured (session W1, 2026-12-15, this box, other sessions running)
@@ -120,3 +122,18 @@ shown" proves nothing. `corpus.sh` exits 0 only if both parts pass.
   **55 min** (W1: 125 min). A first try without the PATH line got to ssh in 62 min, but every scp ended
   "Connection closed". On the rebuilt VM, `corpus.sh`: 452 of 452, console 16 of 16 (OpenSSH 10.4.0.0 from the
   package, not the inbox one).
+
+## Measured (session R1, 2026-12-16, this box)
+
+- `corpus.sh` from `clean`, W2's bundle, bcw.exe of 8c0da6e's tree: corpus **452 of 452**, console **24 of 24**:
+  the six cases above; `Grüße-ß` unlocks and lists as Linux; Ctrl-C ends bcw.exe with exit -1073741510
+  (`0xC000013A`, STATUS_CONTROL_C_EXIT), nothing listed, the typed text not shown, and the next `set /p` echoes.
+- **Windows Terminal** 1.24.11911.0 is in the box (inbox app package; `wt.exe` under the user's WindowsApps). Driven
+  by hand, not by a script: over ssh a scheduled task (`schtasks /ru bcw /it`) starts `wt.exe` with a cmd file in the
+  logged-on desktop session; keys typed through QMP `send-key` (Alt+Tab first, the new window does not get the
+  focus); the screen read from `screen.sh` shots. With bcw.exe's stdout to a file: a wrong passphrase then the
+  right: prompt shown twice, "incorrect passphrase" once, nothing typed shown, exit 0, 7 lines listed (the
+  root of `encrypted.img`); the control `set /p` after it shows what is typed. Ctrl-C at the prompt: nothing
+  shown of what was typed, cmd asks "Terminate batch job (Y/N)?" and echoes the answer, exit -1073741510, nothing
+  listed. Not in `console.py`: it needs the desktop session and reading pixels; the ConPTY cases cover the
+  same prompt code.
