@@ -302,7 +302,9 @@ function Test-Source([string]$name, [string]$source, [string]$want, [string]$kee
     $r = Invoke-Bcw @('show-super', $source)
     $super = $Utf8.GetString($r.Out)
     Record 'show-super' ($r.Code -eq 0 -and $super -match 'UUID') "exit $($r.Code) $(Fail-Text $r)"
-    if ($r.Code -eq 4 -and $r.Err -match 'no_encryption_key|passphrase') {
+    if ($r.Code -eq 4 -and $r.Err -match 'passphrase_rejected') {
+        Say 'The passphrase was refused: run again and type it once more.'
+    } elseif ($r.Code -eq 4 -and $r.Err -match 'no_encryption_key|passphrase') {
         Say 'This filesystem is encrypted: run again with -Encrypted, which asks for the passphrase once.'
     }
     foreach ($l in @($super -split "`n" | Select-Object -First 12)) { if ($l.Trim()) { Say "    $($l.TrimEnd())" } }
