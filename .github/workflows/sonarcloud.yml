@@ -64,9 +64,16 @@ jobs:
         if: steps.token.outputs.available == 'true'
         run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
 
+      # Every tracked test_*.py, measured with the standard library; the
+      # report is SonarCloud's generic coverage format. Without it the Python
+      # files count as wholly uncovered.
+      - name: Coverage (Python)
+        if: steps.token.outputs.available == 'true'
+        run: python3 -I scripts/pycover.py coverage-python.xml
+
       - name: Check reports
         if: steps.token.outputs.available == 'true'
-        run: ls -la clippy-report.json lcov.info
+        run: ls -la clippy-report.json lcov.info coverage-python.xml
 
       - name: SonarCloud Scan
         if: steps.token.outputs.available == 'true'
@@ -78,3 +85,4 @@ jobs:
           args: >
             -Dsonar.rust.clippyReport.reportPaths=${{ github.workspace }}/clippy-report.json
             -Dsonar.rust.lcov.reportPaths=${{ github.workspace }}/lcov.info
+            -Dsonar.coverageReportPaths=${{ github.workspace }}/coverage-python.xml

@@ -1,5 +1,12 @@
 # SonarCloud: rules scoped away, and why
 
+Coverage comes from two reports: Rust from `cargo llvm-cov` (`lcov.info`), Python from
+`scripts/pycover.py` (`coverage-python.xml`, the generic format). pycover runs every tracked `test_*.py`
+and counts one line per statement, as coverage.py does, with the standard library only (coverage.py would
+be a new dependency). Lines that run only inside its own `sys.monitoring` callback cannot be measured by it.
+PowerShell (`scripts/real/*.ps1`, `scripts/winvm/unattend/*.ps1`) has no report: CI has no Wine for the
+kit harness and no Pester, so those lines count as uncovered.
+
 `sonar-project.properties` (`sonar.issue.ignore.multicriteria`, read by the CI scan in
 `.github/workflows/sonarcloud.yml`) turns a few Python and shell rules off for named paths. They cannot
 touch Rust, so `crates/`, `xtask/`, `fuzz/fuzz_targets/` and the port are analysed in full. A new entry
