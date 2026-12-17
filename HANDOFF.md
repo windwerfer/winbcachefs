@@ -31,12 +31,38 @@ in the kit; prepare the NVMe 4K test; the exact command for Thomas.
   differences; `Partition-List`: 5 accepted, 7 refused as meant (`harness/partlist.ps1`). Not tested: `Get-Disk`,
   `-Disk/-Partition` on real disks (Windows only; the VM's kit-check.sh can, not run: no VM work this session).
 
+- **Item 3 (NVMe 4K preparation):** `scripts/realdev.sh prepare-nvme [--dry-run] OUT` ->
+  `scripts/corpus/prepare_nvme.py`. Partitions only by name through realdev.sh/testdrive.sh; refused unless one
+  disk, model MZVLB256HAHQ, on USB, exactly 500118192 sectors, 4096-byte physical blocks, no partition of it
+  mounted (`/proc/self/mountinfo`) or held, each >= 2 GiB. Prints what it erases and the format commands, then
+  wants `ERASE nvme1 nvme2 nvme3 nvme4` typed. Cases (corpus rows): `dev-plain` nvme1, `dev-replicas`
+  nvme2+3, `encrypted-zstd` nvme4. Each: realdev's evidence checks, block size must equal the drive's physical
+  4096, bcw for Linux reads it (`manifest.of_bcw`) into OUT/ROW.tsv = generator's manifest, write counters and
+  first/last GiB unchanged around that read. OUT: manifests, results.toml, README.txt (Windows commands).
+  `kit.sh --manifests OUT` puts them in the kit's `nvme\`. Guide: "The NVMe 4K test" (EN/DE); nvme-testdrive.md.
+- **Tested:** test_corpus.py **49 of 49** (11 new: model SD/MMC, off USB, wrong size, 512-byte physical,
+  mounted or held sibling, two disks, small partition, dry run asks nothing, only the exact words go on,
+  a realdev refusal stops it, arguments, block size parsing). End to end on four 2 GiB sparse image files
+  with a made-up sysfs (`/var/tmp/r2/e2e.py`, not in git): 3 cases 15 of 15 checks, block size 4096, unchanged;
+  those manifests through the kit's test-real.ps1 (harness): dev-plain 7/7, dev-replicas (`-Image a,b`) 7/7,
+  encrypted-zstd (`-Encrypted`, typed through a pty) 7/7, 0 differences each. **Not run on the drive**, not
+  even `--dry-run` (the brief: the owner runs it).
+
+## Decisions
+- **No sudo, no host script.** AGENTS.md 1.1 and the test-image contract: the NVMe partitions only from
+  `testdrive.sh path nvme`, only through `scripts/realdev.sh`; the hot-plug unit already hands them to the
+  user in the container. A host script with sudo would bypass both and need the Debian-built oracle on
+  Fedora. So it is a realdev.sh subcommand Thomas runs in the container.
+- **Four partitions, five wishes:** plain, replicas=2 (two partitions), encrypted, zstd. zstd shares nvme4
+  with encryption, as the corpus's `encrypted-zstd` row does; plain and replicas stay pure.
+- No new rows in `DEVICE_ROWS`: `realdev.sh run` (the SD card's) is unchanged in what it formats.
+
 ## Open
 - W13 and MOUNT/PORT-3-2 have real-PC evidence too (a real USB reader, raw `\\.\HarddiskNPartitionM`, those
   6 GiB unchanged); the brief limited the rows, so they are unchanged. Proposal: flip W13 to partial or done.
 
 ## Next step
-Item 3 (NVMe preparation).
+Item 4 (records), the kit rebuilt.
 
 # HANDOFF: session R1, the kit for the first test on a real Windows PC (2026-12-16)
 

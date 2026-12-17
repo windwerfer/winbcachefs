@@ -3,10 +3,11 @@
 # The kit for the test on a real Windows PC (docs/real-windows-test.md), as one zip: bcw.exe (windows-gnu,
 # release, as scripts/winvm/corpus.sh builds it, with this commit in its version), test-real.ps1, three
 # self-test filesystems with their manifests, the Linux manifest script, the guide, the licence, SHA256SUMS.
-# usage: scripts/real/kit.sh OUT [BUNDLE]
+# usage: scripts/real/kit.sh [--manifests DIR] OUT [BUNDLE]
 #   OUT     a directory; the kit goes to OUT/winbcachefs-real-kit-COMMIT.zip (and .sha256 beside it)
 #   BUNDLE  a corpus bundle (scripts/port-tests.sh bundle) for the self-test images; without one a bundle is
 #           made with the Linux oracle ($BCW_ORACLE, as scripts/verify.sh has it)
+#   DIR     what scripts/realdev.sh prepare-nvme wrote (manifests, README.txt), into the kit's nvme\
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WINDOWS=x86_64-pc-windows-gnu
@@ -16,7 +17,13 @@ SELFTEST=(v1.40-plain names multi-2dev)  # export; one cat a file (names Windows
 
 die() { echo "kit: $*" >&2; exit 1; }
 
-[[ $# -ge 1 && $# -le 2 ]] || die "usage: scripts/real/kit.sh OUT [BUNDLE]"
+manifests=
+if [[ "${1:-}" == --manifests ]]; then
+  manifests=${2:-}
+  [[ -f "$manifests/README.txt" ]] || die "--manifests $manifests: no README.txt of scripts/realdev.sh prepare-nvme there"
+  shift 2
+fi
+[[ $# -ge 1 && $# -le 2 ]] || die "usage: scripts/real/kit.sh [--manifests DIR] OUT [BUNDLE]"
 out=$1 bundle=${2:-}
 commit=$(git -C "$ROOT" rev-parse --short HEAD)
 [[ -z "$(git -C "$ROOT" status --porcelain)" ]] || commit=$commit-dirty
@@ -49,6 +56,10 @@ for row in "${SELFTEST[@]}"; do
   done < <(images "$row")
   cp "$bundle/$row.tsv" "$kit/selftest/"
 done
+if [[ -n "$manifests" ]]; then
+  mkdir "$kit/nvme"
+  cp "$manifests"/*.tsv "$manifests/README.txt" "$manifests/results.toml" "$kit/nvme/"
+fi
 (cd "$kit" && find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum >SHA256SUMS)
 
 mkdir -p "$out"

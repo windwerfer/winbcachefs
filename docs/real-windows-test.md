@@ -41,7 +41,7 @@ administrator, and the disk with the bcachefs filesystem (a USB SSD, say), which
    no bcachefs: pick another one.
 
 **The passphrase of the test filesystems.** The test filesystems this repository makes (the corpus's
-encrypted images and `scripts/realdev.sh`'s `dev-encrypted`) are locked with the passphrase `test-only passphrase` (`PASSPHRASE` in `scripts/corpus/corpus.py`). The whole
+encrypted images, and `dev-encrypted` and `encrypted-zstd` of `scripts/realdev.sh run` and `prepare-nvme`) are locked with the passphrase `test-only passphrase` (`PASSPHRASE` in `scripts/corpus/corpus.py`). The whole
 string is the passphrase: both words and the space between them, without the quotes. Your own filesystem has
 your own passphrase.
 10. It reads the superblock, the top directory, the whole tree, three large files, then every file, and
@@ -92,7 +92,7 @@ Administrator bist, und die Platte mit dem bcachefs-Dateisystem (etwa eine USB-S
    on ...“ heißt: auf dieser Partition liegt kein bcachefs, eine andere wählen.
 
 **Die Passphrase der Test-Dateisysteme.** Die Test-Dateisysteme dieses Repositorys (die verschlüsselten
-Images des Korpus und `dev-encrypted` von `scripts/realdev.sh`) sind mit der Passphrase `test-only passphrase` gesperrt (`PASSPHRASE` in
+Images des Korpus, `dev-encrypted` und `encrypted-zstd` von `scripts/realdev.sh run` und `prepare-nvme`) sind mit der Passphrase `test-only passphrase` gesperrt (`PASSPHRASE` in
 `scripts/corpus/corpus.py`). Die ganze Zeichenkette ist die Passphrase: beide Wörter und das Leerzeichen
 dazwischen, ohne die Anführungszeichen. Ein eigenes Dateisystem hat die eigene Passphrase.
 10. Es liest den Superblock, das oberste Verzeichnis, den ganzen Baum, drei große Dateien, dann jede Datei, und
@@ -108,6 +108,42 @@ Einhängen), `PASS manifest: N paths on Linux, N on Windows, 0 differences`, und
 
 **Wahlweise, danach unter Linux:** wieder nur lesend einhängen und ein zweites Manifest machen; es muss dem
 ersten gleichen (`linux/manifest.sh compare ssd.tsv ssd-after.tsv`): Windows hat nichts verändert.
+
+## The NVMe 4K test
+
+The NVMe test drive (MZVLB256 in a USB enclosure, [how it is plugged in](agents/nvme-testdrive.md)) has
+4096-byte physical sectors; the SD card has 512. On 2026-12-16 it held no bcachefs
+([results](real-windows-results.md)). Two steps make it a test.
+
+**1. Linux, in the dev container, the drive plugged in** (no sudo: the drive's partitions already belong to
+you there, through the hot-plug unit `host/install-nvme-testdrive.sh` installed once):
+
+```sh
+scripts/realdev.sh prepare-nvme --dry-run /var/tmp/bcw/nvme-kit   # checks and the plan; writes nothing
+scripts/realdev.sh prepare-nvme /var/tmp/bcw/nvme-kit             # asks you to type: ERASE nvme1 nvme2 nvme3 nvme4
+scripts/real/kit.sh --manifests /var/tmp/bcw/nvme-kit /var/tmp/bcw/kit   # the kit, with the manifests in nvme\
+```
+
+It takes the partitions only by name through `.devcontainer/testdrive.sh path nvme`, and refuses unless they
+are partitions of one disk of model MZVLB256HAHQ on USB, of the drive's exact size, with 4096-byte physical
+blocks and nothing on it mounted or held. It **erases all four partitions**, then formats them with the Linux
+oracle: `dev-plain` (nvme1, one device), `dev-replicas` (nvme2 and nvme3, `--replicas=2`) and
+`encrypted-zstd` (nvme4, locked with the test passphrase, zstd). Each must have 4096-byte blocks and hold what
+it is named for; bcw for Linux then reads it into its manifest, which must equal the generator's, while the
+write counters and the first and last GiB of every partition stay the same. The rest of the drive is not
+touched. Output: the manifests, `results.toml` and `README.txt` with the Windows commands.
+
+**2. Windows:** the kit as above (steps 5 to 8), the drive plugged in, then the three commands of
+`nvme\README.txt`, for example `.\test-real.ps1 -Disk 2 -Partition 2,3 -Manifest .\nvme\dev-replicas.tsv`.
+Send back the three result files.
+
+### Deutsch
+
+**1. Linux, im Dev-Container, die Platte angesteckt** (kein sudo): die drei Befehle oben. Der zweite fragt
+nach `ERASE nvme1 nvme2 nvme3 nvme4` und **löscht alle vier Partitionen** der NVMe-Testplatte, sonst nichts;
+er verweigert jede andere Platte (Modell, Größe, 4096-Byte-Sektoren, USB, nichts eingehängt).
+**2. Windows:** das Kit wie oben (Schritte 5 bis 8), dann die drei Befehle aus `nvme\README.txt`; die drei
+Ergebnisdateien zurückschicken.
 
 ## What it proves, and what not
 

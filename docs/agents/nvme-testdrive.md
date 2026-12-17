@@ -58,6 +58,9 @@ Sources read 2026-12-14 on their main branches, not at the host's versions.
   back the same was not checked; if a hash changes in a `realdev.sh run --on` case, look at the write
   counter beside it first.
 - `realdev.sh run --on` prints its result and does not record it: `realdev-results.toml` is the SD card's.
+- `realdev.sh prepare-nvme` erases all four partitions into the filesystems of the 4K test on a real Windows
+  PC ([real-windows-test](../real-windows-test.md#the-nvme-4k-test)); it checks model, size, physical block
+  size and that nothing on the disk is mounted, and asks for the partitions to be typed first.
 
 ## Proved and not proved
 

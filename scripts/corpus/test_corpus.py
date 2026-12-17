@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Unit tests of corpus.py, realdev.py's arguments, console.py and scripts/real/manifest.py: no device, no
-format, no Wine.
+"""Unit tests of corpus.py, realdev.py's arguments, prepare_nvme.py's refusals, console.py and
+scripts/real/manifest.py: no device, no format, no Wine.
 
 usage: python3 -I scripts/corpus/test_corpus.py
 """
@@ -22,6 +22,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import prepare_nvme  # noqa: E402
 import realdev  # noqa: E402
 
 sys.path.insert(0, os.path.join(corpus.HERE, "..", "winvm"))
@@ -315,6 +316,126 @@ class RealdevPartitions(unittest.TestCase):
     def test_wrong_arguments(self):
         for args in (["--on"], ["--on", ""], ["--on", "nvme1,nvme1"], ["--on", "nvme1,"], ["nvme1"], ["--nvme"]):
             self.assertIsNone(realdev.options(args), args)
+
+
+class Part:
+    """A partition as prepare_nvme sees one: a path, its sysfs directory, its size."""
+    def __init__(self, path, sysdir, size):
+        self.path, self.sys, self.size = path, sysdir, size
+
+
+class PrepareNvme(unittest.TestCase):
+    """What prepare_nvme.py refuses, on a made-up sysfs: it never formats here."""
+    GIB = prepare_nvme.GIB
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.disk = self.make_disk("usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdb", 16)
+        self.parts = [self.part(self.disk, "sdb", n) for n in (1, 2, 3, 4)]
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text + "\n")
+
+    def make_disk(self, where, major, model=prepare_nvme.MODEL + "    ", sectors=prepare_nvme.DISK_SECTORS,
+                  physical=4096):
+        disk = os.path.join(self.root, "sys/devices/pci0000:00", where)
+        for name, text in (("device/model", model), ("size", str(sectors)),
+                           ("queue/physical_block_size", str(physical)), ("queue/logical_block_size", "512")):
+            self.write(os.path.join(disk, name), text)
+        self.major = major
+        return disk
+
+    def part(self, disk, name, n, size=50 << 30):
+        sysdir = os.path.join(disk, "%s%d" % (name, n))
+        self.write(os.path.join(sysdir, "partition"), str(n))
+        self.write(os.path.join(sysdir, "dev"), "%d:%d" % (self.major, n))
+        os.makedirs(os.path.join(sysdir, "holders"))
+        return Part("/dev/bcw-hot/nvme%d" % n, sysdir, size)
+
+    def refused(self, parts, mounts=(), why=""):
+        with self.assertRaisesRegex(prepare_nvme.Refused, why):
+            prepare_nvme.check_drive(parts, set(mounts))
+
+    def test_the_drive_is_taken(self):
+        facts = prepare_nvme.check_drive(self.parts, {"8:1", "253:0"})
+        self.assertEqual(facts, {"disk": "sdb", "model": prepare_nvme.MODEL, "bytes": prepare_nvme.DISK_SECTORS * 512,
+                                 "physical_block": 4096, "logical_block": 512})
+
+    def test_another_model_is_refused(self):
+        sd = self.make_disk("usb2/2-3/2-3:1.0/host3/target3:0:0/3:0:0:0/block/sdc", 8, model="SD/MMC")
+        self.refused([self.part(sd, "sdc", 2)], why="'SD/MMC', not the NVMe test drive")
+
+    def test_off_usb_wrong_size_or_512_byte_blocks_are_refused(self):
+        for where, kw, why in (("ata1/host0/target0:0:0/0:0:0:0/block/sda", {}, "not on USB"),
+                               ("usb2/2-2/2-2:1.0/host5/t/5:0:0:0/block/sdd", {"sectors": 1000215216}, "sectors"),
+                               ("usb2/2-4/2-4:1.0/host6/t/6:0:0:0/block/sde", {"physical": 512}, "no 4K test")):
+            disk = self.make_disk(where, 9, **kw)
+            self.refused([self.part(disk, os.path.basename(disk), 1)], why=why)
+
+    def test_a_mounted_or_held_partition_refuses_the_disk(self):
+        self.refused(self.parts[:1], mounts=["16:3"], why="sdb3 is mounted")
+        os.makedirs(os.path.join(self.parts[3].sys, "holders", "dm-0"))
+        self.refused(self.parts[:1], why="sdb4 is held")
+
+    def test_two_disks_or_a_small_partition_are_refused(self):
+        other = self.make_disk("usb2/2-5/2-5:1.0/host7/t/7:0:0:0/block/sdf", 17)
+        self.refused(self.parts[:1] + [self.part(other, "sdf", 1)], why="on 2 disks")
+        self.parts[0].size = self.GIB
+        self.refused(self.parts, why="less than the 2 GiB")
+
+    def main(self, *flags, typed="", partitions=None):
+        asked = []
+
+        def ask(prompt):
+            asked.append(prompt)
+            return typed
+        out = os.path.join(self.root, "out")
+        it = iter([self.parts[:1], self.parts[1:3], self.parts[3:]])
+        with contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as e:
+            code = prepare_nvme.main([self.root, "/no/oracle", "/no/bcw", out, *flags], ask=ask,
+                                     partitions=partitions or (lambda n, names: next(it)), mounts=set)
+        self.assertFalse(os.path.exists(out))
+        return code, o.getvalue() + e.getvalue(), asked
+
+    def test_a_dry_run_shows_the_plan_and_asks_nothing(self):
+        code, text, asked = self.main("--dry-run")
+        self.assertEqual((code, asked), (0, []))
+        for line in ("/dev/bcw-hot/nvme1   sdb1     50.0 GiB  -> dev-plain",
+                     "/dev/bcw-hot/nvme3   sdb3     50.0 GiB  -> dev-replicas",
+                     "/dev/bcw-hot/nvme4   sdb4     50.0 GiB  -> encrypted-zstd", "dry run: nothing written"):
+            self.assertIn(line, text)
+
+    def test_only_the_exact_words_go_on(self):
+        self.assertEqual(prepare_nvme.CONFIRM, "ERASE nvme1 nvme2 nvme3 nvme4")
+        for typed in ("", "yes", "ERASE nvme1", "erase nvme1 nvme2 nvme3 nvme4"):
+            code, text, asked = self.main(typed=typed)
+            self.assertEqual((code, len(asked)), (1, 1), typed)
+            self.assertIn("not confirmed; nothing written", text)
+
+    def test_a_partition_realdev_refuses_stops_it(self):
+        def refuse(n, names):
+            raise RuntimeError("realdev: no test partition nvme1")
+        code, text, asked = self.main(typed=prepare_nvme.CONFIRM, partitions=refuse)
+        self.assertEqual((code, asked), (1, []))
+        self.assertIn("refused: realdev: no test partition nvme1", text)
+
+    def test_wrong_arguments(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            for args in ([], ["w", "o", "n"], ["w", "o", "n", "out", "x"], ["--dry-run", "--dry-run", "w", "o", "n", "out"]):
+                self.assertEqual(prepare_nvme.main(args, partitions=None), 2, args)
+
+    def test_block_size_from_show_super(self):
+        with tempfile.TemporaryDirectory() as d:
+            bcw = os.path.join(d, "bcw")
+            for printed, size in (("4.00k", 4096), ("512", 512)):
+                with open(bcw, "w") as f:
+                    f.write("#!/bin/sh\nprintf 'Options:\\n  block_size:          %s\\n'\n" % printed)
+                os.chmod(bcw, 0o755)
+                self.assertEqual(prepare_nvme.block_size(bcw, ["a"], b""), size)
 
 
 # bcw's prompt at a terminal, in brief: asked until the passphrase, refused at the end of input

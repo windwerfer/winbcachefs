@@ -5,6 +5,8 @@
 # ERASES it. Never takes a device path.
 # usage: scripts/realdev.sh run [--full-hash] [CASE]...  format, read with bcw.exe, compare (default: every case)
 #        scripts/realdev.sh run --on nvme1,nvme2,nvme3 ...  on these partitions, not the SD card's; nothing recorded
+#        scripts/realdev.sh prepare-nvme [--dry-run] OUT   the NVMe drive's 4 partitions ERASED into the 4K
+#                                                        test's filesystems (asks first), their manifests to OUT
 #        scripts/realdev.sh path NAME...                 the checked paths of test partitions
 #        scripts/realdev.sh selftest                     the refusals; touches no device
 set -euo pipefail
@@ -73,23 +75,35 @@ selftest() {
 [[ -e /run/.containerenv ]] || [[ -e /.dockerenv ]] || die "runs only in the dev container"
 [[ -x "$TESTDRIVE" ]] || die "no $TESTDRIVE"
 
-case "${1:-}" in
-  path) shift; paths "$@" ;;
-  selftest) selftest ;;
-  run)
-    shift
+# The Linux oracle, bcw for Linux built, and the lock every writer to a test partition holds.
+setup() {
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/var/tmp/bcachefs-windows-target}
-    export WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=${WINEPREFIX:-/var/tmp/bcw/wineprefix}
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
     [[ -x "$ORACLE" ]] || die "no Linux oracle at $ORACLE (docs/development.md)"
-    WRITER=$("$ROOT/scripts/corpus/build-writer.sh")
-    (cd "$ROOT/crates/bcw" && cargo build --locked && cargo build --locked --release --target x86_64-pc-windows-gnu)
+    (cd "$ROOT/crates/bcw" && cargo build --locked)
     mkdir -p /var/tmp/bcw/realdev
     exec 9>/var/tmp/bcw/realdev/lock
     flock -n 9 || die "another run is using the test partitions"
+}
+
+case "${1:-}" in
+  path) shift; paths "$@" ;;
+  selftest) selftest ;;
+  prepare-nvme)
+    shift
+    setup
+    exec python3 -I "$ROOT/scripts/corpus/prepare_nvme.py" /var/tmp/bcw/nvme-prepare "$ORACLE" \
+        "$CARGO_TARGET_DIR/debug/bcw" "$@"
+    ;;
+  run)
+    shift
+    setup
+    export WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=${WINEPREFIX:-/var/tmp/bcw/wineprefix}
+    WRITER=$("$ROOT/scripts/corpus/build-writer.sh")
+    (cd "$ROOT/crates/bcw" && cargo build --locked --release --target x86_64-pc-windows-gnu)
     exec python3 -I "$ROOT/scripts/corpus/realdev.py" /var/tmp/bcw/realdev "$ORACLE" "$WRITER" \
         "$CARGO_TARGET_DIR/debug/bcw" "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" \
         "$ROOT/scorecard/realdev-results.toml" "$@"
     ;;
-  *) sed -n '6,9s/^# //p' "$0" >&2; exit 2 ;;
+  *) sed -n '6,11s/^# //p' "$0" >&2; exit 2 ;;
 esac

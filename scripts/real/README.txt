@@ -10,6 +10,8 @@ Contents
   selftest\            three small bcachefs filesystems (one on two image files) and their Linux
                        manifests: .\test-real.ps1 -SelfTest
   linux\manifest.sh    on Linux, before: the manifest of your filesystem (read-only)
+  nvme\                only if this kit is for the NVMe 4K test: the manifests of the prepared drive
+                       and nvme\README.txt with the commands to run
   SHA256SUMS           the sha256 of every file here
 
 Short version

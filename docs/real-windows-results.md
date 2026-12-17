@@ -46,7 +46,7 @@ they changed nothing elsewhere on the partitions: only the first and last GiB we
 
 - Compression (W5), an unclean filesystem (W8), hostile or future-version images (W7), old on-disk versions
   (W1 beyond the current version).
-- 4096-byte sectors: the NVMe drive held no bcachefs (the next test).
+- 4096-byte sectors: the NVMe drive held no bcachefs ([the next test](real-windows-test.md#the-nvme-4k-test)).
 - A multi-device filesystem with every member present, and replicas=2 (W12).
 - Symlinks and special files on export.
 - bcw.exe's own passphrase prompt at a console: the script asks with PowerShell and passes the passphrase on
