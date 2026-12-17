@@ -19,9 +19,9 @@ bcachefs-kernel = { path = "../../bcachefs-tools/fs" }
 bcw-core = { path = "../bcw-core" }
 zeroize = "1"
 
-# As bcachefs-tools' own workspace has it: fs/'s fork of num-traits.
+# As bcachefs-tools' own workspace has it: funty 2.0, bitvec's, from upstream's fork.
 [patch.crates-io]
-num-traits = { git = "https://github.com/koverstreet/num-traits.git", rev = "34eeca40d5e25d564244cb43c0d32753422d3520" }
+funty = { git = "https://github.com/koverstreet/ferrilab.git", branch = "funty-2" }
 
 # As bcachefs-tools': a panic in fs/ is not to be caught and carried on from.
 [profile.release]

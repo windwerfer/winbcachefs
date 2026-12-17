@@ -5,7 +5,7 @@
 //! the bound on what a damaged superblock may have scrypt do.
 
 use bcachefs_kernel::format::Key;
-use bcachefs_kernel::opts::Opts;
+use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::sb::io::read_super_silent;
 use bcachefs_kernel::util::prompt::without_line_ending;
 use bcw_core::error::{Class, Error, Result};
@@ -22,7 +22,7 @@ const KDF_WORK_LOG2_MAX: u32 = 26;
 
 /// The key @file's passphrase gives, for the filesystem on @devs if it is
 /// locked. None without a file: fs/ asks. @opts are those of the open to come.
-pub fn user_key(devs: &[CString], opts: &Opts, file: Option<&Path>) -> Result<Option<Key>> {
+pub fn user_key(devs: &[CString], opts: &OptsGiven, file: Option<&Path>) -> Result<Option<Key>> {
     let mut key = None;
     for dev in devs {
         // what is wrong with a superblock, the open says

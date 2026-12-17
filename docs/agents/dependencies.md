@@ -29,7 +29,7 @@ none (it builds with 1.100.0, which is what we use).
 | `crossterm`, `windows` feature | clone `Cargo.toml` (`cfg(windows)`), 0014 | `0.29` (upstream's) | 0.29.0 | 0.29.0 | yes | MIT | 1.63 | none |
 
 `bcw-core` has no dependencies; `bcw` depends on path crates (`bcachefs-kernel` from the clone,
-`bcw-core`) and `zeroize`. The `num-traits` git patch in `crates/bcw` and `fuzz` repeats upstream's own
+`bcw-core`) and `zeroize`. The `funty` git patch in `crates/bcw` and `fuzz` repeats upstream's own
 `[patch.crates-io]` and must match it.
 
 ## What those pull in that upstream's lock did not have

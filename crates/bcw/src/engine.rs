@@ -12,7 +12,7 @@ use bcachefs_kernel::data::{
 use bcachefs_kernel::errcode::BchError;
 use bcachefs_kernel::format::{DegradedAction, ErrorAction};
 use bcachefs_kernel::fs::{Fs, OpenFs};
-use bcachefs_kernel::opts::Opts;
+use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::os::bio::{BioBox, BioSubmit, Buffer, io_buf};
 use bcachefs_kernel::os::rcu::GraceDomain;
 use bcachefs_kernel::os::workqueue::Queue;
@@ -21,6 +21,7 @@ use bcachefs_kernel::posix::{dirent, str_hash};
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
 use bcachefs_kernel::util::Printbuf;
 use bcachefs_kernel::util::alloc::Flags;
+use bcachefs_kernel::util::errno::Errno;
 use bcachefs_kernel::util::os_str::{OsStr, OsStrExt};
 use bcachefs_kernel::util::sleep::Sleep;
 use bcachefs_kernel::util::task::{Join, WaitSync, waiter};
@@ -89,8 +90,8 @@ fn check_readable(image: &Path) -> Result<()> {
         .map_err(|e| Error::new(Class::HostIo, format!("{}: {e}", image.display())))
 }
 
-fn read_only_opts() -> Opts {
-    let mut o = Opts::default();
+fn read_only_opts() -> OptsGiven {
+    let mut o = OptsGiven::default();
     o.set_noexcl(true);
     o.set_nochanges(true);
     o.set_read_only(true);
@@ -119,7 +120,7 @@ impl Image {
         Self::open_with(source, o)
     }
 
-    fn open_with(source: &Source, mut opts: Opts) -> Result<Image> {
+    fn open_with(source: &Source, mut opts: OptsGiven) -> Result<Image> {
         let image = &source.image;
         let devs = devices(image)?;
         process_init();
@@ -137,13 +138,14 @@ impl Image {
     /// The superblock, as upstream's show-super prints it above the member
     /// list: the default fields, ext and errors.
     pub fn super_text(&self) -> Result<String> {
+        use bcachefs_kernel::format::SbFieldTypes;
         use bcachefs_kernel::sb::{SbFieldType, io};
         let fs = self.fs();
         let mut buf = Printbuf::new();
         buf.set_human_readable(true);
         // upstream's src/wrappers/sb_display.rs
         buf.tabstop_push(44);
-        let fields = SbFieldType::ext.bit() | SbFieldType::errors.bit();
+        let fields = SbFieldTypes::ext | SbFieldType::errors;
         let mut printed = false;
         for ca in fs.online_members() {
             let sb = {
@@ -187,7 +189,7 @@ impl Image {
             .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
         match dirent::lookup(fs, dir, &hash, OsStr::from_bytes(name)) {
             Ok(i) => Ok(Some(i)),
-            Err(e) if e.matches(c::ENOENT) => Ok(None),
+            Err(e) if e.matches(Errno::ENOENT) => Ok(None),
             Err(e) => Err(engine_error(Class::Read, "a lookup", &e)),
         }
     }
@@ -203,7 +205,7 @@ impl Image {
             dir,
             &mut hash,
             // 0 and 1 are `.` and `..`, which readdir's caller adds
-            Names {
+            &mut Names {
                 pos: 2,
                 names: &mut names,
             },
@@ -230,7 +232,7 @@ impl Image {
             let into = &mut *buf;
             Rbio::new(
                 opts,
-                inum.subvol as u32,
+                inum.subvol,
                 None,
                 b.init_from(move |bio| Ok(Buffer::fill(bio, into))),
             )
@@ -330,7 +332,7 @@ impl dirent::DirEmit for Names<'_> {
         self.pos = pos;
     }
 
-    fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, _d_type: u32) -> bool {
+    fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, _d_type: dirent::DType) -> bool {
         self.names.push(name.to_vec());
         true
     }
