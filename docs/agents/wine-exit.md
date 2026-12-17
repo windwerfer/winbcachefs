@@ -39,3 +39,5 @@ How it was traced, ptrace being denied here: an `LD_PRELOAD` shim in wineserver 
 `kill()` and `exit()`, and on the fourth signal 0 to a live process sends every thread a real-time signal whose
 handler writes its registers, `/proc/self/maps` and raw stack; `addr2line` on the return addresses. A shim that
 called `backtrace()` in its constructor loaded `libgcc_s` early and hid the hang (0 of 840): do not use one.
+
+A second exit failure, an access violation in Wine's heap that hangs the hostile corpus, is [wine-exit-hang.md](wine-exit-hang.md).
