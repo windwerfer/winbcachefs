@@ -13,7 +13,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # disk tooling for the real test drive
     util-linux parted gdisk smartmontools hdparm nvme-cli fio \
     zstd ripgrep fd-find \
+    # PowerShell for Linux (below) needs ICU
+    libicu76 \
     && rm -rf /var/lib/apt/lists/*
+
+# PowerShell for Linux, pinned with its sha256: runs the real-Windows kit's test-real.ps1 (scripts/real/harness/)
+COPY install-pwsh.sh /tmp/install-pwsh.sh
+RUN bash /tmp/install-pwsh.sh /opt/pwsh && ln -s /opt/pwsh/pwsh /usr/local/bin/pwsh && rm /tmp/install-pwsh.sh
 
 RUN mkdir -p /opt/backups /home/vscode && chown -R vscode:vscode /home/vscode /opt/backups
 USER vscode

@@ -9,6 +9,11 @@ What runs where:
   fully in the container, userspace only. The bcachefs kernel module is NOT needed.
 - **Windows userspace** (phases 1-2: cross-compiled `bcachefs.exe` reading images): `cargo test/run
   --target x86_64-pc-windows-gnu` runs the .exe under Wine automatically. No VM.
+- **The real-Windows kit's PowerShell** (`scripts/real/test-real.ps1`): PowerShell for Linux, pinned to 7.4.22
+  with its sha256 in `install-pwsh.sh`, which the Dockerfile runs (into `/opt/pwsh`, `pwsh` on the PATH; it needs
+  `libicu76`, installed with the other packages). `scripts/real/harness/check.sh` runs the kit's script with it
+  and bcw.exe under Wine, on every `cargo xtask verify`. Without a rebuild, install it without root:
+  `bash .devcontainer/install-pwsh.sh /var/tmp/bcw/pwsh-7.4.22` (the harness looks there too).
 - **WinFsp mount** (phase 3+): needs a real Windows kernel -> headless Windows VM via QEMU/KVM in this
   container, driven over SSH, with the test drive passed through.
 
