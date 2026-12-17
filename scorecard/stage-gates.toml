@@ -10,28 +10,28 @@ id = "W1"
 target = "Show the superblock of an image of any milestone version"
 status = "partial"
 phase = 1
-note = "Wine: bcw.exe show-super equals the oracle's on images of 1.0, 1.1, 1.9, 1.24, 1.33, 1.37 (empty) and 1.40 (corpus check, 2026-12-06); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `bcw show-super` of the current version (1.40) on SD-card partitions and the self-test images; the older milestones not yet there. Wine: equal to the oracle's on images of 1.0, 1.1, 1.9, 1.24, 1.33, 1.37 (empty) and 1.40 (corpus check, 2026-12-06)"
 
 [[item]]
 id = "W2"
 target = "List a directory and stat its entries"
-status = "partial"
+status = "done"
 phase = 1
-note = "Wine: `list -R` equals bcw on Linux and the generator on 15 images, incl. a 5000-entry directory and casefolded lookups (2026-12-06); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `test-real.ps1 -SelfTest` 14 of 14 (v1.40-plain, names); `bcw list` and `list -R` of the SD card's erasure-coded and encrypted filesystems: kinds, sizes and symlink targets equal to scripts/corpus/manifests/dev-bulk.tsv. Wine: equal to bcw on Linux and the generator on 15 images (2026-12-06)"
 
 [[item]]
 id = "W3"
 target = "Read one file; hash equals the oracle"
-status = "partial"
+status = "done"
 phase = 1
-note = "Wine: `cat` hashes equal bcw on Linux and the generator on every row with files (2026-12-06); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `test-real.ps1 -Encrypted`: `bcw cat` of 3 bulk files on the SD card, sha256 equal to dev-bulk.tsv; self-test 14 of 14. Wine: `cat` hashes equal bcw on Linux and the generator on every row with files (2026-12-06)"
 
 [[item]]
 id = "W4"
 target = "Export a whole tree; every file equals the oracle"
-status = "partial"
+status = "done"
 phase = 1
-note = "Wine: `export` of every exportable row equals the generator (and bcw on Linux for the unclean row); the names row refused as designed (2026-12-06); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `bcw export` of the SD card's erasure-coded filesystem: all 36 files' sha256 equal to dev-bulk.tsv, 3 symlinks and a FIFO skipped as on Wine; self-test v1.40-plain by export. Wine: every exportable row equals the generator, the names row refused as designed (2026-12-06)"
 
 [[item]]
 id = "W5"
@@ -80,16 +80,16 @@ note = "none yet"
 [[item]]
 id = "W11"
 target = "Read an encrypted filesystem"
-status = "missing"
+status = "done"
 phase = 3
-note = "Wine, images and SD card: unlocked with a passphrase (stdin, file, Wine's console) and read equal to Linux; a wrong or missing passphrase refused (2026-12-13); Windows 11 VM: the encrypted bundle row and the prompt at a ConPTY console, 16 of 16 (scripts/winvm/corpus.sh, 2026-12-15); a VM is no evidence for alpha or beta (owner, 2026-12-16)"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `test-real.ps1 -Encrypted` on SD partition 4 (passphrase-locked, dev-bulk tree): 6 of 6, sha256 equal to dev-bulk.tsv; a wrong passphrase refused with exit 4. The passphrase went on stdin: bcw.exe's own console prompt not yet on a real PC. Wine and the Windows 11 VM (2026-12-13, 2026-12-15): images, SD card, prompt at a ConPTY console"
 
 [[item]]
 id = "W12"
 target = "Read a multi-device filesystem"
-status = "missing"
+status = "partial"
 phase = 3
-note = "Wine, SD card: two partitions (replicas=2) and three (erasure coded) read equal, erasure coded also with any one member missing (2026-12-13); not on real Windows"
+note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): the SD card's erasure-coded filesystem (3 members, replicas 2) read from 2 of its members, degraded: `list -R` and all 36 exported files equal to dev-bulk.tsv; all members present and replicas=2 not yet there (the NVMe test is next). Wine, SD card: replicas=2 and erasure coded, also with any one member missing (2026-12-13)"
 
 [[item]]
 id = "W13"

@@ -1,3 +1,27 @@
+# HANDOFF: session R2, the first real-Windows results, kit fixes, the NVMe 4K preparation (2026-12-17)
+
+## Goal
+Brief `prompts/r2.md` (fe3fc5d): record the owner's run on a real PC (2026-12-16, kit 2f200a4); fix what it found
+in the kit; prepare the NVMe 4K test; the exact command for Thomas.
+
+## Done
+- **Item 1 (records):** `docs/real-windows-results.md` (facts, what was not covered). Scorecard: W2, W3, W4, W11
+  **done** (real PC); W1 partial (only the current version 1.40 on the PC), W12 partial (erasure coded, read
+  from 2 of 3 members; all members present not yet). ROADMAP stage line, phases 1 and 3, sessions row r2,
+  progress log. Still pre-alpha: W1, W5-W8 not on a real PC.
+- **The third member of the SD card's erasure-coded filesystem:** realdev history: `dev-ec` formatted test
+  partitions 2, 3, 4 (e1c52e7), later cases used 4 alone (`dev-encrypted`, 8a1539e). Read-only on 2026-12-17
+  (`/var/tmp/r2/sd-hashes.txt`): first and last GiB of p2, p3 equal dev-ec's recorded hashes, of p4 equal
+  dev-encrypted's. Proved: member 2 was p4 and is overwritten; the Windows run changed none of those 6 GiB
+  (not the whole partitions).
+
+## Open
+- W13 and MOUNT/PORT-3-2 have real-PC evidence too (a real USB reader, raw `\\.\HarddiskNPartitionM`, those
+  6 GiB unchanged); the brief limited the rows, so they are unchanged. Proposal: flip W13 to partial or done.
+
+## Next step
+Item 2 (kit fixes).
+
 # HANDOFF: session R1, the kit for the first test on a real Windows PC (2026-12-16)
 
 ## Goal
