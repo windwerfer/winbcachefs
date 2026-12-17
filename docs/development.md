@@ -28,7 +28,7 @@ export GIT_PAGER=cat GIT_EDITOR=true
 ```sh
 cargo xtask ci                 # fmt --check, clippy -D warnings, tests: the gate for our workspace
 cargo xtask verify             # hygiene: files, commit identity, secrets, disk images, links,
-                               # progress docs, gap list, scorecard is current
+                               # progress docs, gap list, scorecard is current, the kit's PowerShell
 cargo xtask scorecard          # regenerate docs/scorecard.md after editing scorecard/*.toml
 cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base-dir DIR (a checkout) marks the new ones
@@ -146,6 +146,8 @@ scripts/real/kit.sh OUT [BUNDLE]          # OUT/winbcachefs-real-kit-COMMIT.zip;
 scripts/real/manifest.sh --tree DIR M.tsv # the manifest of any directory (a generated tree)
 scripts/real/manifest.sh --bcw BCW IMG M.tsv   # of an image, read by bcw built for Linux
 scripts/winvm/kit-check.sh ZIP OUT IMG:PART:M.tsv...   # the kit in the VM from `clean`, IMG as USB disks
+scripts/real/harness/check.sh             # the kit's test-real.ps1 on Linux pwsh, bcw.exe under Wine (verify runs it)
+scripts/real/harness/run.sh ZIP WORK ARGS # one test-real.ps1 run that way (PWSH=path of pwsh)
 ```
 
 ## Checking upstream facts

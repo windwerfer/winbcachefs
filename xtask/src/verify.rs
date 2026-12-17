@@ -1,6 +1,6 @@
 //! `cargo xtask verify`: repository hygiene gates run after every session.
 
-use crate::{floors, git, hygiene, port, progress, roadmap, scorecard};
+use crate::{floors, git, hygiene, kit, port, progress, roadmap, scorecard};
 use std::fs;
 use std::path::Path;
 
@@ -162,6 +162,16 @@ fn check_floors(root: &Path, range: Option<&str>, report: &mut Report) {
     report.note(format!("floors: {note}"));
 }
 
+/// The real-Windows kit's PowerShell (`kit::SCRIPT`): a failure fails the gate,
+/// a pass or a skip is a note that says which.
+fn check_kit(root: &Path, report: &mut Report) {
+    match kit::run(root) {
+        None => report.note(format!("kit harness: no {}", kit::SCRIPT)),
+        Some(kit::Outcome::Passed(line) | kit::Outcome::Skipped(line)) => report.note(line),
+        Some(kit::Outcome::Failed(text)) => report.fail(text),
+    }
+}
+
 /// Run all hygiene gates.
 ///
 /// # Errors
@@ -174,6 +184,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
     check_tracked(root, &tracked, &mut report);
     check_commits(root, opts.range.as_deref(), &mut report);
     check_floors(root, opts.range.as_deref(), &mut report);
+    check_kit(root, &mut report);
     let (present, reason) = port::status(root);
     report.note(format!(
         "phase {}: port present = {present} ({reason})",

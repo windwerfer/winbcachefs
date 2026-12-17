@@ -1,3 +1,38 @@
+# HANDOFF: session R3b, finish R3: the kit's harness in git, pwsh for the container, the kit rebuild (2026-12-17)
+
+## Goal
+Brief: the R3b message on f624788 (owner decisions 2026-12-17 04:52 CET): item 0 (re-run the self-test on the
+current kit), items 3 and 4 of `prompts/r3.md`.
+
+## Done
+- **Item 0:** kit of f624788 (`/var/tmp/r3b/kit0/`), R2's harness (`/var/tmp/r2/harness`, pwsh
+  `/var/tmp/r2/pwshl`), bundle `/var/tmp/w2/bundle`: self-test **33 of 33 PASS**, `PASS unclean: opened as
+  unclean ...` with the wording of 12a185f, not as admin (`/var/tmp/r3b/h0.txt`).
+- **Item 3:** `scripts/real/harness/`: `run.sh` (R2's wrapper, now with `$PWSH`, a clear refusal if the
+  script's `Is-Admin`/`File-Sha` change), `prelude.ps1` (CIM, `Get-Partition`, `cmd` stand-ins), `units.ps1`
+  (parses; Partition-List, Quote-Arg, Unescape-Bcw/Escape-Manifest by syntax tree: 28 checks), `pty.py` (types
+  the passphrase), `check.sh` (pwsh from PATH else `/var/tmp/bcw/pwsh-7.4.22`; units; kit.sh of the working
+  tree; self-test exactly 33 checks with unclean; zero-image and one-member hints; encrypted at a terminal, the
+  passphrase not shown; exit 77 + reason without pwsh, Wine or bundle, or with `BCW_SKIP_KIT=1`). xtask `kit`
+  module: 0 and 77 are notes, anything else fails verify (4 tests). Docs: real-windows-test.md "How the kit is
+  tested here" (stand-ins, what stays untested), development.md. Ran: `cargo xtask verify` 3m49s, note
+  `kit harness: self-test 33 of 33, ... passed (PowerShell 7.4.22)`; the three skip paths; units on a mutated
+  script: 3 WRONG, on an unparsable one: the parse error.
+- **Set up here, outside git:** `/var/tmp/bcw/pwsh-7.4.22` (by the staged install-pwsh.sh from
+  `/var/tmp/r2/dl/psl.tgz`), `/var/tmp/bcw/bundle` -> `/var/tmp/w2/bundle` (symlink: the harness's default).
+
+## `.devcontainer/` (the owner wants every change listed)
+Writes to `.devcontainer/` were **refused again** this session ("sensitive file", despite
+`.claude/settings.local.json`). Not worked around: the exact contents are staged in `tmp/devcontainer-staged/`
+(gitignored). Nothing in `.devcontainer/` changed. To apply: `cp tmp/devcontainer-staged/{install-pwsh.sh,Dockerfile,README.md} .devcontainer/`.
+- `install-pwsh.sh` (new): `install-pwsh.sh DIR [TARBALL]`, PowerShell 7.4.22 linux-x64, sha256
+  `9de443bef974f219c98a33b0f4096aace7f30b42188f37a1b14c5da7e82c8a6a` checked before anything is unpacked; checks
+  the unpacked pwsh starts and is 7.4.22, then replaces DIR. Why: the pin the decision asks for, usable with and
+  without root. Tested: into `/var/tmp/bcw/pwsh-7.4.22` from R2's tarball, exit 0; a wrong file refused, DIR not made.
+- `Dockerfile`: `libicu76` added to the apt list (pwsh needs ICU; libssl3 and libgssapi-krb5-2 are already in
+  through curl); `COPY install-pwsh.sh` and a `RUN` into `/opt/pwsh`, `/usr/local/bin/pwsh` linked. Not built here.
+- `README.md`: one bullet "The real-Windows kit's PowerShell" (the pin, the harness, the no-root install).
+
 # HANDOFF: session R3, owner decisions from R2: W13, the kit's self-test, the harness in git (2026-12-16)
 
 ## Goal

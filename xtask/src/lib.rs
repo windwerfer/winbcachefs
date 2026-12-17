@@ -8,6 +8,7 @@ pub mod files;
 pub mod floors;
 pub mod git;
 pub mod hygiene;
+pub mod kit;
 pub mod port;
 pub mod progress;
 pub mod reused;

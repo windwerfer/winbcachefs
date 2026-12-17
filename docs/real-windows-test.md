@@ -157,4 +157,35 @@ when the corpus bundle was made (the generator cannot know what the kill left). 
 proves nothing about a mount (there is none yet, [G9](gaps.md#g9-read-only-winfsp-mount-and-its-licence)),
 and the script cannot itself show that Windows wrote nothing: bcw.exe opens the disk for reading only, and the
 optional second manifest on Linux is the check. How the kit was tested before it was sent: on the Windows 11
-VM ([winvm](agents/winvm.md)), which is no evidence for alpha.
+VM ([winvm](agents/winvm.md)), which is no evidence for alpha, and on Linux by the harness below.
+
+## How the kit is tested here
+
+`scripts/real/harness/check.sh` runs on every `cargo xtask verify` (a failure fails it; a skip is a note with
+its reason). It needs PowerShell for Linux, pinned to 7.4.22 with its sha256 in `.devcontainer/install-pwsh.sh`
+(on the PATH after a container rebuild; until then `/var/tmp/bcw/pwsh-7.4.22/pwsh`), Wine, and a corpus bundle
+(`BCW_BUNDLE`, default `/var/tmp/bcw/bundle`). Without pwsh it skips; without Wine or a bundle it runs only the
+units, then skips. `BCW_SKIP_KIT=1` skips it, saying so. A full run takes about four minutes (2026-12-17, this
+container: almost all of it bcw.exe starting under Wine).
+
+What it runs, from a kit `scripts/real/kit.sh` builds of the working tree:
+- `units.ps1`: `test-real.ps1` parses; `Partition-List` (accepted and refused forms), `Quote-Arg` (the C
+  runtime's quoting) and `Unescape-Bcw`/`Escape-Manifest`, taken out of the script by its syntax tree.
+- `run.sh KIT.zip WORK ARGS`: the kit's own `test-real.ps1`, on Linux pwsh, with bcw.exe under Wine:
+  the self-test must say `RESULT: PASS (33 checks)` (five filesystems, `unclean` opened as unclean);
+  `-Image` of an all-zero file must give the no-superblock hint; `-Image` of one member of `multi-2dev` the
+  members hint; `-Image encrypted.img -Encrypted -Manifest` must pass with the passphrase typed at a terminal
+  (`pty.py`; Read-Host wants a console) and not show it.
+
+What the stand-ins replace (`prelude.ps1`, and `run.sh` on its copy of the script; the kit is unchanged):
+- `Is-Admin` (Windows' security API) answers no: the harness runs as an ordinary user, as the self-test does.
+- `Get-CimInstance` (WMI) answers a fixed "Linux pwsh harness" for the report's Windows and machine lines.
+- `Get-Partition` answers nothing: %TEMP% is on no Windows partition, so the export is always tried.
+- `cmd /c rd /s /q "\\?\DIR"` is a `Remove-Item` of DIR; `File-Sha` drops the `\\?\` prefix.
+- bcw.exe is a wrapper that runs it under Wine with each Unix path as `Z:\...` (Wine's view of `/`).
+
+What stays untested here, so only a Windows PC (or the VM, `scripts/winvm/kit-check.sh`) shows it: `-Disk`
+and `-Partition` (`Get-Disk`, `Get-Partition`, `Show-Disks`, the questions without arguments, the refusal of the
+Windows disk), `\\.\PhysicalDriveN` and `\\.\HarddiskNPartitionM`, an administrator's PowerShell, the
+`\\?\` long paths, the real `rd`, WinFsp's registry keys, Windows PowerShell 5.1 (the harness runs 7.4), a
+Windows console, and %TEMP% on the disk read.
