@@ -21,6 +21,22 @@ current kit), items 3 and 4 of `prompts/r3.md`.
 - **Set up here, outside git:** `/var/tmp/bcw/pwsh-7.4.22` (by the staged install-pwsh.sh from
   `/var/tmp/r2/dl/psl.tgz`), `/var/tmp/bcw/bundle` -> `/var/tmp/w2/bundle` (symlink: the harness's default).
 
+- **Item 4:** kit of 982c6ad with `--manifests /var/tmp/bcw/nvme-kit` (the prepare-nvme output of
+  2026-12-16): **`/var/tmp/bcw/kit/winbcachefs-real-kit-982c6ad.zip`** (8.6 MB, sha256
+  `3267687455d0f27a9662727c4ded1c94f2db64ed9182d43bd71887df59e5e6d6`, also in the `.sha256` beside it); `nvme\`
+  holds dev-plain.tsv, dev-replicas.tsv, encrypted-zstd.tsv, README.txt, results.toml. Its self-test through the
+  in-git harness: **33 of 33 PASS**, bcw.exe says `winbcachefs 982c6ad` (`/var/tmp/r3b/kit-selftest-982c6ad.txt`).
+  Records: ROADMAP sessions rows r3 and r3b, devlog.
+
+## Decisions
+- Harness default bundle `/var/tmp/bcw/bundle` (a stable name; `BCW_BUNDLE` overrides), here a symlink to w2's.
+- The self-test count is pinned (33) in check.sh: a check that silently disappears fails verify; adding a
+  self-test row means changing that number with it.
+- Verify runs the full harness (about 4 min) as the decision of 2026-12-16 says; `BCW_SKIP_KIT=1` exists for a
+  run that must be quick and is reported as a skip, never as a pass.
+- GitHub's ubuntu runners have pwsh but no Wine: CI's `cargo xtask verify` runs the units there, then skips.
+  Not seen yet (not pushed).
+
 ## `.devcontainer/` (the owner wants every change listed)
 Writes to `.devcontainer/` were **refused again** this session ("sensitive file", despite
 `.claude/settings.local.json`). Not worked around: the exact contents are staged in `tmp/devcontainer-staged/`
@@ -32,6 +48,32 @@ Writes to `.devcontainer/` were **refused again** this session ("sensitive file"
 - `Dockerfile`: `libicu76` added to the apt list (pwsh needs ICU; libssl3 and libgssapi-krb5-2 are already in
   through curl); `COPY install-pwsh.sh` and a `RUN` into `/opt/pwsh`, `/usr/local/bin/pwsh` linked. Not built here.
 - `README.md`: one bullet "The real-Windows kit's PowerShell" (the pin, the harness, the no-root install).
+
+## What Thomas does next
+1. Copy the staged files in and rebuild the container (or let a session do it once `.devcontainer/` writes are
+   granted): `cp tmp/devcontainer-staged/{install-pwsh.sh,Dockerfile,README.md} .devcontainer/`, then
+   `chmod +x .devcontainer/install-pwsh.sh`, commit, "Rebuild Container". Afterwards `pwsh --version` says 7.4.22
+   and the harness uses it from the PATH; until then it uses `/var/tmp/bcw/pwsh-7.4.22` (survives rebuilds:
+   /var/tmp is a volume).
+2. Push (`main` is 982c6ad plus the records commit).
+3. On the Windows PC: unpack `/var/tmp/bcw/kit/winbcachefs-real-kit-982c6ad.zip`, PowerShell (not as admin)
+   `.\test-real.ps1 -SelfTest` (33 checks: now with v1.37-empty and unclean); then as administrator, the NVMe
+   drive plugged in, the three lines of the kit's `nvme\README.txt` (N = the Samsung MZVLB256's disk number):
+   `-Disk N -Partition 1 -Manifest .\nvme\dev-plain.tsv`, `-Disk N -Partition 2,3 -Manifest
+   .\nvme\dev-replicas.tsv`, `-Disk N -Partition 4 -Encrypted -Manifest .\nvme\encrypted-zstd.tsv` (passphrase
+   `test-only passphrase`). Send back the four `bcw-result-*.txt`. Optional for W13: plug the drive back in here
+   afterwards; a session hashes it read-only against `results.toml`.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify` (now with the kit harness, note `kit harness: self-test 33 of 33 ...`):
+exit 0 before each commit. No device touched, no prepare-nvme, no VM, no sudo, no push.
+
+## Commits
+982c6ad (item 3), and this records commit. Uncommitted: nothing (`tmp/devcontainer-staged/` is gitignored).
+
+## Next step
+Thomas: the three steps above. Then the SonarCloud session (the owner's order); after the Windows run, a session
+records the NVMe results (W12 all members, W5 zstd, 4096-byte sectors) and the new self-test rows (W1, W8).
 
 # HANDOFF: session R3, owner decisions from R2: W13, the kit's self-test, the harness in git (2026-12-16)
 
