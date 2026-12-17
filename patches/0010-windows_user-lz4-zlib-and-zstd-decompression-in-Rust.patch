@@ -1,4 +1,4 @@
-From 8d208363c5c23f2267e172e2932037e0d6815100 Mon Sep 17 00:00:00 2001
+From dfd6a41445cc90df2c2bc3246f8c470d0517af45 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: lz4, zlib and zstd decompression in Rust
@@ -22,7 +22,7 @@ it is write support.
  create mode 100644 os/windows_user/testdata/seeded.zst
 
 diff --git a/os/windows_user/compress.rs b/os/windows_user/compress.rs
-index 16e14962d..95a86506f 100644
+index 9eb38019a..997baf202 100644
 --- a/os/windows_user/compress.rs
 +++ b/os/windows_user/compress.rs
 @@ -1,9 +1,22 @@
@@ -52,7 +52,7 @@ index 16e14962d..95a86506f 100644
  
  pub mod lz4 {
      use crate::util::volatile::{Out, VolatileSlice};
-@@ -16,25 +29,80 @@ pub mod lz4 {
+@@ -16,19 +29,72 @@ pub mod lz4 {
      pub fn compress_dest_size<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>])
          -> (Option<VolatileSlice<'a>>, usize)
      {
@@ -79,8 +79,9 @@ index 16e14962d..95a86506f 100644
 +            }
 +        }
 +        Some(n)
-+    }
-+
+     }
+ 
+-    pub fn decompress_safe_partial<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _target: usize)
 +    /// An lz4 block into @out, as LZ4_decompress_safe_partial(): it stops
 +    /// once @target bytes are out, so the sector padding after the block -
 +    /// bcachefs doesn't record where it ends - is never parsed. None if @src
@@ -116,9 +117,8 @@ index 16e14962d..95a86506f 100644
 +            o = end;
 +        }
 +        (o >= target).then_some(o)
-     }
- 
--    pub fn decompress_safe_partial<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _target: usize)
++    }
++
 +    /// At least @target bytes of @src, decompressed in @dst - or None if @src
 +    /// is malformed.
 +    pub fn decompress_safe_partial<'a>(src: VolatileSlice<'_>, dst: Out<'a>, target: usize)
@@ -129,22 +129,26 @@ index 16e14962d..95a86506f 100644
      }
  }
  
- pub mod zlib {
+@@ -36,6 +102,8 @@ pub mod zlib {
+     use crate::c;
      use crate::util::volatile::{Out, VolatileSlice};
      use core::mem::MaybeUninit;
 +    use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
 +    use miniz_oxide::inflate::TINFLStatus;
  
      pub const DEF_MEM_LEVEL: i32 = 8;
- 
-@@ -48,61 +116,107 @@ pub mod zlib {
+     pub const MAX_WBITS: i32 = c::MAX_WBITS as i32;
+@@ -54,61 +122,107 @@ pub mod zlib {
  
      pub fn deflate<'a>(_src: &[u8], _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>], _level: i32,
                         _window_bits: i32, _mem_level: i32, _strategy: i32) -> Option<VolatileSlice<'a>> {
 -        unimplemented!("windows_user: zlib compression is not bound")
 +        unimplemented!("windows_user: zlib compression is write support, not in this port")
-+    }
-+
+     }
+ 
+-    pub fn inflate<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
+-                       _window_bits: i32) -> Option<VolatileSlice<'a>> {
+-        unimplemented!("windows_user: zlib decompression is not bound")
 +    /// A whole stream into @out: raw deflate for negative @window_bits, as
 +    /// zlib's, else with zlib's header and checksum. None unless it ended.
 +    pub(crate) fn decode(src: &[u8], out: &mut [u8], window_bits: i32) -> Option<usize> {
@@ -155,11 +159,8 @@ index 16e14962d..95a86506f 100644
 +        let mut r = Box::new(DecompressorOxide::new());
 +        let (status, _, written) = decompress(&mut r, src, out, 0, flags);
 +        (status == TINFLStatus::Done).then_some(written)
-     }
- 
--    pub fn inflate<'a>(_src: VolatileSlice<'_>, _dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
--                       _window_bits: i32) -> Option<VolatileSlice<'a>> {
--        unimplemented!("windows_user: zlib decompression is not bound")
++    }
++
 +    /// @src inflated in @dst - or None if @src is malformed or didn't end.
 +    pub fn inflate<'a>(src: VolatileSlice<'_>, dst: Out<'a>, _ws: &mut [MaybeUninit<u8>],
 +                       window_bits: i32) -> Option<VolatileSlice<'a>> {

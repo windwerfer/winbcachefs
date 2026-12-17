@@ -24,3 +24,20 @@ branch `upstream-trial`; the procedure it led to is [upstream-update.md](upstrea
 
 Apply phase: 4 of 14 patches needed a hand (0002, 0003, 0004, 0014), 2 merged by 3-way (0001, 0005), 8 clean. Times
 are an agent's wall clock with reading included; a person new to the percpu rewrite would need longer on 0003.
+
+## Build and test on the new base (session up1b)
+
+Each failure is classed **upstream** (upstream changed behaviour or an interface our port must follow) or
+**ours** (our patch needed adapting).
+
+| Step | Result | Failure | Class | Fix | Time |
+|---|---|---|---|---|---|
+| `cargo check -p bcachefs-kernel` (Linux) | pass, first try | none | | | 1.5 min (build) |
+| `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel` | 10 errors, then pass | `stacktrace::save`/`save_thread` missing (13b0b715e, 9822f3a3e moved saving a stack into a shared `os/stacktrace.rs` each port brings in by `#[path]`); `zlib::MAX_WBITS`, `DEFAULT_COMPRESSION`, `BEST_SPEED`, `BEST_COMPRESSION`, `DEFAULT_STRATEGY` missing (266ecbe1e: fs/ takes the constants from `os::compress::zlib`, typed) | upstream (interface) | as linux_user does: `os/windows_user/stacktrace.rs` brings in `../stacktrace.rs` (its `save()` calls our `save_tsk`, unimplemented as before, under `CONFIG_STACKTRACE` exactly as the old fs/util/backtrace.rs did); the five constants in `windows_user::compress::zlib` from `shim_bindings`. Both folded into 0006 (the skeleton: fs/ needs them to build at all) by `--fixup` + `rebase --autosquash`; 0010 rebased clean on it | 10 min |
+
+`cargo xtask reused 11c35f7 66f0d49` also lists, among files we follow: `fs/util/prompt/userspace.rs` (b0d594dee,
+systemd-ask-password's build-time path: Linux only, nothing to mirror in `windows_user/prompt.rs`) and
+`os/linux_user/mod.rs` (30c91c19f, `pub mod iattr` from `../iattr.rs`). `os::iattr` is used only by kernel-only
+modules today (`fs/posix/acl.rs`, `xattr.rs` behind `cfg(kernel)`), so windows_user does not add it yet; the commit
+says the inode "is about to be userspace's too", so the next update will likely need `#[path = "../iattr.rs"] pub
+mod iattr;` in `windows_user/mod.rs`. Not added now: no caller, minimal diff.
