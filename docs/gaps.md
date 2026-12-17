@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-16 · **Change:** minor (G4 raw disks on the VM, G10 and G15 the real-Windows kit, G11 console cases) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-17 · **Change:** minor (G18: a second upstream bug, found by the upstream trial) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -401,10 +401,13 @@ them after every upstream rebase and drop the ones that no longer apply.
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
 
 ### G18. Upstream bugs the port found and fixed
-- **Status (2026-12-15):** one. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
+- **Status (2026-12-17):** two. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
   frees`: upstream frees a journal replay at another alignment than it allocated it with, undefined
-  behaviour that glibc hides and Windows ends with `0xC0000374` (G2). The commit message is written to be
-  sent unchanged.
+  behaviour that glibc hides and Windows ends with `0xC0000374` (G2). Patch 0005 (branch `upstream-trial`,
+  from upstream efb9417c8 on), `sb/io: repair() walks only the sections that fit`: a superblock section
+  longer than the superblock, or empty, panics a read instead of being refused; found by the hostile corpus,
+  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Both commit
+  messages are written to be sent unchanged.
 - **Missing:** the report upstream, with the patch and its evidence (phase 4; the owner's call, AGENTS.md 7).
   Upstream issue *candidates* without a patch stay in their gaps (G11 scrypt, G12 replicas).
 - **Impact:** until upstream takes it, the patch is one more edit to an upstream file to rebase.

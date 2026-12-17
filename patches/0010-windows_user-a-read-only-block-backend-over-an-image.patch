@@ -1,4 +1,4 @@
-From fb96f3a9ca6c9cc2b1809524df2a35a3e04b6cf5 Mon Sep 17 00:00:00 2001
+From de81e3808fc73dbde68788b340d5bbd170254ec2 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: a read-only block backend over an image file
