@@ -1,3 +1,38 @@
+# HANDOFF: session up1, trial update of the series to upstream master (2026-12-17, watchdog stop)
+
+## Goal
+Brief 69474d5: measure how hard it is to move the series to the newest upstream; record the procedure. Not a merge.
+
+## State
+- Branch `upstream-trial` (from main 69474d5), worktree **`/var/tmp/up1/wt`** with its own clone
+  `/var/tmp/up1/wt/bcachefs-tools` (branch `windows-user` = new base + 14 patches). Main's checkout and
+  `bcachefs-tools/` are untouched (only a `git fetch` of origin master into main's clone; it stays at the pin).
+- New base: upstream master `66f0d4964a367d006e91e6a592eef4785eec3de5` ("v1.40.2", 2026-12-15), still the newest
+  on 2026-12-17: 546 commits, 507 files past the pin 11c35f7.
+- **Item 1 done (9555ff2):** the series applies on the new base and `patches/` is regenerated from it. 8 clean,
+  0001/0005 merged by 3-way, 0002/0004/0014 by hand, 0003 redesigned (upstream's percpu has unbounded slots in an
+  RCU array; our per-slot free flag is now a leaked `&'static AtomicBool` per slot, no lock in `Slot::drop`).
+  G25 is still unfixed upstream. Lock delta identical to the old series' (RUSTSEC bumps redone). Per patch:
+  `docs/agents/upstream-trial.md`.
+- `UPSTREAM` on the branch still names 11c35f7, so `scripts/apply-patches.sh` on the branch is inconsistent with
+  `patches/` until item 3. Expected.
+- **Not run yet:** no build or test on the new base (item 2), no gates on the branch.
+
+## Uncommitted
+Nothing on the branch besides this records commit. Not stashed anywhere.
+
+## Exact next step
+In `/var/tmp/up1/wt` (`CARGO_TARGET_DIR=/var/tmp/up1/target`): item 2. `cd bcachefs-tools && cargo check -p
+bcachefs-kernel` (Linux), then `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel`; expect
+os/windows_user to need upstream's new os items (e.g. sched's `memalloc_flags_save/restore`, `ThreadRef`) and
+`cargo xtask reused 11c35f7 66f0d49`. Then the Linux oracle, `scripts/port-tests.sh wine`, `cargo xtask ci`,
+`cargo xtask verify`; record each failure in upstream-trial.md as "upstream changed" vs "our patch adapted";
+on-disk version check. Then item 3 (UPSTREAM) and item 4 (docs/agents/upstream-update.md, ROADMAP sessions row).
+At the end: switch to main, `cargo xtask verify` there, `git worktree remove` only once the branch is committed.
+
+## For Thomas
+Nothing to decide yet; do not merge `upstream-trial` (unbuilt). No push, no device, no VM, no sudo.
+
 # HANDOFF: session sonar1, the SonarCloud new-code gate: S2612 scoped, Python coverage (2026-12-17)
 
 ## Goal
