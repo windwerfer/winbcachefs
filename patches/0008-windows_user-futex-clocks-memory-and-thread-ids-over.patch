@@ -1,4 +1,4 @@
-From b3cb07f8e16ccad39a4c041c117ef54ec99f70cf Mon Sep 17 00:00:00 2001
+From 9d689634fe61243a3cc6ccb805969e0e5d739964 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: futex, clocks, memory and thread ids over
@@ -30,7 +30,7 @@ ignored test, for native Windows.
  create mode 100644 os/windows_user/win32.rs
 
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
-index 9de84ac..8f7a756 100644
+index 9de84ac0c..8f7a756a1 100644
 --- a/os/windows_user/futex.rs
 +++ b/os/windows_user/futex.rs
 @@ -1,12 +1,15 @@
@@ -96,7 +96,7 @@ index 9de84ac..8f7a756 100644
 +    win32::wake(w.cast(), true)
  }
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index ef98978..e9464d5 100644
+index ef98978ef..e9464d550 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -85,10 +85,13 @@ pub mod unicode;
@@ -115,7 +115,7 @@ index ef98978..e9464d5 100644
  mod rcu_tests;
 diff --git a/os/windows_user/percpu_tests.rs b/os/windows_user/percpu_tests.rs
 new file mode 100644
-index 0000000..3d7b1c5
+index 000000000..3d7b1c5c3
 --- /dev/null
 +++ b/os/windows_user/percpu_tests.rs
 @@ -0,0 +1,45 @@
@@ -165,7 +165,7 @@ index 0000000..3d7b1c5
 +    assert!(grown / THREADS < 16 << 20, "a chunk is committed in full");
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index 0f950c9..a3e105b 100644
+index 0f950c94c..a3e105ba6 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
 @@ -1,11 +1,14 @@
@@ -418,7 +418,7 @@ index 0f950c9..a3e105b 100644
  }
 diff --git a/os/windows_user/win32.rs b/os/windows_user/win32.rs
 new file mode 100644
-index 0000000..34edabc
+index 000000000..34edabc59
 --- /dev/null
 +++ b/os/windows_user/win32.rs
 @@ -0,0 +1,47 @@

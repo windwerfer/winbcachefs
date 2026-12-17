@@ -1,4 +1,4 @@
-From 0ba2f14b616cb106b342786a3e23954de5fb02e8 Mon Sep 17 00:00:00 2001
+From fdb34c0749e6d54d730b37ec38861e3784d28340 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 22:15:44 +0100
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile
@@ -23,14 +23,14 @@ rustix 1.1.4 to 1.1.6 (RUSTSEC-2026-0486) and serde_json 1.0.150 to
 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), all patch releases with no
 new dependencies, so cargo audit passes without ignores.
 ---
- Cargo.lock       | 65 ++++++++++++++++++++++++++++++++++++------------
- Cargo.toml       | 14 ++++++++---
- fs/Cargo.toml    | 35 ++++++++++++++++----------
+ Cargo.lock       | 67 ++++++++++++++++++++++++++++++++++++------------
+ Cargo.toml       | 14 +++++++---
+ fs/Cargo.toml    | 33 +++++++++++++++---------
  futex/Cargo.toml |  5 +++-
  4 files changed, 85 insertions(+), 34 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 81a4a2a..a9a1e72 100644
+index 99aa94aa0..0e73bd97c 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -112,7 +112,7 @@ dependencies = [
@@ -41,8 +41,8 @@ index 81a4a2a..a9a1e72 100644
 + "miniz_oxide 0.8.9",
   "object",
   "rustc-demangle",
-  "windows-link",
-@@ -146,7 +146,7 @@ name = "bcachefs-errno"
+  "windows-link 0.2.1",
+@@ -155,7 +155,7 @@ name = "bcachefs-errno"
  version = "0.1.0"
  dependencies = [
   "linux-raw-sys 0.12.1",
@@ -51,7 +51,7 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
-@@ -155,7 +155,8 @@ version = "0.1.0"
+@@ -164,7 +164,8 @@ version = "0.1.0"
  dependencies = [
   "bcachefs-errno",
   "libc",
@@ -61,15 +61,15 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
-@@ -180,6 +181,7 @@ dependencies = [
+@@ -190,6 +191,7 @@ dependencies = [
   "linux-keyutils",
   "linux-raw-sys 0.12.1",
   "log",
 + "miniz_oxide 0.9.1",
   "nestify",
-  "num-traits",
   "owo-colors",
-@@ -188,12 +190,14 @@ dependencies = [
+  "parking_lot",
+@@ -197,12 +199,14 @@ dependencies = [
   "pin-init",
   "poly1305",
   "rustc-demangle",
@@ -85,7 +85,7 @@ index 81a4a2a..a9a1e72 100644
   "zerocopy",
   "zerocopy-derive",
   "zeroize",
-@@ -228,7 +232,7 @@ dependencies = [
+@@ -238,7 +242,7 @@ dependencies = [
   "owo-colors",
   "pin-init",
   "rsblkid",
@@ -94,7 +94,7 @@ index 81a4a2a..a9a1e72 100644
   "rustyline",
   "serde",
   "serde_json",
-@@ -508,12 +512,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -540,12 +544,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "d8b9f2e4c67f833b660cdb0a3523065869fb35570177239812ed4c905aeff87b"
  dependencies = [
   "bitflags",
@@ -119,7 +119,7 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
-@@ -527,9 +542,9 @@ dependencies = [
+@@ -559,9 +574,9 @@ dependencies = [
  
  [[package]]
  name = "ctutils"
@@ -131,7 +131,7 @@ index 81a4a2a..a9a1e72 100644
  dependencies = [
   "cmov",
  ]
-@@ -626,7 +641,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -658,7 +673,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
  dependencies = [
   "libc",
@@ -140,7 +140,7 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
-@@ -953,6 +968,15 @@ dependencies = [
+@@ -990,6 +1005,15 @@ dependencies = [
   "adler2",
  ]
  
@@ -156,7 +156,7 @@ index 81a4a2a..a9a1e72 100644
  [[package]]
  name = "mio"
  version = "1.2.1"
-@@ -1345,15 +1369,15 @@ dependencies = [
+@@ -1407,15 +1431,15 @@ dependencies = [
  
  [[package]]
  name = "rustix"
@@ -175,7 +175,7 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
-@@ -1383,6 +1407,15 @@ dependencies = [
+@@ -1445,6 +1469,15 @@ dependencies = [
   "windows-sys 0.61.2",
  ]
  
@@ -191,7 +191,7 @@ index 81a4a2a..a9a1e72 100644
  [[package]]
  name = "salsa20"
  version = "0.11.0"
-@@ -1449,9 +1482,9 @@ dependencies = [
+@@ -1520,9 +1553,9 @@ dependencies = [
  
  [[package]]
  name = "serde_json"
@@ -203,7 +203,7 @@ index 81a4a2a..a9a1e72 100644
  dependencies = [
   "itoa",
   "memchr",
-@@ -1570,8 +1603,8 @@ version = "0.4.4"
+@@ -1647,8 +1680,8 @@ version = "0.4.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
  dependencies = [
@@ -214,11 +214,20 @@ index 81a4a2a..a9a1e72 100644
  ]
  
  [[package]]
+@@ -1899,7 +1932,7 @@ version = "0.1.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+ dependencies = [
+- "windows-sys 0.61.2",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
 diff --git a/Cargo.toml b/Cargo.toml
-index 8b5dada..9192259 100644
+index 22fe58e71..0a8ada84f 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -22,12 +22,9 @@ clap_complete = "4.3.2"
+@@ -38,12 +38,9 @@ clap_complete = "4.3.2"
  anyhow = "1.0"
  serde = { version = "1", features = ["derive"] }
  serde_json = "1"
@@ -228,15 +237,16 @@ index 8b5dada..9192259 100644
  uuid = { version = "1.2.2", features = ["v4"] }
  bcachefs-kernel = { path = "fs" }
 -linux-keyutils = { version = "0.2", features = ["std"] }
- pin-init = { path = "os/linux_user/shim/pin-init" }
+ pin-init = { workspace = true }
+ bitvec = { workspace = true }
  zeroize = { version = "1", features = ["std", "zeroize_derive"] }
- rustix = { version = "1.1.4", features = ["event", "fs", "mount", "net", "param", "pipe", "process", "stdio", "system", "termios", "try_close"] }
-@@ -35,9 +32,18 @@ owo-colors = "4"
+@@ -52,10 +49,19 @@ owo-colors = "4"
  crossterm = { version = "0.29", default-features = false, features = ["events"] }
  tiny_http = "0.12.0"
  chrono = { version = "0.4.43", default-features = false, features = ["clock"] }
 -fuser = "0.17"
  rustyline = "18"
+ walkdir = "3.1"
  
 +# What the Linux CLI is built on: block devices, the keyring, FIEMAP and FUSE.
 +[target.'cfg(not(windows))'.dependencies]
@@ -252,47 +262,45 @@ index 8b5dada..9192259 100644
  version = "0.10"
  default-features = false
 diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index d02b02d..f7e6558 100644
+index 6284f1f2a..2af88efc4 100644
 --- a/fs/Cargo.toml
 +++ b/fs/Cargo.toml
-@@ -61,18 +61,6 @@ zerocopy-derive = "0.8"
- g2p = { git = "https://github.com/koverstreet/g2p.git", branch = "bcachefs" }
- # Userspace only: os/linux_user/kernel.rs's random_bytes(), the OS's CSPRNG.
+@@ -68,17 +68,6 @@ zerocopy = "0.8"
+ zerocopy-derive = "0.8"
+ # os/linux_user/kernel.rs's random_bytes(), the OS's CSPRNG.
  getrandom = "0.4"
--# Userspace only, util/prompt's: asking on the terminal - polled, echo off
--# for a passphrase - or through systemd's password agents; and the shim's
--# scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
--# (os/linux_user/kernel.rs).
+-# util/prompt's: asking on the terminal - polled, echo off for a passphrase -
+-# or through systemd's password agents; and the shim's scheduler's futexes and
+-# gettid() (os/linux_user/sched.rs), and its clocks (os/linux_user/kernel.rs).
 -rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
--# Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
--# stacktrace.rs's signal and symbol lookups.
+-# os/linux_user/blkdev.rs's preadv()/pwritev2(), and stacktrace.rs's signal
+-# and symbol lookups.
 -libc     = "0.2.69"
--# Userspace only: os/linux_user/blkdev.rs's IO.
+-# os/linux_user/blkdev.rs's IO.
 -io-uring = "0.7"
--# Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
+-# os/linux_user/stacktrace.rs's unwinding and symbols.
 -backtrace = "0.3"
- # Userspace only: os/linux_user/checksum.rs's crc32c(), in hardware on x86 and arm64.
+ # os/linux_user/checksum.rs's crc32c(), in hardware on x86 and arm64.
  crc32c   = "0.6"
- # Userspace only: os/linux_user/checksum.rs's Xxh64.
-@@ -85,9 +73,30 @@ sha2     = { version = "0.11", default-features = false }
+ # os/linux_user/checksum.rs's Xxh64.
+@@ -91,9 +80,29 @@ sha2     = { version = "0.11", default-features = false }
  scrypt   = { version = "0.12", default-features = false }
- # Userspace only: os/linux_user's Mutex, RwSem and PercpuRwSem.
+ # os/linux_user's Mutex, RwSem and PercpuRwSem.
  parking_lot = "0.12"
 +zeroize  = { version = "1", optional = true, features = ["std", "zeroize_derive"] }
 +
 +# os/linux_user's and util/prompt/userspace.rs's; os/windows_user has its own.
-+[target.'cfg(not(windows))'.dependencies]
-+# Userspace only, util/prompt's: asking on the terminal - polled, echo off
-+# for a passphrase - or through systemd's password agents; and the shim's
-+# scheduler's futexes and gettid() (os/linux_user/sched.rs), and its clocks
-+# (os/linux_user/kernel.rs).
++[target.'cfg(all(not(kernel), not(windows)))'.dependencies]
++# util/prompt's: asking on the terminal - polled, echo off for a passphrase -
++# or through systemd's password agents; and the shim's scheduler's futexes and
++# gettid() (os/linux_user/sched.rs), and its clocks (os/linux_user/kernel.rs).
 +rustix   = { version = "1.1.4", features = ["event", "fs", "mm", "system", "termios", "thread", "time"] }
-+# Userspace only: os/linux_user/blkdev.rs's preadv()/pwritev2(), and
-+# stacktrace.rs's signal and symbol lookups.
++# os/linux_user/blkdev.rs's preadv()/pwritev2(), and stacktrace.rs's signal
++# and symbol lookups.
 +libc     = "0.2.69"
-+# Userspace only: os/linux_user/blkdev.rs's IO.
++# os/linux_user/blkdev.rs's IO.
 +io-uring = "0.7"
-+# Userspace only: os/linux_user/stacktrace.rs's unwinding and symbols.
++# os/linux_user/stacktrace.rs's unwinding and symbols.
 +backtrace = "0.3"
  owo-colors = "4"
  log      = { version = "0.4", features = ["std"] }
@@ -301,13 +309,13 @@ index d02b02d..f7e6558 100644
  # the kernel's in-kernel, these syscalls here.
  linux-keyutils = { version = "0.2", optional = true }
 +
-+[target.'cfg(windows)'.dependencies]
++[target.'cfg(all(not(kernel), windows))'.dependencies]
 +# os/windows_user/compress.rs's decompressors: zlib's and zstd's, in Rust.
 +miniz_oxide = { version = "0.9", default-features = false }
 +ruzstd      = "0.9"
 +windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 diff --git a/futex/Cargo.toml b/futex/Cargo.toml
-index dcdf0ab..a78addc 100644
+index dcdf0ab2c..a78addc39 100644
 --- a/futex/Cargo.toml
 +++ b/futex/Cargo.toml
 @@ -13,10 +13,13 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }

@@ -1,4 +1,4 @@
-From a08701cd7014d177380b41ecb220c990b3e84b48 Mon Sep 17 00:00:00 2001
+From f59986ff734d832531848984b1424b5b98bc8eae Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: run bcachefs_init() from the CRT's constructor
@@ -17,7 +17,7 @@ ends in a second panic, a backtrace and an abort.
  create mode 100644 os/windows_user/module.rs
 
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index e552463..2bd8074 100644
+index e552463ee..2bd807497 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -39,7 +39,6 @@ pub mod kobject;
@@ -30,7 +30,7 @@ index e552463..2bd8074 100644
  pub mod module_param;
 diff --git a/os/windows_user/module.rs b/os/windows_user/module.rs
 new file mode 100644
-index 0000000..472c45f
+index 000000000..472c45f71
 --- /dev/null
 +++ b/os/windows_user/module.rs
 @@ -0,0 +1,26 @@

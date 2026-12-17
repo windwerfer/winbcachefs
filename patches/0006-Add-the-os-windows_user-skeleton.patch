@@ -1,4 +1,4 @@
-From 29d84b386d6251fb8e0728292e307b0b968cdfac Mon Sep 17 00:00:00 2001
+From 950112c96211a07bbe0c9c66f8dc613ef9c4669a Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Add the os/windows_user skeleton
@@ -30,7 +30,7 @@ prompt, futex waits).
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
 new file mode 100644
-index 0000000..795c1bb
+index 000000000..795c1bba8
 --- /dev/null
 +++ b/os/windows_user/blkdev.rs
 @@ -0,0 +1,102 @@
@@ -138,7 +138,7 @@ index 0000000..795c1bb
 +}
 diff --git a/os/windows_user/compress.rs b/os/windows_user/compress.rs
 new file mode 100644
-index 0000000..16e1496
+index 000000000..16e14962d
 --- /dev/null
 +++ b/os/windows_user/compress.rs
 @@ -0,0 +1,108 @@
@@ -252,7 +252,7 @@ index 0000000..16e1496
 +}
 diff --git a/os/windows_user/futex.rs b/os/windows_user/futex.rs
 new file mode 100644
-index 0000000..9de84ac
+index 000000000..9de84ac0c
 --- /dev/null
 +++ b/os/windows_user/futex.rs
 @@ -0,0 +1,42 @@
@@ -300,7 +300,7 @@ index 0000000..9de84ac
 +}
 diff --git a/os/windows_user/keyring.rs b/os/windows_user/keyring.rs
 new file mode 100644
-index 0000000..2129134
+index 000000000..2129134ca
 --- /dev/null
 +++ b/os/windows_user/keyring.rs
 @@ -0,0 +1,45 @@
@@ -351,7 +351,7 @@ index 0000000..2129134
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
 new file mode 100644
-index 0000000..d55e433
+index 000000000..d55e43374
 --- /dev/null
 +++ b/os/windows_user/mod.rs
 @@ -0,0 +1,89 @@
@@ -446,7 +446,7 @@ index 0000000..d55e433
 +pub mod workqueue;
 diff --git a/os/windows_user/prompt.rs b/os/windows_user/prompt.rs
 new file mode 100644
-index 0000000..7865555
+index 000000000..786555595
 --- /dev/null
 +++ b/os/windows_user/prompt.rs
 @@ -0,0 +1,77 @@
@@ -529,7 +529,7 @@ index 0000000..7865555
 +}
 diff --git a/os/windows_user/shim_bindings.rs b/os/windows_user/shim_bindings.rs
 new file mode 100644
-index 0000000..6e6d266
+index 000000000..6e6d266d8
 --- /dev/null
 +++ b/os/windows_user/shim_bindings.rs
 @@ -0,0 +1,88 @@
@@ -623,7 +623,7 @@ index 0000000..6e6d266
 +pub const ZSTD_ErrorCode_ZSTD_error_srcBuffer_wrong: u32 = 105;
 diff --git a/os/windows_user/stacktrace.rs b/os/windows_user/stacktrace.rs
 new file mode 100644
-index 0000000..13bd099
+index 000000000..13bd09904
 --- /dev/null
 +++ b/os/windows_user/stacktrace.rs
 @@ -0,0 +1,21 @@
@@ -650,7 +650,7 @@ index 0000000..13bd099
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
 new file mode 100644
-index 0000000..0f950c9
+index 000000000..0f950c94c
 --- /dev/null
 +++ b/os/windows_user/sys.rs
 @@ -0,0 +1,69 @@
