@@ -1,3 +1,76 @@
+# HANDOFF: session sonar1, the SonarCloud new-code gate: S2612 scoped, Python coverage (2026-12-17)
+
+## Goal
+Brief 9184c8d: the gate on new code fails on security C (2 x python:S2612 in scripts/corpus/trees.py) and
+coverage 50.5% (dashboard on 17 Dec: 46.9%, 4249 lines to cover, 2258 uncovered). Gate wants >= 80%.
+
+## Done
+- **Item 1 (1fab068):** both chmods are intentional (`mkfifo`/`makedirs` take the umask; the manifest records
+  every mode, so FIFO 0o644 and directories 0o755 are pinned). Ignore rule e10 `python:S2612` on
+  `scripts/corpus/trees.py` only, reason in docs/agents/sonarcloud.md. SonarCloud's API listed exactly these two
+  open vulnerabilities.
+- **Why coverage was low:** not Rust. SonarCloud's per-file API: Rust 98% (local `cargo llvm-cov`, as the
+  workflow: 2068 lines, 41 missed, 98.0%). Every Python and PowerShell file counted 0% because the workflow
+  uploaded no report for them (~1890 Python + ~330 PowerShell lines).
+- **383cc51:** `scripts/pycover.py` (stdlib only: `sys.monitoring`, one line per statement as coverage.py
+  counts; coverage.py itself would be a new dependency). Runs every tracked `test_*.py` in one process,
+  writes SonarCloud's generic coverage XML for every tracked `*.py`, a per-file table on stderr; exit 1 on a
+  failing test. Wired: sonarcloud.yml step "Coverage (Python)" + `-Dsonar.coverageReportPaths`, the
+  properties file, ci.yml's Python step and scripts/verify.sh (every test file now runs, not only
+  test_corpus.py). 14 tests of its own (scripts/test_pycover.py).
+- **66cf19b:** scripts/corpus/test_tools.py (21): superblock.py on synthetic two-copy superblocks with real
+  crc32c, qmp.py against a stand-in QMP server, the harness's pty.py with a child prompting on a pty,
+  fuzz/seed.py with a stand-in oracle.
+- **19659f6:** scripts/corpus/test_checks.py (14): check_images against stand-in readers answering from the
+  generated manifests (all counts), one flaw at a time counted and named; the locked and console checks
+  (a child that turns echo off after the prompt). scripts/corpus/test_hostile.py (14): variants, mutate,
+  crash/hang/refused, the resumable state, --rerun, main's dispatch. Four mutants of corpus.py tried; each
+  fails a test (the echo-wait one only after the stand-in got Wine's late echo-off, now in).
+
+## Coverage, measured here (pycover, statements; Rust by cargo llvm-cov)
+| File | before | after |
+|---|---|---|
+| scripts/corpus/corpus.py | 51.1% | 92.3% |
+| scripts/corpus/superblock.py | 39.6% | 100% |
+| scripts/winvm/qmp.py | 0% | 98.0% |
+| fuzz/seed.py | 0% | 94.1% |
+| scripts/real/harness/pty.py | 0% | 82.8% |
+| scripts/corpus/trees.py | 88.4% | 95.7% |
+| scripts/corpus/realdev.py, prepare_nvme.py, winvm/console.py, real/manifest.py | 27.7, 59.9, 69.4, 91.0% | unchanged |
+| **Python total** | 61.3% of 2011 (SonarCloud saw 0%: no report) | **89.1% of 2901** (317 missed) |
+| Rust (lcov) | 98.0% of 2068 | unchanged |
+
+PowerShell (test-real.ps1, bcw-setup.ps1, the harness's .ps1) has no report: CI has no Wine and no Pester, so
+those ~370+ lines stay uncovered. Projection for new code: about 730 missed of about 5340, ~86%. **Not seen on the
+dashboard** (nothing pushed); the real figure comes from the first scan after the push.
+
+## Decisions
+- Measure Python with the standard library, not coverage.py (no new dependency, no NEED_MANAGER). Lines that
+  run only inside pycover's own monitoring callback cannot be measured by it (6 lines).
+- No coverage exclusions, no test files reclassified: test files count as code and are covered by running.
+- Not fixed, seen in passing: qmp.py never closes its socket (a one-shot CLI that exits; ResourceWarning
+  under `-W` only).
+
+## What Thomas does next
+1. Push (`main` = this records commit on 19659f6).
+2. Check the dashboard after the CI SonarCloud run: https://sonarcloud.io/summary/new_code?id=windwerfer_winbcachefs
+   (security A, e10 applied; coverage ~86% expected). If the job's "Coverage (Python)" step fails, its log
+   shows the failing test; if coverage stays near 50%, the generic report was not imported: the scan log says
+   why ("Sensor Generic Coverage Report").
+3. Still open from R3b: copy `tmp/devcontainer-staged/` into `.devcontainer/` and rebuild; the Windows kit run.
+
+## Verify
+`cargo xtask ci` exit 0 and `cargo xtask verify` ok (kit harness 33 of 33) before each commit;
+`python3 -I scripts/pycover.py /tmp/x.xml` (114 tests, about 9 s here). actionlint is not installed here: the two
+workflow edits were not linted. No device, no VM, no sudo, no push, `.devcontainer/` untouched.
+
+## Commits
+1fab068, 383cc51, 66cf19b, 19659f6, and this records commit. Uncommitted: nothing.
+
+## Next step
+Thomas: push and read the dashboard. If a gap to 80% remains, the next candidates are realdev.py (133 missed)
+and prepare_nvme.py (63), testable with the stand-in style of test_corpus.py's RealdevPartitions.
+
 # HANDOFF: session R3b, finish R3: the kit's harness in git, pwsh for the container, the kit rebuild (2026-12-17)
 
 ## Goal

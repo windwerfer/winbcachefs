@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC (2026-12-16) it lists, reads and exports the SD card's filesystems, the encrypted one included ([results](docs/real-windows-results.md)); alpha still needs W1 and W5–W8 there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-17 · **Change:** minor (sessions r3 and r3b) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-17 · **Change:** minor (session sonar1) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -106,6 +106,7 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | r2 | 2026-12-17 | 02:00:02-02:27:00 | 27 | the first real-PC results recorded; kit fixes; the NVMe 4K preparation (not run on the drive); from the brief's commit to the kit rebuild |
 | r3 | 2026-12-16 | 22:28:02-22:39:14 | 11 | W13 partial; v1.37-empty and unclean in the kit's self-test (33 checks); stopped by the watchdog; from the brief's commit to the records' |
 | r3b | 2026-12-17 | 04:52:56-05:09:28 | 17 | the kit's harness in git and in `cargo xtask verify`; pwsh for the container staged (`.devcontainer/` write refused); the kit with the NVMe manifests; from the brief's commit to the kit rebuild |
+| sonar1 | 2026-12-17 | 05:36:42-06:08:33 | 31 | SonarCloud gate: S2612 scoped (e10); Python coverage report (stdlib pycover) and tests, Python 61% -> 89%; from the brief's commit to the records' |
 
 ## Progress log
 
