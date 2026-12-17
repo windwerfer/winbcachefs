@@ -58,11 +58,57 @@ in the kit; prepare the NVMe 4K test; the exact command for Thomas.
 - No new rows in `DEVICE_ROWS`: `realdev.sh run` (the SD card's) is unchanged in what it formats.
 
 ## Open
-- W13 and MOUNT/PORT-3-2 have real-PC evidence too (a real USB reader, raw `\\.\HarddiskNPartitionM`, those
-  6 GiB unchanged); the brief limited the rows, so they are unchanged. Proposal: flip W13 to partial or done.
+- W13 and MOUNT/PORT-3-2 have real-PC evidence too (a real USB reader, raw `\\.\HarddiskNPartitionM`, the 6 GiB
+  above unchanged); the brief limited the rows, so they are unchanged. Proposal: W13 partial now, done once the
+  whole partitions are shown unchanged (`realdev.py --full-hash` style, or the NVMe run below).
+- Proposal for the next kit: add `v1.37-empty` and `unclean` (both in the bundle) to the self-test: W1's old
+  versions and W8 on a real PC at no cost.
+- The harness that runs test-real.ps1 on Linux PowerShell with bcw.exe under Wine (`/var/tmp/r2/harness/`) is
+  not in git; committing it needs PowerShell for Linux in the container (a new tool, the owner's call).
+
+## Where the kit is
+**`/var/tmp/r2/kit/winbcachefs-real-kit-a953ac0.zip`** (7.7 MB, sha256
+`d4795726670bd68a2257ed8e09f98406219e7cac3c6bcada9cf29b4a87644222`): self-test 21 of 21 in the harness
+(`/var/tmp/r2/kit-selftest-a953ac0.txt`). It has no NVMe manifests: those come from Thomas's run below.
+
+## What Thomas runs (the NVMe 4K test)
+In the dev container, the NVMe drive plugged in (`.devcontainer/testdrive.sh nvme` shows four `ready`
+partitions), **no sudo**, from the repository:
+
+```sh
+scripts/realdev.sh prepare-nvme --dry-run /var/tmp/bcw/nvme-kit    # read the plan: only nvme1-4 of MZVLB256HAHQ
+scripts/realdev.sh prepare-nvme /var/tmp/bcw/nvme-kit              # type: ERASE nvme1 nvme2 nvme3 nvme4
+scripts/real/kit.sh --manifests /var/tmp/bcw/nvme-kit /var/tmp/bcw/kit /var/tmp/w2/bundle
+```
+
+The second command erases all four NVMe partitions (nothing else) and must end `prepare-nvme: ok`. Then on
+the Windows PC, the new kit unpacked (`/var/tmp/bcw/kit/winbcachefs-real-kit-*.zip`), PowerShell as
+administrator, steps 5-8 of `docs/real-windows-test.md`, and the three lines of `nvme\README.txt`, with N the
+NVMe disk's number (2 last time):
+
+```powershell
+.\test-real.ps1 -Disk 2 -Partition 1 -Manifest .\nvme\dev-plain.tsv
+.\test-real.ps1 -Disk 2 -Partition 2,3 -Manifest .\nvme\dev-replicas.tsv
+.\test-real.ps1 -Disk 2 -Partition 4 -Encrypted -Manifest .\nvme\encrypted-zstd.tsv   # passphrase: test-only passphrase
+```
+
+**Send back:** the terminal output of the second Linux command (or `/var/tmp/bcw/nvme-kit/results.toml`), and
+the three `bcw-result-*.txt` files from the kit folder (plus the self-test's, if run). Optional, for W13:
+plug the drive back in here after the Windows run; a session can then hash the first and last GiB of each
+partition read-only and compare them with `results.toml`, as it did for the SD card on 2026-12-17.
+
+## Verify
+`cargo xtask ci`, `cargo xtask verify`: exit 0 before each commit; `scripts/verify.sh 0`: exit 0 (a953ac0).
+`python3 -I scripts/corpus/test_corpus.py`: 49 of 49. `scripts/realdev.sh selftest`: ok. Logs `/var/tmp/r2/`.
+No VM started. Not pushed.
+
+## Commits
+8d6e64b (records), a01f8c9 (test-real.ps1, kit, guide), a953ac0 (prepare-nvme), and this commit (records).
+Uncommitted: nothing.
 
 ## Next step
-Item 4 (records), the kit rebuilt.
+Thomas runs the commands above and sends the results; the next session records them (W12 with all members,
+W5 zstd, 4096-byte sectors) and, if the hashes allow, W13.
 
 # HANDOFF: session R1, the kit for the first test on a real Windows PC (2026-12-16)
 
