@@ -28,19 +28,14 @@ are an agent's wall clock with reading included; a person new to the percpu rewr
 ## Build and test on the new base (session up1b)
 
 Each failure is classed **upstream** (upstream changed behaviour or an interface our port must follow) or
-**ours** (our patch needed adapting).
+**ours** (our patch needed adapting). Time: a run's own duration where it says "(build)" or names a run, measured;
+for a fix, the agent's estimate. The measured wall-clock spans, and why up1's per-patch minutes above could not be
+checked, are in [upstream-update.md](upstream-update.md#measured-effort-11c35f7-to-66f0d49).
 
 | Step | Result | Failure | Class | Fix | Time |
 |---|---|---|---|---|---|
 | `cargo check -p bcachefs-kernel` (Linux) | pass, first try | none | | | 1.5 min (build) |
 | `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel` | 10 errors, then pass | `stacktrace::save`/`save_thread` missing (13b0b715e, 9822f3a3e moved saving a stack into a shared `os/stacktrace.rs` each port brings in by `#[path]`); `zlib::MAX_WBITS`, `DEFAULT_COMPRESSION`, `BEST_SPEED`, `BEST_COMPRESSION`, `DEFAULT_STRATEGY` missing (266ecbe1e: fs/ takes the constants from `os::compress::zlib`, typed) | upstream (interface) | as linux_user does: `os/windows_user/stacktrace.rs` brings in `../stacktrace.rs` (its `save()` calls our `save_tsk`, unimplemented as before, under `CONFIG_STACKTRACE` exactly as the old fs/util/backtrace.rs did); the five constants in `windows_user::compress::zlib` from `shim_bindings`. Both folded into 0006 (the skeleton: fs/ needs them to build at all) by `--fixup` + `rebase --autosquash`; 0010 rebased clean on it | 10 min |
-
-`cargo xtask reused 11c35f7 66f0d49` also lists, among files we follow: `fs/util/prompt/userspace.rs` (b0d594dee,
-systemd-ask-password's build-time path: Linux only, nothing to mirror in `windows_user/prompt.rs`) and
-`os/linux_user/mod.rs` (30c91c19f, `pub mod iattr` from `../iattr.rs`). `os::iattr` is used only by kernel-only
-modules today (`fs/posix/acl.rs`, `xattr.rs` behind `cfg(kernel)`), so windows_user does not add it yet; the commit
-says the inode "is about to be userspace's too", so the next update will likely need `#[path = "../iattr.rs"] pub
-mod iattr;` in `windows_user/mod.rs`. Not added now: no caller, minimal diff.
 | Linux oracle: pure upstream 66f0d49, `cargo build --release` (Rust 1.100.0) | pass, `bcachefs version` 1.40.2 | none | | | 4.7 min (build) |
 | Corpus writer: 66f0d49 + `scripts/corpus/writer-fix.patch` | applies clean, builds | none: G6's zero-size mempool (`Mempool::with_size(1, size)` in `init_features`) is still upstream | | `build-writer.sh` takes the SHA from `UPSTREAM`, so built by hand the same way for the trial | 4.7 min (build) |
 | `scripts/port-tests.sh native -p bcachefs-kernel` | pass: 141 + 7 doctests | none | | | 3.8 min |
@@ -53,3 +48,18 @@ mod iattr;` in `windows_user/mod.rs`. Not added now: no caller, minimal diff.
 | `cargo xtask verify` | only failure: the link to `upstream-update.md` (written in item 4); kit harness 33 of 33 with bcw.exe of this tree | none from the update | | | 5.6 min |
 | Corpus, a fresh image directory written by the new oracle and writer | pass: 18 images, 20658 of 20658 checks; `scorecard/corpus-results.toml` unchanged | none | | | 8 min |
 | Hostile corpus (576 variants) | **3 crashes**, 573 clean, 0 hangs | `v1.33-empty/flip-00-block16128`, `flip-20-…`, `v1.37-empty/flip-15-block16128`: panic at `fs/sb/io.rs:351`, `field()`'s `expect("a section, its extent checked")`, on a superblock section whose length is past the superblock's end. Since efb9417c8 (2026-12-06) `validate_bytes()` runs `repair()` before `validate()`, and `repair()` walks every section with `field()` before `validate()` has checked their extents. The same images: main's bcw.exe (pin 11c35f7) refuses them (`invalid_sb_field_size`, `invalid_sb_layout_superblocks_overlap`); pure upstream 66f0d49 on Linux, `bcachefs show-super`, dumps core | **upstream (behaviour: a regression)** | new patch `0005 sb/io: repair() walks only the sections that fit`: `field_fits()` (not empty, within the superblock, as `validate()`'s walk checks) bounds `repair()`'s walk, so `validate()` reports the section; test `sb::io::tests::section_past_the_end` (u64s 0, 2^20, 2^32-1) panics without the change, passes with it. In the upstream-edit group, so the old 0005..0014 are now 0006..0015 (layout.md, dependencies.md follow; dated records keep the numbers they had). For G18: to report upstream with the other | 35 min |
+| Everything again on the 15 patches (`/var/tmp/up1/tools/rerun.sh`, logs `/var/tmp/up1/r2/`) | Linux and Windows check pass; native 142, Wine 165 + console, bcw 12 + 12 under Wine pass; corpus 20658 of 20658 (its images rebuilt, so the hostile variants differ from the first run's) | none | | | 19 min to the corpus's end |
+| Hostile again (576) | **0 crashes**, 573 clean, **3 hangs**: `compress-zstd/flip-03`, `flip-05`, `encrypted-zstd/flip-03` | each after bcw's work was done (its last line printed): `wine: Unhandled page fault on read access to FFFFFFFFFFFFFFFF at address 00006FFFFFC6F27B (thread 0024), starting debugger...`, and Wine's debugger waits | **neither: pre-existing, under Wine** | none in the trial; see below | 33 min |
+| The hang, measured | not from the update | the first variant 150 times each in a fresh Wine session, new and old bcw.exe interleaved: 0 faults either. As the harness calls it (`corpus.hostile_one()`, one wineserver kept): **new bcw.exe 3 hangs in 75, main's (pin 11c35f7) 4 in 74**, same address. The two rows' 64 variants through `corpus.hostile_shard()` with main's bcw.exe: 1 hang, same fault. Wine 10.0 (Debian 10.0~repack-6), as in [wine-exit.md](wine-exit.md). Main's recorded 576 clean came from another set of random variants (they follow the images' content) | | for main, not this trial: a gap of its own | 25 min |
+| Hostile, the two rows again, `--rerun compress-zstd --rerun encrypted-zstd`, machine idle | 575 clean, 0 crash, **1 hang** (`encrypted-zstd/flip-01`, the same exit fault) | as above | pre-existing | not rerun further: rerunning until it comes out clean would hide it | 5 min |
+
+**Result of item 2:** everything passes on the new base except the hostile corpus's hang count (1, floor 0), whose cause
+is not the update: main's own bcw.exe hangs the same way at the same rate. So `UPSTREAM` stays at 11c35f7 (item 3:
+only if everything passes); the bump is one commit (upstream-update.md, step 5).
+
+`cargo xtask reused 11c35f7 66f0d49` also lists, among files we follow: `fs/util/prompt/userspace.rs` (b0d594dee,
+systemd-ask-password's build-time path: Linux only, nothing to mirror in `windows_user/prompt.rs`) and
+`os/linux_user/mod.rs` (30c91c19f, `pub mod iattr` from `../iattr.rs`). `os::iattr` is used only by kernel-only
+modules today (`fs/posix/acl.rs`, `xattr.rs` behind `cfg(kernel)`), so windows_user does not add it yet; the commit
+says the inode "is about to be userspace's too", so the next update will likely need `#[path = "../iattr.rs"] pub
+mod iattr;` in `windows_user/mod.rs`. Not added now: no caller, minimal diff.

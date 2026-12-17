@@ -2,22 +2,70 @@
 
 ## Goal
 Brief 5074288 (continues up1, 69474d5): items 2-4 of the trial: build and test the series on upstream master
-66f0d49 (v1.40.2), bump `UPSTREAM` on the branch only if all passes, write the update procedure.
+66f0d49 (v1.40.2, 2026-12-15), bump `UPSTREAM` on the branch only if everything passes, write the update procedure.
 
-## State (in progress)
-- Branch `upstream-trial`, worktree `/var/tmp/up1/wt` (own clone `bcachefs-tools/`, branch `windows-user` =
-  66f0d49 + 15 patches), `CARGO_TARGET_DIR=/var/tmp/up1/target`. Main's checkout and `bcachefs-tools/` untouched.
-- Done: Windows build fixes folded into the skeleton (73b920d); crates/bcw and fuzz on the new engine API and
-  locks, root workspace excludes the clone (40f594a); hostile corpus found an upstream regression (3 crashes),
-  fixed by new patch 0005 with a regression test (33d9eb5). Details: docs/agents/upstream-trial.md.
-- Running: `/var/tmp/up1/tools/rerun.sh` (logs `/var/tmp/up1/r2/`, `summary`): corpus then hostile on the
-  fixed series. Then: `cargo xtask verify`, `UPSTREAM`, records.
+## Result, in plain words
+The series works on the newest upstream after four small adaptations and one new bug-fix patch. Every build and
+test passes there, except that the hostile corpus ends with 1 hang in 576 (floor 0). That hang is not from the
+update: main's own bcw.exe hangs the same way, at the same rate, on the same images (a page fault inside Wine at
+process exit, after bcw's work is done). By the brief's rule `UPSTREAM` was **not** bumped: it still names 11c35f7.
+On-disk format unchanged (0.14 to 1.40 at both), so W1 and the real-Windows kit's images and manifests stay valid.
+
+## Done (branch `upstream-trial`, not merged, not pushed)
+- 73b920d: Windows build. Upstream moved saving a stack into a shared `os/stacktrace.rs` and fs/ takes zlib's
+  constants from `os::compress`; windows_user follows linux_user in both, folded into the skeleton patch.
+- 40f594a: crates/bcw on upstream's changed engine API (OptsGiven, `SbFieldTypes`, `Errno`, `DirEmit`/`DType`,
+  subvol u32); bcw and fuzz repeat upstream's new `funty` patch (num-traits' is gone), locks equal to the engine's
+  for every shared package; root `Cargo.toml` excludes `bcachefs-tools` (cargo otherwise took fs/ as a member of
+  our workspace once bcw-core was loaded, and fs/ now inherits `[workspace.dependencies]`).
+- 33d9eb5: **new patch 0005 `sb/io: repair() walks only the sections that fit`**. The hostile corpus found 3
+  panics: since upstream efb9417c8 (2026-12-06) a read repairs the superblock before validate() checks section
+  extents; a section longer than the superblock panics (pure upstream `show-super` dumps core on the same image;
+  main's bcw.exe refuses it). Test `sb::io::tests::section_past_the_end` fails without the change. Old 0005..0014
+  are now 0006..0015 (layout.md, dependencies.md follow). G18 lists it.
+- This commit: records; `docs/agents/upstream-update.md` (the procedure, measured effort, what will conflict
+  again); `docs/agents/upstream-trial.md` (every step, failure, class, fix).
+
+## Tested here (dev container, Wine 10.0), on 66f0d49 + 15 patches
+Linux and windows-gnu `cargo check`; native 142 + 7 doctests; Wine 165 + console test; bcw 12, bcw-wine 12, fuzz
+clippy; RCU models 9; pure-upstream oracle and writer (+ writer-fix.patch, G6 still upstream) built at 66f0d49;
+corpus on fresh images 20658 of 20658 (18 images; `scorecard/corpus-results.toml` unchanged); fresh clone at
+66f0d49 + patches = the clone's tree; `cargo xtask ci` ok. Hostile: first run 3 crashes (the bug above, fixed);
+after the fix 0 crashes, 3 hangs; their two rows rerun idle: 1 hang (`scorecard/hostile-results.toml` on the
+branch: 575 clean, 1 hang, committed as measured). Hang measured: harness loop on one variant, new bcw.exe 3 in
+75, main's 4 in 74; main's bcw.exe on the two rows: 1 in 64. Not tested: real devices, the VM, a real PC.
+
+## Decisions
+- Fixed the upstream regression as a patch in the upstream-edit group (precedent: 0004, G18), commit message
+  written to be sent unchanged. Not reported upstream (AGENTS 7).
+- `UPSTREAM` not bumped (the brief's rule), though the remaining failure is pre-existing. Hostile rows not rerun
+  further: rerunning until clean would hide the hang.
+- Contracts and the "Target" status lines still say 11c35f7: changing a contract needs a decisions.md entry.
+- `os/iattr.rs` (30c91c19f) not mirrored: no userspace caller yet; listed as the next likely break.
+
+## For Thomas (decide)
+1. **Merge `upstream-trial` or not.** If yes: allow the `UPSTREAM` bump despite the hostile hang (it is
+   pre-existing), or first have the hang fixed on main. The bump: `UPSTREAM` sha 66f0d4964a367d006e91e6a592eef4785eec3de5,
+   short 66f0d49, date 2026-12-15, then `scripts/export-patches.sh` (no diff expected) and `cargo xtask verify`;
+   then contracts' Target lines with a decisions.md entry, `scripts/verify.sh 1`.
+2. **Main's hostile gate is flaky today:** main's bcw.exe hangs at Wine exit on some zstd variants (new gap
+   candidate, beside wine-exit.md's -9 case). Worth its own session.
+3. Patch 0005 is a second upstream bug to report with 0004 (G18), when you decide to contact upstream.
+4. The canary builds only the engine for windows-gnu; it would not have caught the front-end, lock and hostile
+   failures (upstream-update.md, "What will conflict again").
+
+## Verify
+On the branch: `cargo xtask ci` ok; `cargo xtask verify` fails on one check only: `hostile_clean` 575, floor 576 (the
+Wine exit hang above); kit harness 33 of 33, floors otherwise met. Main: `cargo xtask
+verify` at the end of the session (main's checkout and `bcachefs-tools/` untouched; only read).
+
+## Commits
+73b920d, 40f594a, 33d9eb5, ddf3d7c (HANDOFF in progress), and the records commit. Uncommitted: nothing.
+Worktree `/var/tmp/up1/wt` removed after the records' commit (the branch holds everything; its clone is
+rebuilt from `patches/` as upstream-update.md step 5 shows). Logs, oracle, writer and corpus stay under `/var/tmp/up1/`.
 
 ## Exact next step
-If the rerun's summary shows corpus and hostile with exit 0 and `scorecard/hostile-results.toml` 576 clean:
-bump `UPSTREAM` to 66f0d4964a367d006e91e6a592eef4785eec3de5 (2026-12-15), `scripts/export-patches.sh` (no diff
-expected), `cargo xtask verify`, commit; then the records (this section, devlog, ROADMAP sessions row). If the run
-stopped: rerun `/var/tmp/up1/tools/rerun.sh` (the hostile state file resumes by row).
+Thomas: decision 1. If merged: the bump commands above, then a full `scripts/verify.sh 1`.
 
 # HANDOFF: session up1, trial update of the series to upstream master (2026-12-17, watchdog stop)
 

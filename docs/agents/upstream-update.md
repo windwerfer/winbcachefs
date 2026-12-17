@@ -97,6 +97,11 @@ python3 -I scripts/corpus/corpus.py hostile /var/tmp/upd/corpus \
 cargo xtask ci && cargo xtask verify
 ```
 
+A hostile hang whose last line is `wine: Unhandled page fault on read access to FFFFFFFFFFFFFFFF at address
+00006FFFFFC6F27B ... starting debugger` comes after bcw's work is done, and main's bcw.exe shows it too
+([upstream-trial.md](upstream-trial.md), 2026-12-17). Measure it against main's bcw.exe as the trial did
+(`corpus.hostile_one()` in a loop, both executables interleaved); do not rerun rows until it comes out clean.
+
 After step 5, `scripts/corpus/build-writer.sh` and `scripts/verify.sh 1` build the same oracle and writer from
 `UPSTREAM` themselves.
 
@@ -125,26 +130,35 @@ scorecard notes) follow in the merge, after the owner's decision; contracts with
 
 ## Measured effort, 11c35f7 to 66f0d49
 
-546 upstream commits, 507 files, 11 days of upstream work. Agent wall clock with reading included; a person new
-to upstream's percpu rewrite would need longer on 0003. Patch numbers in this section are those of the series
+546 upstream commits, 507 files, 11 days of upstream work. Patch numbers in this section are those of the series
 before the trial (14 patches); the trial added one, so the old 0005..0014 are now 0006..0015.
+
+Where the time comes from: up1's per-patch minutes ([upstream-trial.md](upstream-trial.md)) are that session's own
+record, and could not be checked: its brief was committed at 07:50:48 CET, its worktree's clone made at 07:51:14,
+the 14 patches applied there by 07:54:16 (a replay of resolutions made elsewhere), and the watchdog stopped it at
+07:55. up1b's spans are wall clock between its brief's commit and its commits; machine time (builds, test runs)
+included, since it is part of an update.
 
 | Part | Result | Time |
 |---|---|---|
-| Apply (up1) | 8 of 14 clean; 0001, 0005 by 3-way; 0002, 0004, 0014 by hand; 0003 redesigned | about 55 min, summed per patch |
-| Windows build | 10 errors, 2 causes (shared `os/stacktrace.rs`, zlib constants from `os/`), both folded into the skeleton | 10 min |
-| Front end and fuzz | 2 lock and manifest causes (upstream's new git dependencies and `[patch]`; our root workspace caught `fs/`), 8 compile errors from 5 interface changes | 50 min |
-| Tests | all pass at the first run once built: native 141, Wine 164 + console, bcw 12 + 12 under Wine, RCU models 9, corpus 20658 of 20658 on 18 images, hostile (upstream-trial.md) | the runs, about 1.5 h of machine time |
-| Format | unchanged: 0.14 to 1.40 at both | 5 min |
+| Apply (up1) | 8 of 14 clean; 0001, 0005 by 3-way; 0002, 0004, 0014 by hand; 0003 redesigned | up1's record: about 55 min summed over the patches (not measured) |
+| Linux and Windows build (up1b) | Linux clean; Windows 10 errors, 2 causes (shared `os/stacktrace.rs`, zlib constants from `os/`), both folded into the skeleton | 6 min (10:11:18 to 10:17:42) |
+| Oracle, writer, engine tests, front end and fuzz (up1b) | oracle and writer build at 66f0d49 (4.7 min each); native 141, Wine 164 + console, RCU 9 pass; front end: 2 lock and manifest causes (upstream's new git dependencies and `[patch]`; our root workspace caught `fs/`) and 8 compile errors from 5 interface changes, then bcw 12 + 12 under Wine | 42 min (to 10:59:44) |
+| Corpus, hostile, the regression (up1b) | corpus 20658 of 20658 on 18 images; hostile 3 of 576 crash: an upstream regression in the superblock read, fixed by new patch 0005 with a test | 57 min (to 11:56:50), of which 41 min the corpus and hostile runs |
+| Everything again on 15 patches (up1b) | all pass (native 142, Wine 165) but hostile: 0 crashes, 3 hangs, then 1 on rerunning their two rows; a Wine exit fault that main's bcw.exe shows at the same rate (3 in 75 against 4 in 74), not from the update | 1 h 10 min (to 13:07), of which 25 min measuring the hang |
+| Format | unchanged: 0.14 to 1.40 at both | in the above |
 
 Of the failures, upstream interface changes: 4 (stacktrace, zlib constants, the engine API bcw uses, the new
-dependencies); ours adapted: 1 (the root workspace's `exclude`). No behaviour change of upstream showed in a test.
+dependencies); ours adapted: 1 (the root workspace's `exclude`); upstream behaviour: 1, a regression only the
+hostile corpus caught (a damaged superblock panics a read; upstream's own `show-super` dumps core on it). Without
+the hostile run the update would have looked clean: it is not optional.
 
 ## What will conflict again
 
 - `os/linux_user/percpu.rs` (0002, 0003): upstream reworks it often; 0003 had to be redesigned this time.
 - `Cargo.toml`, `fs/Cargo.toml`, `Cargo.lock` (0014): every time upstream touches a manifest.
 - `fs/journal/read.rs` (0004): imports, until upstream fixes G25 and the patch goes.
+- `fs/sb/io.rs` (new 0005): upstream is reworking superblock validation (efb9417c8 and after).
 - `os/linux_user/sched.rs`, `mod.rs` (0001) and `fs/mod.rs` (0005): context drift.
 - Shared `os/*.rs` that `linux_user` takes by `#[path]`: each new one is a Windows build error. Next likely
   `os/iattr.rs` (30c91c19f: "the inode is about to be userspace's too").
