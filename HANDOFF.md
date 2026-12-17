@@ -1,3 +1,65 @@
+# HANDOFF: session hang1, the Wine exit hang in the hostile corpus diagnosed (2026-12-17)
+
+## Goal
+Brief e5f11db: find the root cause of the hang up1b measured (a page fault inside Wine at bcw.exe's exit), propose
+fixes. Diagnosis only: no product code changed.
+
+## Result, in plain words
+bcw.exe ends the process while the engine is still tearing itself down on other threads. Mostly this is a
+workqueue worker dropping and freeing the `Fs`; sometimes it is the RCU callback thread, or a worker thread that is
+only now starting up. Wine stops those threads wherever they are, then lets the exiting main thread enter the heap
+lock that a stopped thread still held (Wine's rule during process shutdown). The main thread's own free then walks a
+half-updated heap and faults in ntdll's `heap_free_block`. winedbg starts, and in the gate's prefix it never returns:
+that is the hang. `settle()` waits for one RCU barrier only, which is not enough. This is not wine-exit.md's
+glibc lock cycle and not a zstd thread. Any compressed export shows it, damaged image or not. Wine's heap checking
+(`warn+heap`, which corpus.py sets) makes it about 25 times more likely by making frees slow.
+Full write-up with evidence: **docs/agents/wine-exit-hang.md**.
+
+## Measured (Wine 10.0, dev container; main's bcw.exe sha256 cdc29988…)
+Smallest loop: `scripts/wine-exit/repro.sh` on up1b's variant `compress-zstd/flip-03`. Results: 11 faults in 400
+exports with `warn+heap`, 0 in 400 without it, 0 in 400 `list`. Undamaged lz4 and zstd images: 2 in 400 each; plain:
+0 in 400. All 10 faults of the `warn+sync` run came after Wine skipped a held lock at shutdown (57 skips in 400). In the
+gate's prefix, through corpus.py's own runner, the fault became the hang: no exit within 30 s.
+
+## Fix options (tried on throwaway builds outside the repo; 600 runs each against a control)
+1. **Recommended (B):** end the process with `TerminateProcess(GetCurrentProcess(), code)` after flushing stdout and
+   stderr. The FFI goes into `os/windows_user` (one new `unsafe` site), and bcw's `main()` calls it on Windows. In Wine
+   this goes straight to `_exit()`: nothing runs in the process after the threads are stopped. Measured: **0 faults,
+   0 skips in 1200 runs**, against 11 faults and 81 skips for the control. Same outputs and exit codes. By reading
+   Wine's code, it also avoids wine-exit.md's -9 path (not measured).
+2. **(A) Complete `settle()`** with upstream's `maybe_rcu_alloc::barrier()`: bcw only, safe. It cuts faults from 5 to 1
+   and skips from 63 to 12, but does not close the gap, because workers spawned during teardown can still be
+   starting. Closing that needs a change in upstream's shared `linux_user` code (widens the upstream hook). Useful
+   only as tidiness next to option 1.
+3. Rejected: dropping `warn+heap`, a longer timeout, reruns, a lower floor, or silencing winedbg.
+
+## For the owner: which fix
+Option 1, with or without option 2? Option 1 adds one FFI `unsafe` site in `os/windows_user` (a patch-series edit,
+our own code) and skips DLL detach and the CRT's atexit at bcw's exit (nothing of ours uses them).
+
+## Decisions
+- The tracing shim's C source lives in the doc's appendix, not as a tracked `.c` file. No C file is tracked yet, and I
+  could not check without a push how SonarCloud's C analysis would treat one. The doc gives the extraction and build
+  commands (checked: the extracted file is byte-identical and builds).
+- The experiments' worktree was detached, outside the repository, with its own target directory, and is removed. Its
+  diff is kept at `/var/tmp/hang1/experiment-term.diff`; for the experiment it relaxed `unsafe_code` in a throwaway
+  copy only.
+
+## Verify
+`cargo xtask ci` exit 0; `cargo xtask verify` ok (6 min; floors met from recorded results; kit 33 of 33);
+`python3 -I scripts/wine-exit/test_exitdump.py` 8 tests; pycover 122 tests, the new exitdump.py at 99.0%, Python
+total 89.6% (was 89.1%). The hostile check was not rerun: verify reads recorded results. No device, no VM, no sudo,
+no push. crates/, patches/, bcachefs-tools/ and .devcontainer/ were not changed; `upstream-trial` was only read.
+Logs, dumps, the three experiment builds and Wine's sources are under `/var/tmp/hang1/`.
+
+## Commits
+085ea11 (doc, scripts/wine-exit/), and this records commit. Uncommitted: nothing.
+
+## Exact next step
+The owner picks a fix. Then a session implements it in `os/windows_user` plus bcw's `main()`, with a regression test
+that fails before the fix: a child-process test like `exit_tests.rs` under `WINEDEBUG=warn+heap`, and
+`scripts/wine-exit/repro.sh 600` at 0 faults and 0 skips. Then the hostile run on main.
+
 # HANDOFF: session sonar1, the SonarCloud new-code gate: S2612 scoped, Python coverage (2026-12-17)
 
 ## Goal
