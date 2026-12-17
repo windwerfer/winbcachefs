@@ -1,3 +1,24 @@
+# HANDOFF: session up1b, the upstream trial built and tested (2026-12-17)
+
+## Goal
+Brief 5074288 (continues up1, 69474d5): items 2-4 of the trial: build and test the series on upstream master
+66f0d49 (v1.40.2), bump `UPSTREAM` on the branch only if all passes, write the update procedure.
+
+## State (in progress)
+- Branch `upstream-trial`, worktree `/var/tmp/up1/wt` (own clone `bcachefs-tools/`, branch `windows-user` =
+  66f0d49 + 15 patches), `CARGO_TARGET_DIR=/var/tmp/up1/target`. Main's checkout and `bcachefs-tools/` untouched.
+- Done: Windows build fixes folded into the skeleton (73b920d); crates/bcw and fuzz on the new engine API and
+  locks, root workspace excludes the clone (40f594a); hostile corpus found an upstream regression (3 crashes),
+  fixed by new patch 0005 with a regression test (33d9eb5). Details: docs/agents/upstream-trial.md.
+- Running: `/var/tmp/up1/tools/rerun.sh` (logs `/var/tmp/up1/r2/`, `summary`): corpus then hostile on the
+  fixed series. Then: `cargo xtask verify`, `UPSTREAM`, records.
+
+## Exact next step
+If the rerun's summary shows corpus and hostile with exit 0 and `scorecard/hostile-results.toml` 576 clean:
+bump `UPSTREAM` to 66f0d4964a367d006e91e6a592eef4785eec3de5 (2026-12-15), `scripts/export-patches.sh` (no diff
+expected), `cargo xtask verify`, commit; then the records (this section, devlog, ROADMAP sessions row). If the run
+stopped: rerun `/var/tmp/up1/tools/rerun.sh` (the hostile state file resumes by row).
+
 # HANDOFF: session up1, trial update of the series to upstream master (2026-12-17, watchdog stop)
 
 ## Goal
