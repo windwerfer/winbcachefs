@@ -34,8 +34,16 @@ administrator, and the disk with the bcachefs filesystem (a USB SSD, say), which
 8. `.\test-real.ps1 -SelfTest`: it must end with `RESULT: PASS`. It needs no disk.
 9. `.\test-real.ps1 -Manifest .\ssd.tsv`: it lists the disks and partitions. Type the number of the disk
    with bcachefs on it, then its partition number (0 if bcachefs is on the whole disk, without a partition
-   table). The disk with Windows on it is refused. Encrypted filesystem: add `-Encrypted`; the passphrase is
-   asked once and never written down. An image file instead of a disk: `-Image D:\fs.img`.
+   table). One filesystem on several partitions (multi-device): type them all, e.g. `2,3`, or give
+   `-Disk 1 -Partition 2,3`. The disk with Windows on it is refused. Encrypted filesystem: add `-Encrypted`;
+   the passphrase is asked once and never written down. An image file instead of a disk: `-Image D:\fs.img`
+   (several members: `-Image D:\a.img,D:\b.img`). "No bcachefs superblock on ..." means that partition holds
+   no bcachefs: pick another one.
+
+**The passphrase of the test filesystems.** The test filesystems this repository makes (the corpus's
+encrypted images and `scripts/realdev.sh`'s `dev-encrypted`) are locked with the passphrase `test-only passphrase` (`PASSPHRASE` in `scripts/corpus/corpus.py`). The whole
+string is the passphrase: both words and the space between them, without the quotes. Your own filesystem has
+your own passphrase.
 10. It reads the superblock, the top directory, the whole tree, three large files, then every file, and
     compares everything with `ssd.tsv`. Large filesystems take a while.
 
@@ -77,9 +85,16 @@ Administrator bist, und die Platte mit dem bcachefs-Dateisystem (etwa eine USB-S
 8. `.\test-real.ps1 -SelfTest`: muss mit `RESULT: PASS` enden. Braucht keine Platte.
 9. `.\test-real.ps1 -Manifest .\ssd.tsv`: zeigt die Platten und Partitionen. Die Nummer der Platte mit
    bcachefs eingeben, dann die Partitionsnummer (0, wenn bcachefs ohne Partitionstabelle auf der ganzen Platte
-   liegt). Die Platte mit Windows wird verweigert. Verschlüsseltes Dateisystem: `-Encrypted` anhängen; die
-   Passphrase wird einmal abgefragt und nirgends gespeichert. Eine Image-Datei statt einer Platte:
-   `-Image D:\fs.img`.
+   liegt). Ein Dateisystem über mehrere Partitionen (multi-device): alle eingeben, etwa `2,3`, oder
+   `-Disk 1 -Partition 2,3` angeben. Die Platte mit Windows wird verweigert. Verschlüsseltes Dateisystem:
+   `-Encrypted` anhängen; die Passphrase wird einmal abgefragt und nirgends gespeichert. Eine Image-Datei statt
+   einer Platte: `-Image D:\fs.img` (mehrere Mitglieder: `-Image D:\a.img,D:\b.img`). „No bcachefs superblock
+   on ...“ heißt: auf dieser Partition liegt kein bcachefs, eine andere wählen.
+
+**Die Passphrase der Test-Dateisysteme.** Die Test-Dateisysteme dieses Repositorys (die verschlüsselten
+Images des Korpus und `dev-encrypted` von `scripts/realdev.sh`) sind mit der Passphrase `test-only passphrase` gesperrt (`PASSPHRASE` in
+`scripts/corpus/corpus.py`). Die ganze Zeichenkette ist die Passphrase: beide Wörter und das Leerzeichen
+dazwischen, ohne die Anführungszeichen. Ein eigenes Dateisystem hat die eigene Passphrase.
 10. Es liest den Superblock, das oberste Verzeichnis, den ganzen Baum, drei große Dateien, dann jede Datei, und
     vergleicht alles mit `ssd.tsv`. Große Dateisysteme dauern eine Weile.
 

@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 # The kit for the test on a real Windows PC (docs/real-windows-test.md), as one zip: bcw.exe (windows-gnu,
-# release, as scripts/winvm/corpus.sh builds it, with this commit in its version), test-real.ps1, two
-# self-test images with their manifests, the Linux manifest script, the guide, the licence, SHA256SUMS.
+# release, as scripts/winvm/corpus.sh builds it, with this commit in its version), test-real.ps1, three
+# self-test filesystems with their manifests, the Linux manifest script, the guide, the licence, SHA256SUMS.
 # usage: scripts/real/kit.sh OUT [BUNDLE]
 #   OUT     a directory; the kit goes to OUT/winbcachefs-real-kit-COMMIT.zip (and .sha256 beside it)
 #   BUNDLE  a corpus bundle (scripts/port-tests.sh bundle) for the self-test images; without one a bundle is
@@ -12,7 +12,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WINDOWS=x86_64-pc-windows-gnu
 EXE=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}/$WINDOWS/release/bcw.exe
 ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
-SELFTEST=(v1.40-plain names)  # export, and the one-cat-a-file way (names Windows cannot hold)
+SELFTEST=(v1.40-plain names multi-2dev)  # export; one cat a file (names Windows cannot hold); two members
 
 die() { echo "kit: $*" >&2; exit 1; }
 
@@ -28,8 +28,12 @@ if [[ -z "$bundle" ]]; then
   bundle=$work/bundle
   "$ROOT/scripts/port-tests.sh" bundle "$work/corpus" "$ORACLE" "$bundle"
 fi
+# a row's images: ROW.img.gz, or its members ROW-0.img.gz, ROW-1.img.gz, ...
+images() {
+  if [[ -f "$bundle/$1.img.gz" ]]; then echo "$bundle/$1.img.gz"; else ls "$bundle/$1"-[0-9]*.img.gz 2>/dev/null; fi
+}
 for row in "${SELFTEST[@]}"; do
-  [[ -f "$bundle/$row.img.gz" && -f "$bundle/$row.tsv" ]] || die "$bundle has no $row.img.gz and $row.tsv"
+  [[ -f "$bundle/$row.tsv" && -n "$(images "$row")" ]] || die "$bundle has no images and $row.tsv for $row"
 done
 
 (cd "$ROOT/crates/bcw" && BCW_COMMIT=$commit cargo build --locked --release --target "$WINDOWS")
@@ -40,7 +44,9 @@ cp "$EXE" "$ROOT/scripts/real/test-real.ps1" "$ROOT/scripts/real/README.txt" "$R
   "$ROOT/docs/real-windows-test.md" "$kit/"
 cp "$ROOT/scripts/real/manifest.sh" "$ROOT/scripts/real/manifest.py" "$ROOT/scripts/corpus/trees.py" "$kit/linux/"
 for row in "${SELFTEST[@]}"; do
-  gzip -dc "$bundle/$row.img.gz" >"$kit/selftest/$row.img"
+  while read -r img; do
+    gzip -dc "$img" >"$kit/selftest/$(basename "$img" .gz)"
+  done < <(images "$row")
   cp "$bundle/$row.tsv" "$kit/selftest/"
 done
 (cd "$kit" && find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs sha256sum >SHA256SUMS)

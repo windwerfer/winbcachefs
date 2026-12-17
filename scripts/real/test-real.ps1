@@ -13,13 +13,15 @@
   .\test-real.ps1 -SelfTest
   .\test-real.ps1                                   (lists the disks and asks which)
   .\test-real.ps1 -Disk 2 -Partition 1 -Manifest .\ssd.tsv
+  .\test-real.ps1 -Disk 2 -Partition 2,3 -Manifest .\two.tsv   (one filesystem on two partitions)
   .\test-real.ps1 -Image D:\fs.img -Manifest .\fs.tsv
+  .\test-real.ps1 -Image D:\a.img,D:\b.img -Manifest .\ab.tsv
 #>
 param(
     [switch]$SelfTest,
     [int]$Disk = -1,
-    [int]$Partition = -1,
-    [string]$Image,
+    [int[]]$Partition = @(),
+    [string[]]$Image,
     [string]$Manifest,
     [switch]$Encrypted,
     [string]$Out
@@ -243,15 +245,32 @@ function Show-Disks {
         Out-Host
 }
 
-# The device path of disk @n, or of its partition @part (0: the whole disk), after the checks.
-function Disk-Path([int]$n, [int]$part) {
+# Partition numbers, given as "2,3", "2 3" or 2,3: the members of one filesystem. 0 (the whole disk) stands alone.
+function Partition-List($value) {
+    $items = @($value | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ -ne '' })
+    if (-not $items.Count) { throw 'no partition number given' }
+    $nums = @(foreach ($i in $items) {
+        if ($i -notmatch '^\d{1,3}$') { throw "'$i' is not a partition number" }
+        [int]$i
+    })
+    if ($nums.Count -gt 1 -and $nums -contains 0) { throw '0, the whole disk, cannot go with partitions' }
+    if (@($nums | Select-Object -Unique).Count -ne $nums.Count) { throw "a partition is given twice: $($items -join ',')" }
+    return , [int[]]$nums
+}
+
+# The device path of disk @n, or of its partitions @parts joined by ';' as bcw takes the members of one
+# filesystem (0: the whole disk), after the checks.
+function Disk-Path([int]$n, [int[]]$parts) {
     $d = Get-Disk -Number $n -ErrorAction SilentlyContinue
     if (-not $d) { throw "there is no disk $n" }
     if ($d.IsSystem -or $d.IsBoot) { throw "disk $n holds Windows itself; pick the disk with the bcachefs filesystem" }
-    if ($part -eq 0) { return "\\.\PhysicalDrive$n" }
-    $p = Get-Partition -DiskNumber $n -PartitionNumber $part -ErrorAction SilentlyContinue
-    if (-not $p) { throw "disk $n has no partition $part" }
-    return "\\.\Harddisk${n}Partition$part"
+    if ($parts[0] -eq 0) { return "\\.\PhysicalDrive$n" }
+    $paths = foreach ($part in $parts) {
+        $p = Get-Partition -DiskNumber $n -PartitionNumber $part -ErrorAction SilentlyContinue
+        if (-not $p) { throw "disk $n has no partition $part" }
+        "\\.\Harddisk${n}Partition$part"
+    }
+    return $paths -join ';'
 }
 
 # Every file's sha256: one export into %TEMP% if it fits there and is not on the disk read, else one
@@ -262,7 +281,8 @@ function Hash-Files($entries, [string]$source, [string]$tmpRoot) {
     foreach ($e in $files) { $total += [int64]$e.Size }
     $how = 'cat'
     $drive = (Get-Item -LiteralPath $tmpRoot).PSDrive
-    $tempDisk = (Get-Partition -DriveLetter $drive.Name -ErrorAction SilentlyContinue).DiskNumber
+    $tempPart = Get-Partition -DriveLetter $drive.Name -ErrorAction SilentlyContinue
+    $tempDisk = if ($tempPart) { $tempPart.DiskNumber } else { -1 }
     if ($Disk -ge 0 -and $tempDisk -eq $Disk) {
         Say "note: %TEMP% is on disk $Disk, the disk read: no export, one cat a file"
     } elseif ($drive.Free -gt 2 * [double]$total + 1GB) {
@@ -302,12 +322,21 @@ function Test-Source([string]$name, [string]$source, [string]$want, [string]$kee
     $r = Invoke-Bcw @('show-super', $source)
     $super = $Utf8.GetString($r.Out)
     Record 'show-super' ($r.Code -eq 0 -and $super -match 'UUID') "exit $($r.Code) $(Fail-Text $r)"
-    if ($r.Code -eq 4 -and $r.Err -match 'passphrase_rejected') {
+    if ($r.Err -match '\binvalid_sb_(layout|magic)\b') {
+        Say "No bcachefs superblock on $source : pick the partition (or disk) that holds the filesystem."
+    } elseif ($r.Code -eq 4 -and $r.Err -match 'passphrase_rejected') {
         Say 'The passphrase was refused: run again and type it once more.'
     } elseif ($r.Code -eq 4 -and $r.Err -match 'no_encryption_key|passphrase') {
         Say 'This filesystem is encrypted: run again with -Encrypted, which asks for the passphrase once.'
     }
     foreach ($l in @($super -split "`n" | Select-Object -First 12)) { if ($l.Trim()) { Say "    $($l.TrimEnd())" } }
+    if ($super -match '(?m)^Devices:\s+(\d+)') {
+        $members, $given = [int]$Matches[1], @($source -split ';').Count
+        Say "    members: $members, given: $given"
+        if ($members -gt $given) {
+            Say "This filesystem has $members members, $given given: give all of them (-Partition 2,3 or -Image a.img,b.img); with one missing it reads degraded or not at all."
+        }
+    }
     $r = Invoke-Bcw @('list', $source)
     Record 'list' ($r.Code -eq 0) "exit $($r.Code), $(@($Utf8.GetString($r.Out) -split "`n" | Where-Object { $_ }).Count) entries at the top $(Fail-Text $r)"
     $r = Invoke-Bcw @('list', '-R', $source)
@@ -367,25 +396,32 @@ New-Item -ItemType Directory -Path $work | Out-Null
 $all = $true
 try {
     if ($SelfTest) {
-        foreach ($t in Get-ChildItem -LiteralPath (Join-Path $Here 'selftest') -Filter *.img) {
-            $tsv = [System.IO.Path]::ChangeExtension($t.FullName, '.tsv')
-            $keep = Join-Path $work ($t.BaseName + '.windows.tsv')
-            $all = (Test-Source "self-test $($t.Name)" $t.FullName $tsv $keep) -and $all
+        # one manifest a filesystem, ROW.tsv; its image ROW.img, or its members ROW-0.img, ROW-1.img, ...
+        $dir = Join-Path $Here 'selftest'
+        foreach ($tsv in Get-ChildItem -LiteralPath $dir -Filter *.tsv) {
+            $row = $tsv.BaseName
+            $imgs = @(Get-ChildItem -LiteralPath $dir -Filter *.img | Where-Object { $_.BaseName -cmatch ('^' + [regex]::Escape($row) + '(-\d+)?$') } |
+                Sort-Object Name | ForEach-Object { $_.FullName })
+            if (-not $imgs.Count) { Record "self-test $row" $false 'no image beside its manifest'; $all = $false; continue }
+            $all = (Test-Source "self-test $row" ($imgs -join ';') $tsv.FullName (Join-Path $work "$row.windows.tsv")) -and $all
         }
     } else {
         if ($Image) {
-            $source = (Resolve-Path -LiteralPath $Image).Path
+            $source = @($Image | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }) -join ';'
         } else {
             if (-not (Is-Admin)) { throw 'reading a disk needs an administrator: start PowerShell with "Run as administrator"' }
             if ($Disk -lt 0) {
                 Show-Disks
                 $Disk = [int](Read-Host 'Number of the disk with the bcachefs filesystem')
-                if ($Partition -lt 0) { $Partition = [int](Read-Host 'Its partition number (0: the whole disk, no partition table)') }
+                if (-not $Partition) {
+                    $Partition = Partition-List (Read-Host 'Its partition number; several for one filesystem on more than one, e.g. 2,3 (0: the whole disk, no partition table)')
+                }
             }
-            if ($Partition -lt 0) { $Partition = 0 }
+            $parts = [int[]]@(0)
+            if ($Partition) { $parts = Partition-List $Partition }
             $d = Get-Disk -Number $Disk
-            Say "Disk $Disk : $($d.FriendlyName), $($d.BusType), $($d.Size) bytes, $($d.PartitionStyle), partition $Partition"
-            $source = Disk-Path $Disk $Partition
+            Say "Disk $Disk : $($d.FriendlyName), $($d.BusType), $($d.Size) bytes, $($d.PartitionStyle), partition $($parts -join ',')"
+            $source = Disk-Path $Disk $parts
         }
         if ($Encrypted) {
             $secure = Read-Host 'Passphrase' -AsSecureString

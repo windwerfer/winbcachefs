@@ -7,7 +7,8 @@ real-windows-test.md (in this zip).
 Contents
   bcw.exe              winbcachefs's reader (bcw.exe version shows the commit it was built from)
   test-real.ps1        the test: run it in PowerShell as administrator
-  selftest\            two small bcachefs images and their Linux manifests: .\test-real.ps1 -SelfTest
+  selftest\            three small bcachefs filesystems (one on two image files) and their Linux
+                       manifests: .\test-real.ps1 -SelfTest
   linux\manifest.sh    on Linux, before: the manifest of your filesystem (read-only)
   SHA256SUMS           the sha256 of every file here
 
@@ -17,8 +18,12 @@ Short version
        Set-ExecutionPolicy -Scope Process Bypass
        Get-ChildItem -Recurse | Unblock-File
        .\test-real.ps1 -SelfTest
-       .\test-real.ps1 -Manifest .\ssd.tsv          (lists the disks and asks which)
+       .\test-real.ps1 -Manifest .\ssd.tsv          (lists the disks and asks which; several
+                                                     partitions of one filesystem: 2,3)
   3. Send back the bcw-result-*.txt files it writes.
+
+The test filesystems this repository makes are locked with the passphrase:  test-only passphrase
+(the whole string, with the space; see real-windows-test.md).
 
 WinFsp
   Not needed for this test: bcw.exe has no mount yet. For later:

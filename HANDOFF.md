@@ -15,12 +15,28 @@ in the kit; prepare the NVMe 4K test; the exact command for Thomas.
   dev-encrypted's. Proved: member 2 was p4 and is overwritten; the Windows run changed none of those 6 GiB
   (not the whole partitions).
 
+- **Item 2 (kit fixes):** `test-real.ps1`: `-Partition 2,3` (or typed `2,3`) passes the members as one `;` list,
+  `-Image a.img,b.img` too, and `-Manifest` compares the export as before; show-super's `Devices:` against the
+  members given, with a hint; `invalid_sb_layout`/`invalid_sb_magic` say "No bcachefs superblock on ...";
+  %TEMP% on a drive without a partition no longer throws (found by the harness, below). Self-test: one
+  filesystem per manifest, `ROW.img` or `ROW-N.img`; the kit adds the bundle's `multi-2dev` (two members).
+  Guide (EN/DE) and README: several partitions, the hint, the test passphrase `test-only passphrase`
+  (`PASSPHRASE` in corpus.py, the whole string with the space).
+- **How the kit script was tested:** PowerShell does not start under Wine 10 (7.7.1 and 7.4.22, portable zips,
+  both die in .NET start-up, exception 0x80131501), so not "under Wine" as briefed. Instead Linux PowerShell
+  7.4.22 (`/var/tmp/r2/pwshl`, from GitHub, sha256 checked) runs the kit's `test-real.ps1` with bcw.exe under
+  Wine through a wrapper (`/var/tmp/r2/harness/run.sh`, not in git: it stubs `Is-Admin`, CIM, `Get-Partition`,
+  `cmd` and the `\\?\` prefix). Self-test **21 of 21** (multi-2dev, names, v1.40-plain); `-Image` one member: the
+  members hint, list exit 4; `-Image zero.img`: the superblock hint; `-Image m0,m1 -Manifest`: 7 of 7, 0
+  differences; `Partition-List`: 5 accepted, 7 refused as meant (`harness/partlist.ps1`). Not tested: `Get-Disk`,
+  `-Disk/-Partition` on real disks (Windows only; the VM's kit-check.sh can, not run: no VM work this session).
+
 ## Open
 - W13 and MOUNT/PORT-3-2 have real-PC evidence too (a real USB reader, raw `\\.\HarddiskNPartitionM`, those
   6 GiB unchanged); the brief limited the rows, so they are unchanged. Proposal: flip W13 to partial or done.
 
 ## Next step
-Item 2 (kit fixes).
+Item 3 (NVMe preparation).
 
 # HANDOFF: session R1, the kit for the first test on a real Windows PC (2026-12-16)
 
