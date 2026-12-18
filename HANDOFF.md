@@ -1,14 +1,78 @@
-# HANDOFF: session merge1, upstream-trial merged with the hang fix, UPSTREAM 66f0d49 (2026-12-18, in progress)
+# HANDOFF: session merge1, upstream-trial merged with the hang fix, UPSTREAM 66f0d49 (2026-12-18)
 
-## State
-Worktree `/var/tmp/merge1/wt`, branch `upstream-merge` (from main c63f64e), merge of `upstream-trial` (b1cbfad) not
-committed yet. Conflicts resolved (both sides kept), series renumbered (TerminateProcess 0015, Cargo 0016), UPSTREAM
-bumped to 66f0d49, fresh `scripts/apply-patches.sh` = the hand-built clone (tree e449c98d…). Gates running:
-`/var/tmp/merge1/gates.sh`, logs `/var/tmp/merge1/logs/` (summary.txt).
+## Goal
+Brief c63f64e (owner, 2026-12-17: fix the Wine exit hang first, then merge and bump): merge `upstream-trial`
+(b1cbfad, upstream 66f0d49, v1.40.2) with main's hang fix (hang2), bump `UPSTREAM`, pass every gate, hostile 576/576.
+
+## Result, in plain words
+Done, on branch `upstream-merge` (worktree `/var/tmp/merge1/wt`); main and `upstream-trial` not moved. `UPSTREAM` is
+66f0d4964a367d006e91e6a592eef4785eec3de5. The series is 16 patches and applies cleanly to a fresh shallow clone of the
+pin. Both the superblock fix (0005) and the hang fix (0015, plus `settle()`'s `maybe_rcu_alloc::barrier()`, still at
+`crates/bcw/src/engine.rs:59` and compiling against 66f0d49) are in. Every gate passes. The hostile corpus is
+**576 of 576 clean**: the one hang the trial had is gone with the hang fix. No conflict needed a design choice. One
+tool bug came up and is fixed in its own commit: `scripts/corpus/build-writer.sh` left a fresh clone empty when the
+pin is upstream's tip (as it is now).
+
+## Conflict resolutions
+- `HANDOFF.md`, `log/devlog.md`: both sides kept; HANDOFF newest on top (hang2, hang1, up1b, up1), devlog by date.
+- `docs/agents/layout.md`: one text for the new numbering (0005 superblock fix, 0006 hooks, 0007..0015 windows_user).
+- `patches/…Cargo…`: only the `From <sha>` line differed; the trial's content, re-exported.
+- Merged without conflict, and checked: `crates/bcw/src/main.rs` (main's `process::exit`), `engine.rs` (both sides),
+  `scorecard/hostile-results.toml` (the trial's 575 replaced by this run's 576).
+
+## The series (UPSTREAM 66f0d49)
+0001 linux_user sys module · 0002 percpu reserve/commit · 0003 percpu slot without the lock · 0004 journal replay
+layout (G25) · **0005 sb/io repair() walks only the sections that fit** · 0006 select os/windows_user · 0007 skeleton ·
+0008 RCU · 0009 futex, clocks, memory, thread ids · 0010 block backend · 0011 decompression · 0012 bcachefs_init from
+the CRT · 0013 passphrase · 0014 raw disks · **0015 end the process with TerminateProcess** · 0016 Cargo and lockfile.
+0015 applied unchanged on 66f0d49 (same blobs as main's 0014). Docs renumbered: layout.md, dependencies.md,
+upstream-update.md, wine-exit-hang.md, development.md, gaps.md G18, scorecard PORT-0-3 and PORT-3-2.
+Fresh `scripts/apply-patches.sh` (shallow fetch from GitHub) gives tree e449c98d…, the same as the hand-built clone
+the gates used.
+
+## Verify (Wine 10.0, dev container, 4 CPUs; next to hang2's and up1b's)
+| Check | up1b (trial) | hang2 (main) | merge1 |
+|---|---|---|---|
+| `cargo xtask ci` | ok | exit 0 | exit 0 (before each commit) |
+| `cargo xtask verify` | fails only hostile_clean 575 | ok, kit 33/33, 15 patches | ok, kit 33/33, floors 19 met by 25 results, 16 patches |
+| windows-gnu `cargo check` | ok | | ok |
+| `port-tests.sh native -p bcachefs-kernel` | 142 + 7 | not run | 142 + 7 doctests |
+| `port-tests.sh wine` | 165 + console | 162/3 ignored + 28, console | 166 passed, 3 ignored, console ok |
+| hang2's test `exit_while_threads_free_never_faults` | (not there) | ok (100 exits) | ok, in the Wine run, gate's prefix |
+| `bcw`, `bcw-wine` | 12 + 12 | 12 + 12 | rc 0, 12 + 12 |
+| `rcu` | 9 | not run | rc 0 |
+| corpus | 20658/20658, 18 images | not run | **20658/20658, 18 images** (after the writer fix; first run 16 images, 2 rows blocked) |
+| hostile, corpus.py runner, gate's prefix | 575 clean, 1 hang | 576/576 | **576/576 clean, 0 crash, 0 hang**, 2034 s |
+| `repro.sh 600` zstd-f03, `warn+heap,warn+sync` | | new 0 faults, 0 skips | **0 faults, 0 skips**, 1200 × exit 0, private prefix |
+| `cargo xtask unsafe-report` | | 157 | 157 (`os/windows_user/process.rs:19` the one new site since 11c35f7) |
+
+bcw.exe measured: `/var/tmp/merge1/target/x86_64-pc-windows-gnu/release/bcw.exe`, sha256 64fffe6e…, built by the corpus
+step from this tree. Oracle: up1b's pure upstream build at 66f0d49 (`/var/tmp/up1/oracle-target`, `version` 1.40.2).
+Not run: `scripts/verify.sh 1` as one command (its steps were run one by one by `/var/tmp/merge1/gates.sh`, because
+its first `xtask verify` would have stopped on the trial's recorded 575); fuzz; the Windows CI jobs; real devices,
+VM. Logs: `/var/tmp/merge1/logs/` (summary.txt has every step's rc and time).
+
+## Decisions
+- `build-writer.sh` fixed (49c1fc3) instead of building the writer by hand: `verify.sh 1` runs it, so with the new pin
+  the gate itself would have blocked the lz4 and gzip rows. Shown to work from an empty `BCW_WRITER_SRC`.
+- `upstream-trial.md` and the measured-effort section of upstream-update.md keep the trial's numbers: they record
+  that session. Dated records elsewhere (winvm.md, older gaps entries, ROADMAP session rows) keep theirs.
+
+## For the owner
+- The "Target: bcachefs-tools at 11c35f7" status lines of the contracts (and ROADMAP, architecture, parity,
+  hardening, performance) still name the old pin. up1b said they follow with a `decisions.md` entry, which needs you
+  (AGENTS 5). Recommendation: a short entry "pin 66f0d49, format unchanged 0.14..1.40", then one session updates
+  every Target line.
+- Patch 0005 is still the second upstream bug to report with 0004 (G18), whenever you decide to contact upstream.
+- The Windows CI jobs will be the first real-Windows run of patch 0015's test on 66f0d49 (not seen; nothing pushed).
+
+## Commits
+70ed7d9 (the merge), 49c1fc3 (build-writer), and this records commit. Uncommitted: nothing.
 
 ## Exact next step
-Read `/var/tmp/merge1/logs/summary.txt`; if every step is rc=0 and hostile is 576 of 576, commit the merge
-(path-limited), then the records.
+Manager: check `upstream-merge`, then fast-forward main to it (`git merge --ff-only upstream-merge` on main). Thomas:
+push; watch `port-windows`. Then remove the worktree (`git worktree remove /var/tmp/merge1/wt`) and decide the Target
+lines above.
 
 # HANDOFF: session hang2, the Wine exit hang fixed: TerminateProcess and a complete settle() (2026-12-18)
 
