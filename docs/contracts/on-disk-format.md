@@ -6,7 +6,7 @@ Which bcachefs on-disk versions and features winbcachefs reads. We write no form
 is upstream's `fs/`, so the supported set is **exactly what `fs/` at the pinned SHA accepts**. This
 file records that set, the policy around it, and how a pin bump is handled.
 
-## What is supported (verified at 11c35f7)
+## What is supported (verified at 11c35f7 and 66f0d49)
 
 - `MetadataVersion::MIN` = **0.14** `btree_ptr_sectors_written` (`fs/format.rs`, "the oldest version
   this one reads").
@@ -67,3 +67,4 @@ git -C bcachefs-tools log -1 --format='%H %cs'
 | 2026-12-05 | major | First version: supported range 0.14–1.40 at upstream 11c35f7, milestone table, pin-bump policy |
 | 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
+| 2026-12-18 | minor | Heading: supported set verified at 11c35f7 and 66f0d49 (owner's decision 2026-12-18) |

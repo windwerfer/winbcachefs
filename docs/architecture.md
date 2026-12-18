@@ -14,7 +14,7 @@ What exists on `main` today.
   `cargo check` for `x86_64-pc-windows-gnu` with stubs; the `bcachefs` CLI does not build (G1). Besides
   that, the repository is the control plane: agent rules ([AGENTS.md](../AGENTS.md)),
   decisions, glossary, run scripts, an `xtask` crate (CI gate, hygiene checks, unsafe report,
-  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04); `scripts/apply-patches.sh` rebuilds
+  generated scorecard) and CI. `bcachefs-tools/` is a gitignored clone at the commit that `UPSTREAM` records; `scripts/apply-patches.sh` rebuilds
   it from `UPSTREAM` + `patches/`, and CI's port jobs run on that.
 - **Upstream shape** (read at the pin): `fs/` ~192k lines of Rust, `os/` ~169k lines across the
   kernel and userspace ports and vendored code, `src/` ~28k lines of the `bcachefs` command line.
