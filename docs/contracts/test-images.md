@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-14 · **Change:** minor (the bundle: images and recorded answers for a run on Windows) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -212,3 +212,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-13 | minor | Wording: other projects are no longer named (decision 2026-12-13, the cleanup plan) |
 | 2026-12-14 | minor | Real devices: the NVMe test drive, only when named, never recorded (decision 2026-12-14) |
 | 2026-12-14 | minor | The bundle: the images with the Linux programs' recorded answers, for a run on Windows (decision 2026-12-14) |
+| 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |

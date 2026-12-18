@@ -1,6 +1,6 @@
 # Code-quality contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (rule 2: upstream edits live in the opening patches, not in 0001 alone) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** frozen
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** frozen
 
 ## The owner's direction (2026-12-06, verbatim)
 
@@ -68,5 +68,6 @@ comment earn its line; could a reader find the reason for every workaround. A "n
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
 | 2026-12-13 | minor | Rule 2: edits to upstream files live in the patches that open the series, one subject each (was: all in patch 0001) |
 | 2026-12-06 | major | First version: the owner's direction, the shortcut list, the better-design exception, the comment rule |

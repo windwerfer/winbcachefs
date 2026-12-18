@@ -1,6 +1,6 @@
 # Windows semantics contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-06 · **Change:** minor (export: holes, sparse output and the output limit) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft, owner review needed before freezing
+> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft, owner review needed before freezing
 
 How a bcachefs file tree is presented to Windows. It applies to the image reader's export and to the
 WinFsp mount (phase 2); the engine underneath never changes. This is the part of the project most
@@ -68,3 +68,4 @@ written reason. Until those images exist, MNT-2 and MNT-5 stay `missing` in the 
 |---|---|---|
 | 2026-12-05 | major | First draft: name, case and metadata mapping, with the open questions listed |
 | 2026-12-06 | minor | Export: holes written sparse where the host can, an output limit with exit 8 (decision 2026-12-06) |
+| 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |

@@ -488,3 +488,16 @@ On the owner's decisions (Thomas, 2026-12-16 22:03 CET, brief `prompts/r3.md`):
    (`scripts/real/harness/`), PowerShell for Linux is pinned (version and sha256) in the dev container, and the
    harness runs in `cargo xtask verify`, which says why when it skips. Its stubs and what stays untested:
    [real-windows-test](../real-windows-test.md), "How the kit is tested here".
+
+## 2026-12-18 (adopted, owner): pin 66f0d49, format unchanged 0.14..1.40
+
+On the owner's decision (Thomas, 2026-12-18 20:42 CET, brief `prompts/targets1.md`): this entry and the update of
+the status lines' Target to the new pin are approved. `UPSTREAM` moved from `11c35f7` (2026-12-04) to `66f0d49`
+(66f0d4964a367d006e91e6a592eef4785eec3de5, upstream v1.40.2, 2026-12-15) with the merge of `upstream-trial` (session
+merge1, 70ed7d9). The supported on-disk range stays **0.14 to 1.40**: `MetadataVersion::MIN` is still
+`btree_ptr_sectors_written` and `CURRENT` still `inline_data_csum` at both pins
+([upstream-update](upstream-update.md#measured-effort-11c35f7-to-66f0d49), row "Format"), so the
+[on-disk-format](../contracts/on-disk-format.md) contract's numbers and milestone table do not change. The status
+lines of ROADMAP, architecture, parity, hardening, performance and the contracts say "Target: bcachefs-tools at
+66f0d49 (2026-12-15)"; dated records that name 11c35f7 keep it. The pin of the 2026-12-05 entry ("today `11c35f7`")
+is the one `UPSTREAM` records.

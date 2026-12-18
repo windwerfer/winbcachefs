@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-13 · **Change:** minor (read-only for good: write support not planned) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -113,3 +113,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-13 | minor | Block devices that Wine opens as files (decision 2026-12-13) |
 | 2026-12-13 | minor | The passphrase prompt is real; no keyring (decision 2026-12-13) |
 | 2026-12-13 | minor | Rule 3: read-only without an end date; write support is not planned (decision 2026-12-13, the cleanup plan) |
+| 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
