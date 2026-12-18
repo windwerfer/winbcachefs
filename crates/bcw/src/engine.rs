@@ -49,11 +49,13 @@ fn process_init() {
 
 static INIT: Once = Once::new();
 
-/// Before the process leaves: the RCU callbacks queued so far have run, so
-/// the callback thread is not freeing memory when the process ends it
-/// (docs/agents/wine-exit.md).
+/// Before the process leaves: the frees the last Fs drop deferred have run
+/// (maybe_rcu_alloc's work, which drops the Fs itself), then the RCU
+/// callbacks those queued, so the engine is not freeing memory when the
+/// process ends its threads (docs/agents/wine-exit.md, wine-exit-hang.md).
 pub fn settle() {
     if INIT.is_completed() {
+        bcachefs_kernel::util::maybe_rcu_alloc::barrier();
         GraceDomain::RCU.barrier();
     }
 }
