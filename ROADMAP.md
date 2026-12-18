@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC (2026-12-16) it lists, reads and exports the SD card's filesystems, the encrypted one included ([results](docs/real-windows-results.md)); alpha still needs W1 and W5–W8 there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-17 · **Change:** minor (session sonar1) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-17 · **Change:** minor (sessions up1, up1b) · **Target:** bcachefs-tools at 11c35f7 (2026-12-04), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -107,6 +107,8 @@ UTC, and for 2026-12-06 the [devlog](log/devlog.md), which gives minutes, not se
 | r3 | 2026-12-16 | 22:28:02-22:39:14 | 11 | W13 partial; v1.37-empty and unclean in the kit's self-test (33 checks); stopped by the watchdog; from the brief's commit to the records' |
 | r3b | 2026-12-17 | 04:52:56-05:09:28 | 17 | the kit's harness in git and in `cargo xtask verify`; pwsh for the container staged (`.devcontainer/` write refused); the kit with the NVMe manifests; from the brief's commit to the kit rebuild |
 | sonar1 | 2026-12-17 | 05:36:42-06:08:33 | 31 | SonarCloud gate: S2612 scoped (e10); Python coverage report (stdlib pycover) and tests, Python 61% -> 89%; from the brief's commit to the records' |
+| up1 | 2026-12-17 | 06:50:48-06:55:16 | 4 | the series rebased on upstream 66f0d49 (branch upstream-trial); stopped by the watchdog; its clone shows only the replay of resolutions made elsewhere; from the brief's commit to the records' |
+| up1b | 2026-12-17 | 09:11:18-12:10:11 | 178 | the trial built and tested on 66f0d49: 4 adaptations, new patch 0005 for an upstream regression, all pass but a pre-existing Wine exit hang in the hostile corpus; UPSTREAM not bumped; the update procedure; from the brief's commit to the records' |
 
 ## Progress log
 

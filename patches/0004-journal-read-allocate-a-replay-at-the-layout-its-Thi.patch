@@ -1,4 +1,4 @@
-From 4d5821b78455844386f997e0616f80251d2fa528 Mon Sep 17 00:00:00 2001
+From 52eb6b1fbffe86444fc8bbabd768243d53b89dfb Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 15 Dec 2026 17:33:04 +0100
 Subject: [PATCH] journal/read: allocate a replay at the layout its ThinBox
@@ -25,17 +25,17 @@ the only mismatches.
  1 file changed, 12 insertions(+), 7 deletions(-)
 
 diff --git a/fs/journal/read.rs b/fs/journal/read.rs
-index 9ad4819..1f30dc2 100644
+index d5693770f..1b0cf00c1 100644
 --- a/fs/journal/read.rs
 +++ b/fs/journal/read.rs
-@@ -21,14 +21,14 @@ use crate::os::kernel::local_clock;
+@@ -23,14 +23,14 @@ use crate::os::kernel::local_clock;
  use crate::os::workqueue::Queue;
  use crate::sb::{members::{sb_member, DevIoRef, DevReadRefKind}, members_format::MemberErrorType};
  use crate::types::{GenRadix, Le32};
 -use crate::util::alloc::{kvzalloc, AllocError, Flags, Vec};
 +use crate::util::alloc::{AllocError, Flags, Vec};
  use crate::util::par::{self, Backend};
- use crate::util::thin::ThinBox;
+ use crate::util::thin::{ThinBox, ThinRef};
 -use crate::util::vstructs::{cast_plain, cast_plain_mut, UnvalidatedWalk, Head, SelfSized, Unvalidated};
 +use crate::util::vstructs::{cast_plain, cast_plain_mut, UnvalidatedWalk, Head, SelfSized, Unsized, Unvalidated};
  use crate::util::{DateTime, Printbuf, ToText};
@@ -46,7 +46,7 @@ index 9ad4819..1f30dc2 100644
  
  pub use crate::format::JsetEntryType;
  
-@@ -84,11 +84,16 @@ impl JournalReplay {
+@@ -86,11 +86,16 @@ impl JournalReplay {
      /// A replay of jset @j, read with checksum @csum_good: no ptrs yet - its
      /// fields zeroed are that.
      fn alloc(fs: &Fs, j: &[u8], csum_good: bool) -> Result<Replay, BchError> {

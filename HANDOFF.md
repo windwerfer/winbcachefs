@@ -1,3 +1,15 @@
+# HANDOFF: session merge1, upstream-trial merged with the hang fix, UPSTREAM 66f0d49 (2026-12-18, in progress)
+
+## State
+Worktree `/var/tmp/merge1/wt`, branch `upstream-merge` (from main c63f64e), merge of `upstream-trial` (b1cbfad) not
+committed yet. Conflicts resolved (both sides kept), series renumbered (TerminateProcess 0015, Cargo 0016), UPSTREAM
+bumped to 66f0d49, fresh `scripts/apply-patches.sh` = the hand-built clone (tree e449c98d…). Gates running:
+`/var/tmp/merge1/gates.sh`, logs `/var/tmp/merge1/logs/` (summary.txt).
+
+## Exact next step
+Read `/var/tmp/merge1/logs/summary.txt`; if every step is rc=0 and hostile is 576 of 576, commit the merge
+(path-limited), then the records.
+
 # HANDOFF: session hang2, the Wine exit hang fixed: TerminateProcess and a complete settle() (2026-12-18)
 
 ## Goal
@@ -145,6 +157,109 @@ Logs, dumps, the three experiment builds and Wine's sources are under `/var/tmp/
 The owner picks a fix. Then a session implements it in `os/windows_user` plus bcw's `main()`, with a regression test
 that fails before the fix: a child-process test like `exit_tests.rs` under `WINEDEBUG=warn+heap`, and
 `scripts/wine-exit/repro.sh 600` at 0 faults and 0 skips. Then the hostile run on main.
+# HANDOFF: session up1b, the upstream trial built and tested (2026-12-17)
+
+## Goal
+Brief 5074288 (continues up1, 69474d5): items 2-4 of the trial: build and test the series on upstream master
+66f0d49 (v1.40.2, 2026-12-15), bump `UPSTREAM` on the branch only if everything passes, write the update procedure.
+
+## Result, in plain words
+The series works on the newest upstream after four small adaptations and one new bug-fix patch. Every build and
+test passes there, except that the hostile corpus ends with 1 hang in 576 (floor 0). That hang is not from the
+update: main's own bcw.exe hangs the same way, at the same rate, on the same images (a page fault inside Wine at
+process exit, after bcw's work is done). By the brief's rule `UPSTREAM` was **not** bumped: it still names 11c35f7.
+On-disk format unchanged (0.14 to 1.40 at both), so W1 and the real-Windows kit's images and manifests stay valid.
+
+## Done (branch `upstream-trial`, not merged, not pushed)
+- 73b920d: Windows build. Upstream moved saving a stack into a shared `os/stacktrace.rs` and fs/ takes zlib's
+  constants from `os::compress`; windows_user follows linux_user in both, folded into the skeleton patch.
+- 40f594a: crates/bcw on upstream's changed engine API (OptsGiven, `SbFieldTypes`, `Errno`, `DirEmit`/`DType`,
+  subvol u32); bcw and fuzz repeat upstream's new `funty` patch (num-traits' is gone), locks equal to the engine's
+  for every shared package; root `Cargo.toml` excludes `bcachefs-tools` (cargo otherwise took fs/ as a member of
+  our workspace once bcw-core was loaded, and fs/ now inherits `[workspace.dependencies]`).
+- 33d9eb5: **new patch 0005 `sb/io: repair() walks only the sections that fit`**. The hostile corpus found 3
+  panics: since upstream efb9417c8 (2026-12-06) a read repairs the superblock before validate() checks section
+  extents; a section longer than the superblock panics (pure upstream `show-super` dumps core on the same image;
+  main's bcw.exe refuses it). Test `sb::io::tests::section_past_the_end` fails without the change. Old 0005..0014
+  are now 0006..0015 (layout.md, dependencies.md follow). G18 lists it.
+- This commit: records; `docs/agents/upstream-update.md` (the procedure, measured effort, what will conflict
+  again); `docs/agents/upstream-trial.md` (every step, failure, class, fix).
+
+## Tested here (dev container, Wine 10.0), on 66f0d49 + 15 patches
+Linux and windows-gnu `cargo check`; native 142 + 7 doctests; Wine 165 + console test; bcw 12, bcw-wine 12, fuzz
+clippy; RCU models 9; pure-upstream oracle and writer (+ writer-fix.patch, G6 still upstream) built at 66f0d49;
+corpus on fresh images 20658 of 20658 (18 images; `scorecard/corpus-results.toml` unchanged); fresh clone at
+66f0d49 + patches = the clone's tree; `cargo xtask ci` ok. Hostile: first run 3 crashes (the bug above, fixed);
+after the fix 0 crashes, 3 hangs; their two rows rerun idle: 1 hang (`scorecard/hostile-results.toml` on the
+branch: 575 clean, 1 hang, committed as measured). Hang measured: harness loop on one variant, new bcw.exe 3 in
+75, main's 4 in 74; main's bcw.exe on the two rows: 1 in 64. Not tested: real devices, the VM, a real PC.
+
+## Decisions
+- Fixed the upstream regression as a patch in the upstream-edit group (precedent: 0004, G18), commit message
+  written to be sent unchanged. Not reported upstream (AGENTS 7).
+- `UPSTREAM` not bumped (the brief's rule), though the remaining failure is pre-existing. Hostile rows not rerun
+  further: rerunning until clean would hide the hang.
+- Contracts and the "Target" status lines still say 11c35f7: changing a contract needs a decisions.md entry.
+- `os/iattr.rs` (30c91c19f) not mirrored: no userspace caller yet; listed as the next likely break.
+
+## For Thomas (decide)
+1. **Merge `upstream-trial` or not.** If yes: allow the `UPSTREAM` bump despite the hostile hang (it is
+   pre-existing), or first have the hang fixed on main. The bump: `UPSTREAM` sha 66f0d4964a367d006e91e6a592eef4785eec3de5,
+   short 66f0d49, date 2026-12-15, then `scripts/export-patches.sh` (no diff expected) and `cargo xtask verify`;
+   then contracts' Target lines with a decisions.md entry, `scripts/verify.sh 1`.
+2. **Main's hostile gate is flaky today:** main's bcw.exe hangs at Wine exit on some zstd variants (new gap
+   candidate, beside wine-exit.md's -9 case). Worth its own session.
+3. Patch 0005 is a second upstream bug to report with 0004 (G18), when you decide to contact upstream.
+4. The canary builds only the engine for windows-gnu; it would not have caught the front-end, lock and hostile
+   failures (upstream-update.md, "What will conflict again").
+
+## Verify
+On the branch: `cargo xtask ci` ok; `cargo xtask verify` fails on one check only: `hostile_clean` 575, floor 576 (the
+Wine exit hang above); kit harness 33 of 33, floors otherwise met. Main: `cargo xtask
+verify` at the end of the session (main's checkout and `bcachefs-tools/` untouched; only read).
+
+## Commits
+73b920d, 40f594a, 33d9eb5, ddf3d7c (HANDOFF in progress), and the records commit. Uncommitted: nothing.
+Worktree `/var/tmp/up1/wt` removed after the records' commit (the branch holds everything; its clone is
+rebuilt from `patches/` as upstream-update.md step 5 shows). Logs, oracle, writer and corpus stay under `/var/tmp/up1/`.
+
+## Exact next step
+Thomas: decision 1. If merged: the bump commands above, then a full `scripts/verify.sh 1`.
+
+# HANDOFF: session up1, trial update of the series to upstream master (2026-12-17, watchdog stop)
+
+## Goal
+Brief 69474d5: measure how hard it is to move the series to the newest upstream; record the procedure. Not a merge.
+
+## State
+- Branch `upstream-trial` (from main 69474d5), worktree **`/var/tmp/up1/wt`** with its own clone
+  `/var/tmp/up1/wt/bcachefs-tools` (branch `windows-user` = new base + 14 patches). Main's checkout and
+  `bcachefs-tools/` are untouched (only a `git fetch` of origin master into main's clone; it stays at the pin).
+- New base: upstream master `66f0d4964a367d006e91e6a592eef4785eec3de5` ("v1.40.2", 2026-12-15), still the newest
+  on 2026-12-17: 546 commits, 507 files past the pin 11c35f7.
+- **Item 1 done (9555ff2):** the series applies on the new base and `patches/` is regenerated from it. 8 clean,
+  0001/0005 merged by 3-way, 0002/0004/0014 by hand, 0003 redesigned (upstream's percpu has unbounded slots in an
+  RCU array; our per-slot free flag is now a leaked `&'static AtomicBool` per slot, no lock in `Slot::drop`).
+  G25 is still unfixed upstream. Lock delta identical to the old series' (RUSTSEC bumps redone). Per patch:
+  `docs/agents/upstream-trial.md`.
+- `UPSTREAM` on the branch still names 11c35f7, so `scripts/apply-patches.sh` on the branch is inconsistent with
+  `patches/` until item 3. Expected.
+- **Not run yet:** no build or test on the new base (item 2), no gates on the branch.
+
+## Uncommitted
+Nothing on the branch besides this records commit. Not stashed anywhere.
+
+## Exact next step
+In `/var/tmp/up1/wt` (`CARGO_TARGET_DIR=/var/tmp/up1/target`): item 2. `cd bcachefs-tools && cargo check -p
+bcachefs-kernel` (Linux), then `cargo check --target x86_64-pc-windows-gnu -p bcachefs-kernel`; expect
+os/windows_user to need upstream's new os items (e.g. sched's `memalloc_flags_save/restore`, `ThreadRef`) and
+`cargo xtask reused 11c35f7 66f0d49`. Then the Linux oracle, `scripts/port-tests.sh wine`, `cargo xtask ci`,
+`cargo xtask verify`; record each failure in upstream-trial.md as "upstream changed" vs "our patch adapted";
+on-disk version check. Then item 3 (UPSTREAM) and item 4 (docs/agents/upstream-update.md, ROADMAP sessions row).
+At the end: switch to main, `cargo xtask verify` there, `git worktree remove` only once the branch is committed.
+
+## For Thomas
+Nothing to decide yet; do not merge `upstream-trial` (unbuilt). No push, no device, no VM, no sudo.
 
 # HANDOFF: session sonar1, the SonarCloud new-code gate: S2612 scoped, Python coverage (2026-12-17)
 

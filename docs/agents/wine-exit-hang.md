@@ -176,13 +176,14 @@ Both options, as the owner decided (2026-12-18):
 - **A (79527f8):** `bcw::engine::settle()` calls `util::maybe_rcu_alloc::barrier()`, then the RCU barrier it had. bcw
   code only. Upstream's `linux_user` kthread/workqueue code is unchanged, so A's remaining gap (workers still starting)
   stays open; B makes it harmless.
-- **B (fcf740a):** patch 0014 (`windows_user: end the process with TerminateProcess`; the Cargo patch is now 0015)
+- **B (fcf740a):** patch 0014, since the merge with the upstream update patch 0015 (`windows_user: end the process with
+  TerminateProcess`; the Cargo patch is now 0016)
   adds `os/windows_user/process.rs`: `exit(code)` flushes std's stdout and stderr, then calls
   `TerminateProcess(GetCurrentProcess(), code)`. If that call returns, it falls back to `std::process::exit`. One new
   FFI `unsafe` site (`process.rs:19`, unsafe report total 157). bcw's `main()` calls it on Windows for its one exit
   path. The module constructor's start-up failure path (`module.rs`, exit 1 before `main()`) is unchanged.
 
-**The regression test**, `os::exit_tests::exit_while_threads_free_never_faults` (patch 0014). hang1's sketch,
+**The regression test**, `os::exit_tests::exit_while_threads_free_never_faults` (patch 0015). hang1's sketch,
 "threads keep freeing large blocks while the child ends", did not fail before the fix. Every exit then skipped a held
 lock, but none faulted in more than 400 runs: blocks freed at random are rarely neighbours of the exiting thread's blocks, and
 the ring above holds back the first 1024 frees. The test copies the shape of bcw's teardown instead. The main thread

@@ -25,7 +25,7 @@ target = "Hook in fs/mod.rs selecting os/windows_user (upstream has the cfg_attr
 status = "done"
 phase = 0
 gap = "G1"
-note = "fs/mod.rs: two cfg_attr lines (patch 0004; 0001-0004 hold every edit to an existing upstream file); with the Cargo tables of the last patch +139/-62 lines in 19 upstream files (+49/-16 Cargo.lock; 0001-0004 alone +103/-44 in 16), measured 2026-12-13, listed in G1"
+note = "fs/mod.rs: two cfg_attr lines (patch 0006; 0001-0006 hold every edit to an existing upstream file); with the Cargo tables of the last patch +139/-62 lines in 19 upstream files (+49/-16 Cargo.lock; the then 0001-0004 alone +103/-44 in 16), measured 2026-12-13 at 11c35f7, listed in G1"
 
 [[item]]
 id = "PORT-0-4"
@@ -81,7 +81,7 @@ target = "Block device: raw Windows disks (PhysicalDriveN), read-only"
 status = "partial"
 phase = 3
 gap = "G4"
-note = "patch 0013: opened for reading, size and sector size by IOCTL, whole sectors through an aligned bounce buffer (test reads_whole_sectors_for_any_range); Windows 11 VM, session R1 (2026-12-16): \\\\.\\PhysicalDrive1 and \\\\.\\Harddisk2Partition1 on read-only QEMU USB disks equal their Linux manifests; not yet on a real PC"
+note = "patch 0014: opened for reading, size and sector size by IOCTL, whole sectors through an aligned bounce buffer (test reads_whole_sectors_for_any_range); Windows 11 VM, session R1 (2026-12-16): \\\\.\\PhysicalDrive1 and \\\\.\\Harddisk2Partition1 on read-only QEMU USB disks equal their Linux manifests; not yet on a real PC"
 
 [[item]]
 id = "PORT-1-5"

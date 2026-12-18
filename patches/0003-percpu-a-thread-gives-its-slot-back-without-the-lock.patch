@@ -1,4 +1,4 @@
-From f1cd4f95a2d17bbd69662a6f08c0c02f019cd63d Mon Sep 17 00:00:00 2001
+From 6048d61edffe74d60f52720c9051ddc56bca2e2a Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 23:07:57 +0100
 Subject: [PATCH] percpu: a thread gives its slot back without the lock
@@ -12,80 +12,106 @@ A flag per slot instead, which the destructor sets and thread_init() takes,
 under the lock as before. A thread that exits also no longer waits for an
 allocation zeroing its copies.
 ---
- os/linux_user/percpu.rs | 26 ++++++++++++++------------
- 1 file changed, 14 insertions(+), 12 deletions(-)
+ os/linux_user/percpu.rs | 39 +++++++++++++++++++++++----------------
+ 1 file changed, 23 insertions(+), 16 deletions(-)
 
 diff --git a/os/linux_user/percpu.rs b/os/linux_user/percpu.rs
-index 827041f..ac79bfc 100644
+index 1e1dca458..7022607c2 100644
 --- a/os/linux_user/percpu.rs
 +++ b/os/linux_user/percpu.rs
-@@ -70,7 +70,7 @@ use core::ffi::{c_uint, c_void};
+@@ -71,7 +71,7 @@ use core::ffi::{c_uint, c_void};
  use core::marker::PhantomData;
  use core::mem::{align_of, size_of, ManuallyDrop, MaybeUninit};
  use core::ptr::{self, NonNull};
--use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
- use std::sync::{Mutex, MutexGuard};
+-use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
++use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
  
  use crate::c;
-@@ -142,6 +142,16 @@ const CHUNK_SIZE: usize = if size_of::<usize>() > 4 { 256 << 20 } else { 8 << 20
+ use crate::locking::{ByteLock, Locked, MemallocFlags};
+@@ -144,15 +144,16 @@ const CHUNK_SIZE: usize = if size_of::<usize>() > 4 { 256 << 20 } else { 8 << 20
+ /*
+  * The thread's slot, given back when the thread exits: Rust runs its
+  * destructor then, for every thread, however it was made. Only thread_init()
+- * touches it; my_chunk() is MY_CHUNK alone.
++ * touches it; my_chunk() is MY_CHUNK alone. What it holds is the slot's flag
++ * in State's slot_free.
+  */
+-struct Slot(Cell<Option<usize>>);
++struct Slot(Cell<Option<&'static AtomicBool>>);
  
- static CHUNKS: [AtomicPtr<u8>; MAX_CPUS] = [const { AtomicPtr::new(ptr::null_mut()) }; MAX_CPUS];
- 
-+/*
-+ * Slots whose thread has exited. A slot is a CPU, not a thread: its chunk
-+ * stays mapped and published, and what the old thread left in it - counter
-+ * contributions, freelists - carries on for whichever thread takes the
-+ * slot next, as a CPU's percpu state does across the tasks that run on it.
-+ *
-+ * Not under STATE's lock: at exit, its holder may be gone before Slot drops.
-+ */
-+static SLOT_FREE: [AtomicBool; MAX_CPUS] = [const { AtomicBool::new(false) }; MAX_CPUS];
-+
- /* include/linux/cpumask.h's possible CPUs */
- #[unsafe(no_mangle)]
- #[allow(non_upper_case_globals)]
-@@ -157,8 +167,8 @@ struct Slot(Cell<Option<usize>>);
  impl Drop for Slot {
      fn drop(&mut self) {
-         if let Some(id) = self.0.take() {
--            lock().free_slots.push(id);
+-        if let Some(id) = self.0.take() {
+-            STATE.lock().free_slots.push(id);
++        if let Some(free) = self.0.take() {
              MY_CHUNK.set(ptr::null_mut());
-+            SLOT_FREE[id].store(true, Ordering::Release);
++            free.store(true, Ordering::Release);
          }
      }
  }
-@@ -180,13 +190,6 @@ struct DynamicInit {
- }
+@@ -175,12 +176,16 @@ struct DynamicInit {
  
  struct State {
--    /*
+     /*
 -     * Slots whose thread has exited. A slot is a CPU, not a thread: its chunk
 -     * stays mapped and published, and what the old thread left in it - counter
 -     * contributions, freelists - carries on for whichever thread takes the
 -     * slot next, as a CPU's percpu state does across the tasks that run on it.
--     */
++     * Each slot's flag, by slot: set when its thread has exited. A slot is a
++     * CPU, not a thread: its chunk stays mapped and published, and what the
++     * old thread left in it - counter contributions, freelists - carries on
++     * for whichever thread takes the slot next, as a CPU's percpu state does
++     * across the tasks that run on it.
++     *
++     * The flags themselves aren't under the lock: at exit, its holder may be
++     * gone before Slot drops. Never freed, as the chunks aren't.
+      */
 -    free_slots:    Vec<usize>,
++    slot_free:     Vec<&'static AtomicBool>,
      free_runs:     Vec<FreeRun>,
      dynamic_inits: Vec<DynamicInit>,
      dynamic_used:  usize,
-@@ -206,7 +209,6 @@ struct State {
- unsafe impl Send for State {}
+@@ -201,7 +206,7 @@ unsafe impl Send for State {}
  
- static STATE: Mutex<State> = Mutex::new(State {
+ /* Published: each slot's chunk, by slot */
+ static STATE: Locked<ByteLock, State, RcuArray<AtomicPtr<u8>>> = Locked::new_const(State {
 -    free_slots:    Vec::new(),
++    slot_free:     Vec::new(),
      free_runs:     Vec::new(),
      dynamic_inits: Vec::new(),
      dynamic_used:  GRAIN,
-@@ -289,9 +291,9 @@ pub(crate) fn thread_init() {
+@@ -251,9 +256,9 @@ unsafe fn this_cpu_ptr<T>(pcp: *mut T, _g: &impl Pinned) -> *mut T {
+  * destructor touches percpu memory, would take a slot after MY_SLOT is gone:
+  * the slot's never given back. Nothing does, so far.
+  */
+-fn claim_slot(id: usize, chunk: *mut u8) {
++fn claim_slot(free: &'static AtomicBool, chunk: *mut u8) {
+     MY_CHUNK.set(chunk);
+-    let _ = MY_SLOT.try_with(|s| s.0.set(Some(id)));
++    let _ = MY_SLOT.try_with(|s| s.0.set(Some(free)));
+ }
+ 
+ /*
+@@ -285,9 +290,9 @@ pub(crate) fn thread_init() {
+ 
+     let mut s = STATE.lock();
+ 
+-    if let Some(id) = s.free_slots.pop() {
++    if let Some(id) = s.slot_free.iter().position(|free| free.swap(false, Ordering::Acquire)) {
+         /* Already published and initialized - it carries on as it was: */
+-        claim_slot(id, STATE.with(|chunks| chunks[id].load(Ordering::Relaxed)));
++        claim_slot(s.slot_free[id], STATE.with(|chunks| chunks[id].load(Ordering::Relaxed)));
          return;
      }
  
--    let mut s = lock();
-+    let s = lock();
+@@ -303,7 +308,9 @@ pub(crate) fn thread_init() {
+     };
  
--    if let Some(id) = s.free_slots.pop() {
-+    if let Some(id) = SLOT_FREE.iter().position(|free| free.swap(false, Ordering::Acquire)) {
-         /* Already published and initialized - it carries on as it was: */
-         claim_slot(id, CHUNKS[id].load(Ordering::Relaxed));
-         return;
+     let id = STATE.with(|chunks| chunks.len());
+-    claim_slot(id, chunk);
++    let free: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
++    s.slot_free.push(free);
++    claim_slot(free, chunk);
+ 
+     for di in &s.dynamic_inits {
+         unsafe { (di.init)(chunk.wrapping_add(di.pcv).cast(), di.ctx, id as u32) };

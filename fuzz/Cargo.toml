@@ -27,9 +27,9 @@ bcw = { path = "../crates/bcw" }
 bcw-core = { path = "../crates/bcw-core" }
 libfuzzer-sys = { version = "0.4", optional = true }
 
-# As crates/bcw's: fs/'s fork of num-traits.
+# As crates/bcw's: upstream's fork of funty.
 [patch.crates-io]
-num-traits = { git = "https://github.com/koverstreet/num-traits.git", rev = "34eeca40d5e25d564244cb43c0d32753422d3520" }
+funty = { git = "https://github.com/koverstreet/ferrilab.git", branch = "funty-2" }
 
 [lints.rust]
 unsafe_code = "forbid"

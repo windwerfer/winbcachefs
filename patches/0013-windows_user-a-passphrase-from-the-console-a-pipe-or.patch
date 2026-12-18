@@ -1,4 +1,4 @@
-From 8b06908aae50694bbde7b5d728842a2e9043a0dd Mon Sep 17 00:00:00 2001
+From bb1ff4f05340d3f28c3463e4f0410b6633ccedf6 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 17:57:44 +0100
 Subject: [PATCH] windows_user: a passphrase from the console, a pipe or a file
@@ -17,7 +17,7 @@ No keyring: the key is the open filesystem's alone.
  4 files changed, 173 insertions(+), 18 deletions(-)
 
 diff --git a/os/windows_user/keyring.rs b/os/windows_user/keyring.rs
-index 2129134..f23782e 100644
+index 2129134ca..f23782e96 100644
 --- a/os/windows_user/keyring.rs
 +++ b/os/windows_user/keyring.rs
 @@ -1,7 +1,8 @@
@@ -32,7 +32,7 @@ index 2129134..f23782e 100644
  use crate::util::errno::Errno;
  use core::ffi::CStr;
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index 2bd8074..de8d3d9 100644
+index 2bd807497..de8d3d9ed 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -4,7 +4,7 @@
@@ -45,7 +45,7 @@ index 2bd8074..de8d3d9 100644
  #[path = "../linux_user/alloc.rs"]
  pub mod alloc;
 diff --git a/os/windows_user/prompt.rs b/os/windows_user/prompt.rs
-index 7865555..632af74 100644
+index 786555595..632af74c2 100644
 --- a/os/windows_user/prompt.rs
 +++ b/os/windows_user/prompt.rs
 @@ -1,13 +1,13 @@
@@ -179,7 +179,7 @@ index 7865555..632af74 100644
 +    Ok(Given::Taken(line))
  }
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
-index a3e105b..24d87fc 100644
+index a3e105ba6..24d87fc91 100644
 --- a/os/windows_user/sys.rs
 +++ b/os/windows_user/sys.rs
 @@ -5,6 +5,7 @@
