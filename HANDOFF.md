@@ -1,3 +1,47 @@
+# HANDOFF: session briefs1, session briefs out of the repository, choices.md added (2026-12-18)
+
+## Goal
+Owner decision (Thomas, 2026-12-18 20:52 and 20:57 CET): the briefs under `prompts/` leave the repository and are kept
+in `/home/vscode/winbcachefs-manager/prompts/`; new `docs/agents/choices.md` for choices sessions make themselves.
+
+## Result
+Done on branch `briefs-out` (worktree `/var/tmp/briefs1/wt`, from main 98217a4); main and other branches not moved.
+- Before removal, each of the 37 tracked `prompts/*.md` was compared with `cmp` against the file of the same name in
+  `/home/vscode/winbcachefs-manager/prompts/`: 37 identical, none missing. After the commit, rechecked against
+  98217a4: 0 mismatches. That folder also holds `briefs1.md` and `targets2.md` (never tracked); not touched.
+- `git rm` of exactly the 37 files; `git ls-files prompts` is empty. Gitignored session output in `prompts/` left in
+  place; `.gitignore` unchanged; no symlink. `scripts/run-gated.sh` still runs `mkdir -p prompts`, so a fresh clone
+  works without the directory.
+
+## Files changed
+- `prompts/*.md` (37): removed from git.
+- `docs/agents/claude-loop.md`: the principle and both invocation examples name
+  `/home/vscode/winbcachefs-manager/prompts/<task>.md` and say briefs are kept outside the repository. The statements on
+  `run-gated.sh` output under `prompts/<name>.*` (gitignored) are unchanged, as is the quota text.
+- `docs/agents/layout.md`: the `prompts/` line says it holds only gitignored output of `scripts/run-gated.sh` and that
+  briefs live in `/home/vscode/winbcachefs-manager/prompts/`; `choices.md` added to the `docs/agents/` line.
+- `docs/agents/choices.md` (new): purpose (AGENTS.md section 5 "Everything else"), separate from decisions.md; entries
+  dated, naming session, choice, reason; appended. No entries yet.
+- Unchanged as records: older HANDOFF sections, decisions.md, cleanup-plan.md, devlog history, AGENTS.md, scripts.
+
+## Verify
+- `source /var/tmp/bcw/env.sh; cargo xtask ci`: exit 0 (`/var/tmp/briefs1/logs/ci.log`).
+- `scripts/apply-patches.sh` (fresh worktree): "16 patch(es) applied on 66f0d4964a36... (branch windows-user)".
+- `cargo xtask verify`: exit 0: "floors: 19 floor(s) met by 25 recorded result(s)", "kit harness: self-test 33 of 33
+  ... passed", "16 patch(es) on upstream 66f0d49", "verify: ok" (`/var/tmp/briefs1/logs/verify.log`).
+- Not run (documentation and file-removal change only): corpus, hostile, port tests, Wine, fuzz, Windows CI, devices.
+
+## Commits
+a1509a6 (briefs removed, claude-loop.md, layout.md, choices.md), and this records commit. Uncommitted: nothing.
+
+## For the owner
+- Briefs are now only in `/home/vscode/winbcachefs-manager/prompts/`, which is outside git: there is no backup of
+  new briefs unless that folder is backed up separately.
+
+## Exact next step
+Manager: check `briefs-out`, then fast-forward main (`git merge --ff-only briefs-out` on main). Thomas: push. Then
+`git worktree remove /var/tmp/briefs1/wt`.
+
 # HANDOFF: session targets2, the two remaining mentions of the old pin (2026-12-18)
 
 ## Goal
