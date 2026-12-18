@@ -1,6 +1,7 @@
 # bcw.exe faults in Wine's heap at exit (the hostile corpus's hang)
 
-Found by session up1b (2026-12-17); diagnosed in session hang1 (2026-12-17). Not fixed yet: the options are at the end.
+Found by session up1b (2026-12-17); diagnosed in session hang1 (2026-12-17); fixed in session hang2 (2026-12-18) with
+both fix options, see [The fix](#the-fix-session-hang2-2026-12-18) at the end.
 It is related to [wine-exit.md](wine-exit.md) (exit code -9) but is a different failure.
 
 ## Symptom
@@ -65,6 +66,11 @@ The steps below are read from Wine 10.0's source (`dlls/ntdll/loader.c`, `sync.c
 4. With `warn+heap`, Wine sets `FLG_HEAP_VALIDATE_PARAMETERS` (heap.c `heap_set_debug_flags`). That enables
    free-checking, so every free fills the block with `0xfeeefeee` while holding the lock (`block_init_free`). Large
    blocks keep a freeing thread inside the lock for longer, which is why heap checking makes the fault more likely.
+   Free-checking also holds frees back: a freed block is filled, marked dead and put in a ring of 1024
+   (`heap_delay_free`, outside the lock), and only the block it pushes out of the ring is really freed, under the
+   lock (`heap_free_block`). There `block_init_free` marks the block free *first*, then fills it. Until
+   `insert_free_block` runs, the block is marked free, is on no free list, and its list links are still
+   `feeefeee…` from the ring's fill. A thread stopped in that window leaves such a block behind.
 5. The main thread's own free tries to merge with the next block. That block's list links are `feeefeee…`
    (registers in the `+seh` trace: `rax=rcx=feeefeeefeeefeee`). `heap_free_block` writes through them
    (`mov %rax,0x8(%rcx)` at RVA 0x4F27B), which is a general-protection fault. The access violation is not handled,
@@ -115,7 +121,7 @@ Answers to the brief's questions:
   window. Real Windows also ends the other threads first. Whether it would then find the heap half-updated was not
   tested; no hardware claim is made here.
 
-## Fix options (tried on throwaway builds; nothing committed)
+## Fix options (hang1, tried on throwaway builds; both implemented in hang2)
 
 Each option was built from main in a detached worktree outside the repository, with its own `CARGO_TARGET_DIR`. The
 worktree was removed afterwards; the diff is kept at `/var/tmp/hang1/experiment-term.diff`. Each build ran side by side
@@ -162,6 +168,64 @@ for a missing image was 3 for both.
 3. **Rejected (not fixes):** dropping `warn+heap` from corpus.py's Wine runner (0 in 400 without it, but that removes
    the heap check and only shrinks the window); a longer timeout; rerunning until clean; lowering the floor; changing
    AeDebug so winedbg does not start (the fault would then count as a crash instead of a hang).
+
+## The fix (session hang2, 2026-12-18)
+
+Both options, as the owner decided (2026-12-18):
+
+- **A (79527f8):** `bcw::engine::settle()` calls `util::maybe_rcu_alloc::barrier()`, then the RCU barrier it had. bcw
+  code only. Upstream's `linux_user` kthread/workqueue code is unchanged, so A's remaining gap (workers still starting)
+  stays open; B makes it harmless.
+- **B (fcf740a):** patch 0014 (`windows_user: end the process with TerminateProcess`; the Cargo patch is now 0015)
+  adds `os/windows_user/process.rs`: `exit(code)` flushes std's stdout and stderr, then calls
+  `TerminateProcess(GetCurrentProcess(), code)`. If that call returns, it falls back to `std::process::exit`. One new
+  FFI `unsafe` site (`process.rs:19`, unsafe report total 157). bcw's `main()` calls it on Windows for its one exit
+  path. The module constructor's start-up failure path (`module.rs`, exit 1 before `main()`) is unchanged.
+
+**The regression test**, `os::exit_tests::exit_while_threads_free_never_faults` (patch 0014). hang1's sketch,
+"threads keep freeing large blocks while the child ends", did not fail before the fix. Every exit then skipped a held
+lock, but none faulted in more than 400 runs: blocks freed at random are rarely neighbours of the exiting thread's blocks, and
+the ring above holds back the first 1024 frees. The test copies the shape of bcw's teardown instead. The main thread
+allocated the `Fs` between blocks of its own, and a worker frees the `Fs` blocks. So the child allocates 2048 pairs:
+a 16 KiB block it keeps in a thread-local, then a 64 KiB block that 4 threads free, in order. After 1100 of those
+frees it calls `process::exit(0)`. The thread-local destructor then frees the kept blocks, more than 1024 of them, so
+they leave the ring and merge with their neighbours. The parent runs 100 children with `WINEDEBUG=-all,warn+heap`,
+10 s each, and wants exit 0 from every one.
+
+| Test build (debug, Wine 10.0) | exits failed (0xc0000005) | hung | result |
+|---|---|---|---|
+| before: `process::exit` = `std::process::exit`, private prefix | 64 of 100 | 1 | FAILED, 61 s |
+| after: `TerminateProcess`, the gate's prefix `/var/tmp/bcw/wineprefix` | 0 of 100 | 0 | ok, 34 s |
+
+The fault address was the same as in bcw's runs (`0x6FFFFFC6F27B`, `heap_free_block`). The child's Wine output
+(`warn+sync`) cannot be read by the test: Wine gives a child process the parent's Unix stderr, not the redirected
+handle, so the test counts exit codes.
+
+**`scripts/wine-exit/repro.sh 600`** on `zstd-f03`, `-all,warn+heap,warn+sync`, two pairs. In each pair the old and the
+new build ran side by side in private prefixes. The old build is hang1's main build (sha256 cdc29988…); the new one is
+built from the tree of fcf740a.
+
+| Build | runs | faults | lock skips | exit codes |
+|---|---|---|---|---|
+| hang1's control (second pair, for reference) | 1200 | 11 | 81 | |
+| old, pair 1 | 1200 | 15 | 95 | 1185 × 0, 14 × 5, 1 × 124 (timeout) |
+| new, pair 1 | 1200 | **0** | **0** | 1199 × 0, 1 × 1 (see below) |
+| old, pair 2 | 1200 | 8 | 97 | 1192 × 0, 7 × 5, 1 × 124 |
+| new, pair 2 | 1200 | **0** | **0** | 1200 × 0 |
+
+One new run (pair 1, run 534, export) exited 1 after 17 ms with no fault line. No real run of bcw.exe was faster than
+125 ms there, so that exit came from `wine` itself, not from bcw.exe, and the next run took 662 ms. repro.sh kept the
+stderr of faults and timeouts only, so the cause is not known. Pair 2 used a copy of repro.sh that keeps the stderr of
+every non-zero exit, and the exit did not happen again.
+
+**Same output and exit codes:** old and new build, cases `version`, usage, `show-super`, `list -R`, `cat` (small,
+600 KB, over `--max-output`), `export` on `compress-zstd`; `list -R` and `export` on `zstd-f03`; `list -R` and `export`
+on a missing image (exit 3 for both); `cat` of a missing path (exit 5). stdout, stderr, exit codes and the exported
+trees are byte-identical. The one difference is `version`'s commit name, which comes from `BCW_COMMIT` at build time.
+
+**The hostile run on main:** `corpus.py hostile /var/tmp/bcw/images/corpus` with bcw.exe built from fcf740a
+(`BCW_COMMIT=fcf740a`, sha256 b396ca2d…), the gate's prefix, a new state file: 18 rows, 576 variants, **576 clean,
+0 crash, 0 hang**, 2069 s. The floor is 576. The counts equal `scorecard/hostile-results.toml`, which is unchanged.
 
 ## Tools
 

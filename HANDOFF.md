@@ -1,3 +1,89 @@
+# HANDOFF: session hang2, the Wine exit hang fixed: TerminateProcess and a complete settle() (2026-12-18)
+
+## Goal
+Brief 19bc431 (owner decision 2026-12-18 15:44 CET): implement both fix options of hang1: A, `settle()` completed with
+upstream's `maybe_rcu_alloc::barrier()`; B, the process ends with `TerminateProcess`. Add a regression test that fails
+before the fix, measure, and run the hostile corpus on main.
+
+## Result, in plain words
+Fixed. bcw.exe no longer ends through `ExitProcess`, so Wine has nothing left to run in the process once its threads
+are stopped. The heap fault, and with it winedbg's hang in the hostile run, is gone: 0 faults and 0 skipped locks in
+2400 runs, where the old build had 23 faults and 192 skipped locks side by side. The new test fails on the old code
+(65 of 100 exits fault or hang) and passes on the new code (0 of 100). Outputs and exit codes are unchanged. The
+hostile run on main is 576 of 576 clean. A (`settle()`) is in as well, but on its own it only narrows the window.
+Details: docs/agents/wine-exit-hang.md, section "The fix".
+
+## Done
+- **A, 79527f8:** `crates/bcw/src/engine.rs` `settle()`: `maybe_rcu_alloc::barrier()`, then the RCU barrier as before.
+- **B, fcf740a:** new **patch 0014** `windows_user: end the process with TerminateProcess` (`os/windows_user/process.rs`,
+  `pub mod process` in mod.rs, the test in `exit_tests.rs`). The Cargo patch is renumbered **0015**; layout.md and
+  dependencies.md are updated. `crates/bcw/src/main.rs` uses `bcachefs_kernel::os::process::exit` on Windows and
+  `std::process::exit` elsewhere. That is bcw's one exit path; the exit codes are unchanged. A fresh clone at the pin
+  plus `git am patches/*.patch` gives the clone's tree exactly (tree e15454d3…).
+- **New unsafe site:** `bcachefs-tools/os/windows_user/process.rs:19`, `unsafe { TerminateProcess(GetCurrentProcess(),
+  code as u32) }` (FFI). `cargo xtask unsafe-report` total 157.
+
+## Measurements next to hang1's baseline (Wine 10.0, dev container, 4 CPUs)
+| What | hang1 (before) | hang2 |
+|---|---|---|
+| `repro.sh 600` zstd-f03, `warn+heap,warn+sync`, control vs B | control 11 faults, 81 skips / B 0, 0 (throwaway) | old build (hang1's main, cdc29988…) 15 + 8 faults, 95 + 97 skips; **new 0 + 0 faults, 0 + 0 skips** (two pairs of 1200 runs, side by side) |
+| regression test, 100 child exits under `-all,warn+heap` | none | before: **FAILED**, 64 exits 0xc0000005 + 1 hang; after: **ok**, 0 (gate's prefix) |
+| output and exit codes old vs new | B matched on one image, missing image 3 | 16 cases on compress-zstd, zstd-f03, a missing image (3), a missing path (5): byte-identical except `version`'s commit name (`BCW_COMMIT`) |
+| hostile corpus, main, corpus.py's runner, gate's prefix | the hang (up1b) | **576 of 576 clean, 0 crash, 0 hang** (2069 s, bcw.exe fcf740a sha256 b396ca2d…) |
+
+One new-build run exited 1 after 17 ms, with no fault (pair 1, run 534, export). No real bcw.exe run was under
+125 ms, so `wine` itself returned it, but its stderr was not kept. Pair 2 kept the stderr of every non-zero exit
+(a copy of repro.sh, `/var/tmp/hang2/repro-keep.sh`), and that exit did not happen again in 1200 runs.
+
+## Decisions
+- **A new patch, not a fold.** None of 0006..0013 is about how the process ends. Putting it into 0011 (module start-up) or
+  0007 (RCU, where exit_tests.rs began) would have muddled their subjects. The cost: the Cargo patch went from 0014 to
+  0015, and two docs name it. The patch carries no trailers, like the rest of the series.
+- **The test's shape differs from hang1's sketch.** "Threads keep freeing large blocks" never faulted in more than 400 runs,
+  because Wine's free-checking holds the first 1024 frees back in a ring (heap.c `heap_delay_free`; the doc's step 4
+  now says this). The test copies bcw's teardown instead: blocks the exiting thread keeps, between blocks other
+  threads free. 100 exits, not 200: the old code failed 65 of them, and under Wine 100 exits take 34 s after the fix.
+- `process::exit` falls back to `std::process::exit` if `TerminateProcess` returns. The module constructor's start-up
+  failure (`module.rs`, exit 1 before `main()`) still uses `std::process::exit`; the brief named bcw's `main()` only.
+- The hostile results equal `scorecard/hostile-results.toml` (576/576), so the file is unchanged.
+
+## For the owner
+- B skips DLL detach and the CRT's atexit when bcw exits, as decided. Nothing of ours uses them, and stdout and stderr
+  are flushed first.
+- A's remaining gap (workers spawned during teardown can still be starting) stays open. Closing it needs a counter in
+  upstream's shared `linux_user` kthread/workqueue code, which would widen the upstream diff. With B it no longer
+  matters for the fault, so I did not do it.
+- The new test also runs in CI's `port-windows` job on real Windows Server (not seen: nothing pushed). The Windows
+  result is not known yet; under Wine the test takes about 35 s.
+- `os::exit_tests::returning_from_main_never_hangs` (unchanged) prints `wine client error:…: sendmsg: Bad file
+  descriptor` from a child and still passes. This is not new: the gate's `/var/tmp/bcw/gate-logs/wine.log` and up1's
+  logs have it too.
+- Optional: repro.sh could keep the stderr of every non-zero exit, as the copy does, so that a rare `wine`-side exit
+  like run 534 can be explained.
+
+## Verify (next to hang1's)
+| Check | hang1 | hang2 |
+|---|---|---|
+| `cargo xtask ci` | exit 0 | exit 0 before 79527f8, before fcf740a, before the records commit |
+| `cargo xtask verify` | ok, kit 33 of 33 | ok before each commit: kit 33 of 33, floors 19 met by 25 recorded results, 15 patches |
+| `scripts/port-tests.sh wine` | | rc 0: engine 162 passed / 3 ignored, 28 passed; console-test ok (243 s) |
+| `scripts/port-tests.sh bcw-wine`, `bcw` | | rc 0, 12 + 12 tests each |
+| hostile | not rerun | 576/576 clean (above) |
+
+Not run: `scripts/verify.sh 1` as a whole (the full differential corpus, native engine tests, the RCU models; nothing
+they cover changed apart from the parts run above); the Windows CI jobs. No device, no VM, no sudo, no push.
+`.devcontainer/`, `scripts/run-gated.sh`, `upstream-trial` and `/workspace/neurofeed` were not touched.
+Logs and builds are under `/var/tmp/hang2/` (`test-before.log`, `test-after.log`, `repro-{new,old}{,2}.log`,
+`cmp-{old,new}.txt`, `hostile.log`, `bcw-{new,main}.exe`, `tests-{before,after}.exe`, the `probe/` used to find the
+test's shape).
+
+## Commits
+79527f8 (A), fcf740a (B, patches 0014/0015), and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas: push. Then check that CI's `port-windows` job passes `os::exit_tests::exit_while_threads_free_never_faults`
+on real Windows. After that, the next gap from docs/gaps.md.
+
 # HANDOFF: session hang1, the Wine exit hang in the hostile corpus diagnosed (2026-12-17)
 
 ## Goal
