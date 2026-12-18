@@ -5,8 +5,9 @@ A manager loop with conservative permissions, adapted for filesystem work.
 ## Principles
 
 - **One fresh session per task.** Do not `--continue` a previous
-  session for a new step. Put the whole brief in `prompts/<task>.md`.
-  The brief is small and names a single step.
+  session for a new step. Put the whole brief in
+  `/home/vscode/winbcachefs-manager/prompts/<task>.md`; briefs are kept
+  outside the repository. The brief is small and names a single step.
 - **The manager writes the prompt, starts the run and verifies; the
   owner (Thomas) pushes.** Claude does not push.
 - **Usage is gated** before start and watched during the session, by
@@ -45,13 +46,14 @@ export GIT_EDITOR=true
 # scripts/run-gated.sh probes usage, starts the session with a known
 # --session-id, watches usage on the live stream-json, and wraps up
 # if a cap is reached:
-scripts/run-gated.sh TASK prompts/TASK.md
+# The brief is kept outside the repository:
+scripts/run-gated.sh TASK /home/vscode/winbcachefs-manager/prompts/TASK.md
 ```
 
 The script's own Claude invocation is equivalent to:
 
 ```sh
-claude -p "$(cat prompts/TASK.md)" \
+claude -p "$(cat /home/vscode/winbcachefs-manager/prompts/TASK.md)" \
   --session-id <uuid> \
   --permission-mode acceptEdits \
   --allowedTools "Bash Edit Write Read Glob Grep MultiEdit TodoWrite" \

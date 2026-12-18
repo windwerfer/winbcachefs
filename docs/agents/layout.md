@@ -85,11 +85,12 @@ winbcachefs/                  # our repo (this project)
     scorecard.md                   # generated from scorecard/*.toml
     contracts/                     # os-backend, on-disk-format, test-images, windows-semantics
     agents/
-      decisions.md glossary.md layout.md claude-loop.md ...
+      decisions.md choices.md glossary.md layout.md claude-loop.md ...
   scorecard/*.toml                 # checklists: the only place a status lives
   xtask/                           # our tooling (ci, verify, scorecard, unsafe-report)
   log/devlog.md                    # append-only; survives crashed sessions
-  prompts/                         # one brief per Claude session (not secrets)
+  prompts/                         # only gitignored session output of scripts/run-gated.sh;
+                                   # briefs live outside the repo in /home/vscode/winbcachefs-manager/prompts/
   scripts/
     run-gated.sh                   # usage cap, then one claude -p
     verify.sh                      # supervisor gate after a session
