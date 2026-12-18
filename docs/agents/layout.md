@@ -44,7 +44,8 @@ Three kinds of patch, in this order, so a rebase conflicts in as few places as p
    - `0003` percpu gives a thread's slot back without the lock (a better-design exception);
    - `0004` a journal replay is allocated at the layout its `ThinBox` frees (an upstream bug, gaps G25);
    - `0005` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
-2. `0006`..`0013`: files under `os/windows_user/` only (`0013`, raw disks, edits `0009`'s `blkdev.rs`).
+2. `0006`..`0014`: files under `os/windows_user/` only (`0013`, raw disks, edits `0009`'s `blkdev.rs`;
+   `0014`, the process's end by `TerminateProcess`, adds a test to `0007`'s `exit_tests.rs`).
 3. The last patch: the Cargo tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`) and
    `Cargo.lock`. It is regenerated, not rebased: on a rebase, apply every patch but the last, run
    `scripts/regen-lock-patch.sh` (it re-applies the Cargo.toml hunks, keeps the lockfile hunks if

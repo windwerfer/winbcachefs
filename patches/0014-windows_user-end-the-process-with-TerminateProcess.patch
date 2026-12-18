@@ -1,0 +1,164 @@
+From 5494fd0cc09e2a1ca62e77c25d8ea873a552cb86 Mon Sep 17 00:00:00 2001
+From: Thomas Barth <windwerfer@gmail.com>
+Date: Fri, 18 Dec 2026 16:21:32 +0100
+Subject: [PATCH] windows_user: end the process with TerminateProcess
+
+std::process::exit() is ExitProcess(): the other threads are stopped
+wherever they are, then the exiting thread runs DLL detach and the TLS and
+FLS callbacks, which free memory. A stopped thread may have held the heap's
+lock; Wine lets the exiting thread enter it anyway, and a free that merges
+with a block the stopped thread was freeing faults on the half-updated
+heap. Under Wine's heap checking this happened in a few in a hundred runs
+of a tool that ends right after dropping an Fs, whose teardown still runs
+on workqueue threads.
+
+process::exit() flushes std's stdout and stderr, then calls
+TerminateProcess() on the process itself, which runs nothing in it once
+the threads are stopped. Nothing in the port needs DLL detach or atexit.
+
+The test frees, on other threads, the blocks between ones the exiting
+thread frees in its thread-local destructor; with ExitProcess() most of
+its 100 exits faulted under WINEDEBUG=warn+heap.
+---
+ os/windows_user/exit_tests.rs | 81 +++++++++++++++++++++++++++++++++++
+ os/windows_user/mod.rs        |  1 +
+ os/windows_user/process.rs    | 21 +++++++++
+ 3 files changed, 103 insertions(+)
+ create mode 100644 os/windows_user/process.rs
+
+diff --git a/os/windows_user/exit_tests.rs b/os/windows_user/exit_tests.rs
+index 722ab1b..a4c88b9 100644
+--- a/os/windows_user/exit_tests.rs
++++ b/os/windows_user/exit_tests.rs
+@@ -5,7 +5,10 @@
+ //! one that waits for a lock a killed thread held never returns.
+ 
+ use super::{percpu::PerCpu, rcu};
++use std::cell::RefCell;
+ use std::process::{Command, Stdio};
++use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
++use std::sync::{Arc, Mutex};
+ use std::time::{Duration, Instant};
+ 
+ const CHILD: &str = "BCACHEFS_EXIT_TEST_CHILD";
+@@ -65,3 +68,81 @@ fn returning_from_main_never_hangs() {
+     }
+     assert_eq!(hung, 0, "of {EXITS} exits hung");
+ }
++
++const HEAP_CHILD: &str = "BCACHEFS_EXIT_TEST_HEAP_CHILD";
++const HEAP_EXITS: usize = 100;
++
++thread_local! {
++    static HELD: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
++}
++
++/// Blocks this thread keeps, each followed by one that other threads free,
++/// in order. The process ends while they are freeing; this thread's
++/// thread-local destructor then frees the blocks it kept, next to theirs.
++/// Under Wine's heap checking (WINEDEBUG=warn+heap) a free fills the block
++/// under the heap's lock, and the first 1024 frees are held back
++/// (docs/agents/wine-exit-hang.md).
++fn heap_churn() -> ! {
++    const PAIRS: usize = 2048;
++    const FREED_BEFORE_EXIT: usize = 1100;
++
++    let mut theirs = Vec::with_capacity(PAIRS);
++    HELD.with_borrow_mut(|kept| {
++        kept.reserve(PAIRS);
++        for _ in 0..PAIRS {
++            kept.push(vec![1u8; 16 << 10]);
++            theirs.push(Mutex::new(Some(vec![2u8; 64 << 10])));
++        }
++    });
++    let theirs = Arc::new(theirs);
++    let next = Arc::new(AtomicUsize::new(0));
++    for _ in 0..4 {
++        let (theirs, next) = (theirs.clone(), next.clone());
++        std::thread::spawn(move || {
++            while let Some(b) = theirs.get(next.fetch_add(1, Relaxed)) {
++                drop(b.lock().unwrap().take());
++            }
++        });
++    }
++    while next.load(Relaxed) < FREED_BEFORE_EXIT {
++        std::hint::spin_loop();
++    }
++    super::process::exit(0)
++}
++
++#[test]
++fn exit_while_threads_free_never_faults() {
++    if std::env::var_os(HEAP_CHILD).is_some() {
++        heap_churn();
++    }
++
++    let (mut failed, mut hung) = (Vec::new(), 0);
++    for i in 0..HEAP_EXITS {
++        let mut child = Command::new(std::env::current_exe().unwrap())
++            .args(["--exact", "os::exit_tests::exit_while_threads_free_never_faults", "--test-threads=1"])
++            .env(HEAP_CHILD, "1")
++            .env("WINEDEBUG", "-all,warn+heap")
++            .stdout(Stdio::null())
++            .stderr(Stdio::null())
++            .spawn()
++            .unwrap();
++        let start = Instant::now();
++        let status = loop {
++            match child.try_wait().unwrap() {
++                None if start.elapsed() < LIMIT => std::thread::sleep(Duration::from_millis(5)),
++                s => break s,
++            }
++        };
++        match status {
++            Some(s) if s.success() => {}
++            Some(s) => failed.push(format!("exit {i}: {s}")),
++            None => {
++                child.kill().unwrap();
++                child.wait().unwrap();
++                hung += 1;
++            }
++        }
++    }
++    assert!(failed.is_empty() && hung == 0,
++            "of {HEAP_EXITS} exits, {hung} hung, {} failed, first: {:?}", failed.len(), &failed[..failed.len().min(5)]);
++}
+diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
+index de8d3d9..68b9bce 100644
+--- a/os/windows_user/mod.rs
++++ b/os/windows_user/mod.rs
+@@ -57,6 +57,7 @@ pub mod posix_acl;
+ pub mod power_supply;
+ #[path = "../linux_user/printk.rs"]
+ pub mod printk;
++pub mod process;
+ #[path = "../linux_user/rcu.rs"]
+ pub mod rcu;
+ #[path = "../linux_user/rwsem.rs"]
+diff --git a/os/windows_user/process.rs b/os/windows_user/process.rs
+new file mode 100644
+index 0000000..c56601a
+--- /dev/null
++++ b/os/windows_user/process.rs
+@@ -0,0 +1,21 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Leaving the process. ExitProcess(), which std::process::exit() calls,
++//! stops the other threads wherever they are, then frees memory on the
++//! exiting thread: DLL detach, TLS and FLS callbacks. Under Wine that thread
++//! enters a heap lock a stopped thread held, and can find the heap half
++//! updated (docs/agents/wine-exit-hang.md). TerminateProcess() on the
++//! process itself runs nothing in it once the threads are stopped.
++
++use std::io::Write;
++use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
++
++/// End the process with exit code @code, as std::process::exit() would,
++/// without running the process's own exit work: std's stdout and stderr are
++/// flushed first, nothing else is.
++pub fn exit(code: i32) -> ! {
++    let _ = std::io::stdout().flush();
++    let _ = std::io::stderr().flush();
++    unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
++    std::process::exit(code)
++}
