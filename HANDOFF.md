@@ -1,3 +1,47 @@
+# HANDOFF: session targets1, pin 66f0d49 recorded in decisions.md, Target lines updated (2026-12-18)
+
+## Goal
+Brief ed8f405 (owner, Thomas, 2026-12-18 20:42 CET): one dated decisions.md entry for the new pin, and every status
+line "Target: bcachefs-tools at 11c35f7" changed to 66f0d49.
+
+## Result
+Done on branch `target-pins` (worktree `/var/tmp/targets1/wt`); main, `upstream-merge`, `upstream-trial` not moved.
+- `docs/agents/decisions.md`: new entry "2026-12-18 (adopted, owner): pin 66f0d49, format unchanged 0.14..1.40".
+  Format claim backed by upstream-update.md row "Format | unchanged: 0.14 to 1.40 at both", and re-read here at
+  66f0d49 (`/var/tmp/merge1/writer-pin`, format.rs unmodified): `MIN` = `btree_ptr_sectors_written`, last enum entry
+  `inline_data_csum = BCH_VERSION(1, 40)`. Older entries unchanged.
+- Status lines (Target, Last updated 2026-12-18, Change "minor (Target: pin 66f0d49)"; Last reviewed left as it was):
+  ROADMAP.md, docs/architecture.md, docs/hardening.md, docs/parity.md, docs/performance.md, and the six contracts
+  (README, code-quality, on-disk-format, os-backend, test-images, windows-semantics). Each contract has a minor
+  revision-history row referring to decision 2026-12-18 (code-quality's table is newest first, the row is on top).
+- `git grep -n 'Target:.*11c35f7'` now finds only prompts/targets1.md and the older HANDOFF section (records).
+
+## Verify
+- `source /var/tmp/bcw/env.sh; cargo xtask ci`: exit 0.
+- `cargo xtask verify`: exit 0 (kit 33/33, floors 19 met by 25, 16 patches on 66f0d49). The first run failed only
+  because this fresh worktree had no `bcachefs-tools/` (kit harness: missing fs/Cargo.toml); `scripts/apply-patches.sh`
+  built it (16 patches applied on 66f0d49), then verify passed. Logs: `/var/tmp/targets1/{ci,verify,apply}.log`.
+- Not run (documentation-only change): corpus, hostile, port tests, Wine, fuzz, Windows CI, devices.
+
+## For the owner
+Left alone as the brief says; these read like current claims rather than records:
+- `docs/architecture.md:17`: "`bcachefs-tools/` is a gitignored clone at 11c35f7 (2026-12-04)": now 66f0d49.
+  Body text, not the status line. Recommendation: let a session change it to point at `UPSTREAM` (no decision needed,
+  architecture.md is not a contract).
+- `docs/contracts/on-disk-format.md:9`: heading "What is supported (verified at 11c35f7)". The numbers are the same at
+  66f0d49 (checked above). A contract body change needs a decision entry; recommendation: allow "verified at 11c35f7
+  and 66f0d49" with a minor history row under today's decision, or leave it as a record.
+- `docs/hardening.md:52` (`compress.rs:371` at 11c35f7) and `docs/contracts/test-images.md:74` (the oracle's lz4/gzip
+  panic at 11c35f7, `compress.rs:506`): dated facts about the old pin; the trial says G6's bug is still upstream at
+  66f0d49, but line numbers may have moved. Recommendation: keep as records.
+
+## Commits
+2378b70 (decisions entry, status lines, history rows), and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Manager: check `target-pins`, then fast-forward main (`git merge --ff-only target-pins` on main). Thomas: push. Then
+`git worktree remove /var/tmp/targets1/wt` and decide the "For the owner" items.
+
 # HANDOFF: session merge1, upstream-trial merged with the hang fix, UPSTREAM 66f0d49 (2026-12-18)
 
 ## Goal
