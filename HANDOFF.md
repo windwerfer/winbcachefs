@@ -1,3 +1,37 @@
+# HANDOFF: session targets2, the two remaining mentions of the old pin (2026-12-18)
+
+## Goal
+Owner decision (Thomas, 2026-12-18 21:01 CET): architecture.md points at `UPSTREAM`; the heading in on-disk-format.md
+reads "verified at 11c35f7 and 66f0d49". The two dated places (hardening.md:52, test-images.md:74) stay.
+
+## Result
+Done on branch `pin-mentions` (worktree `/var/tmp/targets2/wt`, from main 706e5d6); main, `target-pins`,
+`upstream-merge`, `upstream-trial` not moved. No NEED_MANAGER.
+
+## Files changed
+- `docs/architecture.md:17`: "`bcachefs-tools/` is a gitignored clone at the commit that `UPSTREAM` records;" (was
+  "at 11c35f7 (2026-12-04)"); rest of the sentence unchanged.
+- `docs/contracts/on-disk-format.md:9`: heading "## What is supported (verified at 11c35f7 and 66f0d49)"; new minor
+  revision-history row dated 2026-12-18 referring to the owner's decision of 2026-12-18. No new decisions.md entry.
+- Status lines left as they were: both already say Last updated 2026-12-18 (from targets1).
+- Unchanged as records: hardening.md:52, test-images.md:74, revision histories, older HANDOFF sections.
+
+## Verify
+- `source /var/tmp/bcw/env.sh; cargo xtask ci`: exit 0 (`/var/tmp/targets2/ci.log`).
+- `scripts/apply-patches.sh` (fresh worktree had no `bcachefs-tools/`): 16 patches applied on 66f0d49.
+- `cargo xtask verify`: exit 0 (kit 33/33, floors 19 met by 25, 16 patches on 66f0d49) (`/var/tmp/targets2/verify.log`).
+- Not run (documentation-only change): corpus, hostile, port tests, Wine, fuzz, Windows CI, devices.
+
+## Commits
+e2b4f15 (the two doc changes and the history row), and this records commit. Uncommitted: nothing.
+
+## For the owner
+Nothing open from this session.
+
+## Exact next step
+Manager: check `pin-mentions`, then fast-forward main (`git merge --ff-only pin-mentions` on main). Thomas: push. Then
+`git worktree remove /var/tmp/targets2/wt`.
+
 # HANDOFF: session targets1, pin 66f0d49 recorded in decisions.md, Target lines updated (2026-12-18)
 
 ## Goal
