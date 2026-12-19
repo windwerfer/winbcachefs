@@ -143,6 +143,13 @@ fn check_tracked(root: &Path, tracked: &[String], report: &mut Report) {
             for hit in hygiene::secret_hits(&text) {
                 report.fail(format!("secret-looking string ({hit}) in {f}"));
             }
+            if hygiene::baton_guarded(f) {
+                for line in hygiene::baton_lines(&text) {
+                    report.fail(format!(
+                        "{f}:{line} names HANDOFF; point at the record in docs/ (decision 2026-12-19)"
+                    ));
+                }
+            }
         }
     }
     let exists = |p: &Path| root.join(p).exists();

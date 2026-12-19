@@ -81,3 +81,9 @@ Entry shape:
 - 2026-12-19, session docs-handoff2: `cargo xtask verify` checks `docs/unsafe.md` only when `bcachefs-tools/os/windows_user`
   is there, and otherwise says "not checked" as a note. Reason: the file is made from the applied series; the CI
   tooling job has no port tree, the box (`scripts/verify.sh`) does. Failing without it would fail every plain checkout.
+- 2026-12-19, session docs-handoff2: the HANDOFF guard (`hygiene::baton_guarded`) covers the brief's list (README.md,
+  ROADMAP.md, SECURITY.md, every tracked file under `docs/` outside `docs/agents/`, `scorecard/`) plus both
+  `xtask/src/unsafe_scan.rs` and the new `xtask/src/unsafe_doc.rs`; CONTRIBUTING.md is not in it. The match is the
+  word `HANDOFF`, case-sensitive. Reason: the brief names those files; `unsafe_doc.rs` writes `docs/unsafe.md`.
+  The one hit, os-backend.md's 2026-12-19 history row, is reworded ("the *Windows status* table is the one list of
+  stubs"); the rule itself is unchanged, so no new history row or decision.

@@ -114,4 +114,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-13 | minor | The passphrase prompt is real; no keyring (decision 2026-12-13) |
 | 2026-12-13 | minor | Rule 3: read-only without an end date; write support is not planned (decision 2026-12-13, the cleanup plan) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
-| 2026-12-19 | minor | Rule 2: stubs are listed in the *Windows status* table, not in the devlog and HANDOFF (decision 2026-12-19) |
+| 2026-12-19 | minor | Rule 2: the *Windows status* table is the one list of stubs (decision 2026-12-19) |

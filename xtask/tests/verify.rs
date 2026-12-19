@@ -321,3 +321,28 @@ fn a_stale_unsafe_doc_fails_once_the_port_tree_is_there() {
             .any(|n| n.contains("docs/unsafe.md: current (1 sites, 1 without a comment)"))
     );
 }
+
+#[test]
+fn a_guarded_file_naming_the_baton_fails() {
+    let t = common::good_repo("baton");
+    let r = t.path();
+    common::write(r, "docs/agents/notes.md", "See HANDOFF.md.\n");
+    common::write(r, "SECURITY.md", "# Security\n\nListed in HANDOFF.md.\n");
+    common::write(r, "scorecard/note.txt", "x\nHANDOFF\n");
+    common::commit_all(r, "Add notes");
+    let f = failures(&t);
+    assert!(
+        f.iter()
+            .any(|x| x.starts_with("SECURITY.md:3 names HANDOFF")),
+        "{f:?}"
+    );
+    assert!(
+        f.iter()
+            .any(|x| x.starts_with("scorecard/note.txt:2 names HANDOFF")),
+        "{f:?}"
+    );
+    assert!(
+        !f.iter().any(|x| x.contains("docs/agents/notes.md")),
+        "{f:?}"
+    );
+}

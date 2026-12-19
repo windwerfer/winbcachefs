@@ -176,6 +176,32 @@ pub fn forbidden_extension(path: &str) -> bool {
         .is_some_and(|e| FORBIDDEN_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// Files that must not name the session baton (decision 2026-12-19, point 5): the public
+/// documents, `docs/` outside `docs/agents/` (with the contracts and `docs/scorecard.md`),
+/// the scorecard, and the unsafe scan and its generated list.
+#[must_use]
+pub fn baton_guarded(path: &str) -> bool {
+    matches!(
+        path,
+        "README.md"
+            | "ROADMAP.md"
+            | "SECURITY.md"
+            | "xtask/src/unsafe_scan.rs"
+            | "xtask/src/unsafe_doc.rs"
+    ) || path.starts_with("scorecard/")
+        || (path.starts_with("docs/") && !path.starts_with("docs/agents/"))
+}
+
+/// Line numbers (1-based) of `text` that name `HANDOFF`.
+#[must_use]
+pub fn baton_lines(text: &str) -> Vec<usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("HANDOFF"))
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
 /// Problems with a commit's author or message.
 #[must_use]
 pub fn commit_violations(commit: &Commit) -> Vec<String> {

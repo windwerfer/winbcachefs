@@ -110,3 +110,42 @@ fn sonar_scope_is_forced_when_a_submodule_exists() {
     assert!(sonar_scope_ok(true, "sonar.exclusions=bcachefs-tools/**").is_ok());
     assert!(sonar_scope_ok(true, "sonar.exclusions=target/**").is_err());
 }
+
+#[test]
+fn the_baton_guard_covers_public_docs_contracts_scorecard_and_the_unsafe_scan() {
+    for p in [
+        "README.md",
+        "ROADMAP.md",
+        "SECURITY.md",
+        "docs/gaps.md",
+        "docs/unsafe.md",
+        "docs/scorecard.md",
+        "docs/contracts/os-backend.md",
+        "scorecard/safety.toml",
+        "xtask/src/unsafe_scan.rs",
+        "xtask/src/unsafe_doc.rs",
+    ] {
+        assert!(baton_guarded(p), "{p}");
+    }
+    for p in [
+        "HANDOFF.md",
+        "AGENTS.md",
+        "log/devlog.md",
+        "docs/agents/claude-loop.md",
+        "xtask/src/hygiene.rs",
+        "xtask/tests/hygiene.rs",
+        "scripts/run-gated.sh",
+        "mydocs/x.md",
+    ] {
+        assert!(!baton_guarded(p), "{p}");
+    }
+}
+
+#[test]
+fn baton_lines_are_one_based_and_case_sensitive() {
+    assert_eq!(
+        baton_lines("a\nsee HANDOFF.md\nhandoff\n# HANDOFF: x"),
+        vec![2, 4]
+    );
+    assert!(baton_lines("").is_empty());
+}
