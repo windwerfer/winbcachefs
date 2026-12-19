@@ -109,8 +109,8 @@ file.
    and report.
 2. Run `scripts/verify.sh` (phase-aware). Fix or send back a follow-up
    session if the gate fails.
-3. Read the new HANDOFF top section: goal, done, decisions, questions,
-   SHAs, what actually ran.
+3. Read the new HANDOFF top section: goal, done, questions, SHAs, what
+   actually ran; the session's choices are in `choices.md`.
 4. `git status` / `git log` in both this repo and `bcachefs-tools` if
    the port was touched. Commits must use the right author and end with
    the two `Assisted-by` trailers.

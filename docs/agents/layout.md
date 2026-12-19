@@ -14,7 +14,7 @@ patch series** (decision 2026-12-05: no fork, no submodule).
   `windows-user`; it refuses a dirty clone. Work happens as commits on that branch;
   `scripts/export-patches.sh` regenerates `patches/` from `$SHA..HEAD`.
 - Rebase = a dedicated session: fetch the new upstream, rebase `windows-user`, bump `UPSTREAM`,
-  re-export, go through `cargo xtask reused` (below), record the SHA in HANDOFF.
+  re-export, go through `cargo xtask reused` (below), record the pin in decisions.md.
 
 ### A pin bump: the reused files
 
@@ -31,7 +31,8 @@ cargo xtask reused OLD_PIN NEW_PIN     # Markdown; both commits must be in the c
 - *Followed*: the table `FOLLOWED` in `xtask/src/reused.rs`, each file with ours. A new file of ours that does an
   upstream file's job gets a row there.
 
-The list goes into HANDOFF, and each file gets a word: no effect, adapted (where), or open.
+The list goes into the update's record in [upstream-update.md](upstream-update.md), and each file gets a word: no
+effect, adapted (where), or open; open ones also go to [G1](../gaps.md#g1-fs-does-not-yet-compile-for-windows).
 
 ### The shape of the series
 
@@ -183,4 +184,4 @@ Windows VM disk (40–80 GB) does not fit comfortably on `/workspace`.
 5. The port jobs switch on when `cargo xtask port-status` finds a valid `UPSTREAM` and at least one
    patch. Until the windows-gnu build is clean, the windows-gnu, Wine and MSVC jobs are expected to be
    red. That is the honest state: do not weaken them.
-6. Record the upstream SHA in HANDOFF.
+6. `UPSTREAM` holds the pin; a dated decisions.md entry records it.

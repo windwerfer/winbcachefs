@@ -59,7 +59,9 @@ cargo xtask reused $OLD $NEW                                                    
 - Fold each fix into the patch that owns the file (`git commit --fixup=<sha>`, then
   `git rebase --autosquash $NEW`, non-interactive), not as a new patch. If the fix is needed for `fs/` to build at
   all, it belongs in the skeleton ("Add the os/windows_user skeleton").
-- Each "Followed" file of `cargo xtask reused` gets a word: no effect, adapted (where), or open.
+- Each "Followed" file of `cargo xtask reused` gets a word: no effect, adapted (where), or open. The list and the
+  words go into a section "Reused files, OLD to NEW" at the end of this file; for 11c35f7 to 66f0d49 they are in
+  [upstream-trial.md](upstream-trial.md).
 
 ## 3. Our crates on the new engine
 

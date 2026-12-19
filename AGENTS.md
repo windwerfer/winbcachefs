@@ -162,8 +162,8 @@ A red `main` is fixed before anything else.
   never rewrite pushed history.
 - Use a `git worktree` under `/workspace` if the main checkout is dirty,
   and your own `CARGO_TARGET_DIR` (never under `/workspace`).
-- Upstream rebase is a dedicated session. Record the upstream SHA in
-  HANDOFF and `docs/agents/layout.md`.
+- Upstream rebase is a dedicated session. The pin is `UPSTREAM`; record
+  it with a dated entry in `docs/agents/decisions.md`.
 
 ## 5. Ask the owner first (`NEED_MANAGER`)
 
@@ -189,9 +189,11 @@ mention it in HANDOFF, keep going.
 - [ ] Gates for this phase passed, or the failure is documented with
       exact commands.
 - [ ] `HANDOFF.md` is kept current as you go, and ends with a new top
-      section: goal, done, decisions, open questions, verify commands,
-      commit SHAs, uncommitted half-done files (if any; not stashed),
-      what was tested and where, exact next step. Older sections stay.
+      section: goal, done, open questions, verify commands, commit SHAs,
+      uncommitted half-done files (if any; not stashed), what was tested
+      and where, exact next step. Choices go to `choices.md`, owner
+      decisions to `decisions.md`, open work to `docs/gaps.md`; HANDOFF
+      only points at them. Keep the newest three sections; drop older ones.
 - [ ] `log/devlog.md` has a terse append-only line.
 - [ ] No `git push`.
 - [ ] If blocked, the final message ends with `NEED_MANAGER`.

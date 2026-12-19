@@ -39,8 +39,10 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   a CLI image reader. Not a Windows kernel; cannot load WinFsp.
 - **CARGO_TARGET_DIR**: Where Rust build artifacts go. On this box,
   `/var/tmp/bcachefs-windows-target` (root disk), never `/workspace/.../target`.
-- **HANDOFF.md**: Chain-of-sessions log. Each session adds a new
-  **top** section and leaves older ones in place.
+- **HANDOFF.md**: The note one session leaves the next: where it
+  stopped, what is half done, what the owner must answer. Newest
+  section on top, at most three. Not a reference: decisions, choices,
+  findings and open work live in `docs/`.
 - **NEED_MANAGER**: The session hit a decision or block only the owner
   or manager can resolve. Written in HANDOFF and as the last line of
   the agent's result. The loop must pause.
@@ -52,7 +54,8 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
 - **verify.sh**: The one supervisor script that checks a session's
   work (gates for the current phase, HANDOFF shape, no device writes).
 - **Golden**: A checked-in expected output for a format or CLI
-  contract. Blessing one needs a reason in the commit and HANDOFF.
+  contract. Blessing one needs a written reason in the commit message
+  and the devlog.
 - **Upstream-bound code**: Files we intend to send in a PR to
   bcachefs-tools. They follow upstream `AGENTS.md` (comments,
   `mem::forget`, SPDX GPL-2.0, small orthogonal commits).

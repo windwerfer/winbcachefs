@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-19 · **Change:** minor (rule 2: stubs listed in the Windows status table) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -21,7 +21,7 @@ column is a plan, to be confirmed or replaced by the spike (PORT-0-2).
    target-specific dependency tables in `Cargo.toml`.
 2. **A stub fails loudly.** It returns an error or logs once at `error` level naming the module
    and the call; it never reports success for work it did not do. Every stub is listed in the
-   devlog and in HANDOFF when it lands.
+   *Windows status* table below when it lands.
 3. **The block backend is read-only** (SAFE-1). No module here may open a device for writing; write
    support is not planned.
 4. **No `unsafe` outside FFI.** Every `unsafe` site shows in the CI unsafe report.
@@ -114,3 +114,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-13 | minor | The passphrase prompt is real; no keyring (decision 2026-12-13) |
 | 2026-12-13 | minor | Rule 3: read-only without an end date; write support is not planned (decision 2026-12-13, the cleanup plan) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
+| 2026-12-19 | minor | Rule 2: stubs are listed in the *Windows status* table, not in the devlog and HANDOFF (decision 2026-12-19) |
