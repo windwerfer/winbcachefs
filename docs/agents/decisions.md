@@ -533,3 +533,22 @@ places, and nowhere else. The `NEED_MANAGER` pause check reads the newest `HANDO
 `# HANDOFF:` heading, not up to the first `---` line (after the cut to three sections a section without `---` was
 read together with the older ones). The watchdog's wrap-up text says to keep the newest three `# HANDOFF:` sections
 instead of "Older sections stay" (point 1 of the entry above). [claude-loop](claude-loop.md) says the same.
+
+## 2026-12-19 (adopted, owner): W6, a fixture writer for subvolume and snapshot images, and how bcw shows them
+
+On the owner's approval (Thomas, 2026-12-19, recorded by the manager in brief w6-s1), on the decisions D1 to D8 of
+the plan `w6-snapshots` (planning session w6-plan, the same day):
+
+1. **D1, option (a): `crates/bcw-fixture` is approved.** A tool of ours that writes bcachefs *image files* (AGENTS.md
+   §5, "anything that writes to a filesystem"): Linux only, `unsafe`-free, regular image files only (never a device,
+   §1.1), namespace operations only (subvolume, snapshot, mkdir, empty file, rename, unlink) through fs/'s public
+   transactions, no new external crate. It stays out of `crates/bcw`, which stays read-only. Its results are to be
+   cross-checked against real kernel bcachefs once such a box exists. The fallback, a writer-only upstream patch
+   under `scripts/corpus/`, is not needed: the S1 spike found every function it calls public.
+2. **D2 to D8 follow the plan's recommendations**: (D2) `list -R` and `export` descend into subvolumes and
+   snapshots, as a Linux mount shows them, with no flag; (D3) a `bcw subvolumes IMAGE` listing comes in S3, with a
+   golden; (D4) `--subvol ID` is deferred; (D5) one later dated entry here will carry the contract text for the
+   `snapshots` test-image row and the Windows semantics of subvolumes; (D6) W6 is `done` at alpha on Wine plus Linux
+   evidence, as the other W rows, with the real-PC bundle when G10 allows; (D7) the `snapshots` row joins the CI
+   `SUBSET` after S2, `snapshots-deep` does not; (D8) in the later WinFsp mount (G9) subvolumes and snapshots are
+   plain directories where they live, to be revisited in G9.
