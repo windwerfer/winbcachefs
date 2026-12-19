@@ -158,6 +158,8 @@ proves nothing about a mount (there is none yet, [G9](gaps.md#g9-read-only-winfs
 and the script cannot itself show that Windows wrote nothing: bcw.exe opens the disk for reading only, and the
 optional second manifest on Linux is the check. How the kit was tested before it was sent: on the Windows 11
 VM ([winvm](agents/winvm.md)), which is no evidence for alpha, and on Linux by the harness below.
+The kit links WinFsp 2.2 (`winfsp-2.2.26323.msi`, in `README.txt`) instead of bundling it: there is no mount yet,
+so nothing in the kit needs it.
 
 ## How the kit is tested here
 

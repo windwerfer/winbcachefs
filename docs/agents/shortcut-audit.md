@@ -55,6 +55,7 @@ M up to half a day, L more.
 | E4 | `crates/bcw/src/lib.rs:48,325,338,366` | `let _ = writeln!(err, ...)`: harmless (stderr gone), but four times without saying so | One `warn()` helper that says it once | S |
 | E5 | `xtask/src/hygiene.rs:204-217`, `verify.rs:53-56` (`sonar_scope_ok`), `git.rs:51` comment | Submodule-era check, dead under the patch-series decision | Delete with its tests | S |
 | E6 | `xtask/src/cli.rs:67-85`, `verify.rs:10` | `--phase` is parsed and printed but selects nothing; `verify.sh` passes it as if it did | Drop it or make it select the phase checks | S |
+| E8 | `scripts/winvm/qmp.py` (`Qmp.__init__`) | The QMP socket and its file are never closed: a one-shot CLI that exits, so harmless, but Python warns (`ResourceWarning`) under `-W`. Seen 2026-12-17 (session sonar1) | Make `Qmp` a context manager and use it in `main()` | S |
 
 ### Comment rule (rule 4), still open
 

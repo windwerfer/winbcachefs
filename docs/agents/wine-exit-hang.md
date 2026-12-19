@@ -228,9 +228,15 @@ trees are byte-identical. The one difference is `version`'s commit name, which c
 (`BCW_COMMIT=fcf740a`, sha256 b396ca2d…), the gate's prefix, a new state file: 18 rows, 576 variants, **576 clean,
 0 crash, 0 hang**, 2069 s. The floor is 576. The counts equal `scorecard/hostile-results.toml`, which is unchanged.
 
+Known and harmless: `os::exit_tests::returning_from_main_never_hangs` (engine tests under Wine) prints
+`wine client error:…: sendmsg: Bad file descriptor` from a child and still passes. It did so before hang2 too (the
+gate's Wine log, up1's logs); it is Wine's noise from the child's exit, not a new fault.
+
 ## Tools
 
 - `scripts/wine-exit/repro.sh`: the counting loop above. Set `DUMPS` and `SHIM` to dump each run's stopped threads.
+  It keeps the stderr of faults and timeouts only; keeping it for every non-zero exit, as pair 2's copy did, would
+  explain a rare exit from `wine` itself like run 534. Optional, not done.
 - `scripts/wine-exit/exitdump.py` (tests: `test_exitdump.py`): names the dumped addresses.
 - The shim, `exitdump.c`, is the appendix below. It is kept in this doc rather than as a tracked C file, so that
   SonarCloud's scan is not given C sources it has no build setup for. Extract and build it:
