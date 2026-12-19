@@ -76,10 +76,14 @@ failed canary is a warning on a green run) and never pushes: `scripts/canary.sh`
 (`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
 windows-gnu, and writes the outcome, with the first errors as `reason=` lines, to `canary.txt`: in the
 job summary and the `canary-result` artifact. To record it: `gh run download -n canary-result` (manager), then
-`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Two more jobs, whose failure
+`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Three more jobs, whose failure
 leaves the run green and is not recorded: the engine's tests under Wine on master (a warning says whether the series
-did not apply or the tests failed), and `cargo xtask reused` from the pin to master in the job summary
-([layout](agents/layout.md#a-pin-bump-the-reused-files)).
+did not apply or the tests failed), `cargo xtask reused` from the pin to master in the job summary
+([layout](agents/layout.md#a-pin-bump-the-reused-files)), and `frontend`: on master it refreshes the locks of
+`bcachefs-tools`, `crates/bcw` and `fuzz` with `cargo metadata` (not committed; the drift is in the summary),
+warns if bcw's or fuzz's `[patch.crates-io]` differs from upstream's entries for crates they link, then runs
+`port-tests.sh bcw` and `bcw-wine`, bcw's clippy for windows-gnu and fuzz's clippy (stage table in the summary and
+the `canary-frontend` artifact).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
 ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `workqueue`) go through

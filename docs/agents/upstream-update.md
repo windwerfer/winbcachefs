@@ -63,7 +63,9 @@ cargo xtask reused $OLD $NEW                                                    
 
 ## 3. Our crates on the new engine
 
-The front end and the fuzz crate link `fs/` but have their own workspaces and locks; the canary does not build them.
+The front end and the fuzz crate link `fs/` but have their own workspaces and locks. The canary's `frontend` job
+runs the `[patch]` comparison (upstream's entries for crates the workspace links only), the lock refresh and the
+clippy and test commands below on master nightly; it does not do the `--precise` lock parity, which stays here.
 
 ```sh
 diff <(sed -n '/^\[patch.crates-io\]/,/^\[/p' bcachefs-tools/Cargo.toml) \
@@ -164,5 +166,7 @@ the hostile run the update would have looked clean: it is not optional.
 - Shared `os/*.rs` that `linux_user` takes by `#[path]`: each new one is a Windows build error. Next likely
   `os/iattr.rs` (30c91c19f: "the inode is about to be userspace's too").
 - `crates/bcw/src/engine.rs` against `fs/`'s API: options, superblock printing, dirents, errors.
-- The canary (`.github/workflows/canary.yml`) checks only the Windows engine build; this time it would have shown
-  the 10 Windows errors but not the lock, manifest and front-end failures of step 3.
+- The canary (`.github/workflows/canary.yml`) checked only the Windows engine build; this time it would have shown
+  the 10 Windows errors but not the lock, manifest and front-end failures of step 3. Its `frontend` job (canary1,
+  2026-12-19) now shows the `[patch]` and front-end failures on master; lock parity with `bcachefs-tools/Cargo.lock`
+  is still step 3's.

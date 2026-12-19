@@ -2,11 +2,13 @@ name: Canary
 
 # Nightly and non-blocking: does the patch series still apply on upstream
 # master, does the engine still check for windows-gnu and pass its tests under
-# Wine, and which of the files the port reuses changed? Gates nothing: what
-# master breaks is a warning on a green run. The first job's result and its reason
-# are in the job summary and the canary-result artifact, which the manager records
-# into scorecard row CANARY-1 with `cargo xtask canary-record canary.txt`. Nothing
-# here pushes.
+# Wine, do the front end (crates/bcw) and the fuzz crate still resolve, lint and
+# pass their tests against master's fs/, and which of the files the port reuses
+# changed? Gates nothing: what master breaks is a warning on a green run. The
+# first job's result and its reason are in the job summary and the canary-result
+# artifact, which the manager records into scorecard row CANARY-1 with
+# `cargo xtask canary-record canary.txt`; the other jobs are not recorded.
+# Nothing here pushes.
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -129,3 +131,141 @@ jobs:
             echo "::warning title=Engine tests on upstream master::$result"
           fi
           echo "### Engine tests under Wine: $result" >> "$GITHUB_STEP_SUMMARY"
+
+  # The front end and the fuzz crate on master: their own workspaces, locks and [patch]
+  # tables, which the jobs above do not build (docs/agents/upstream-update.md, step 3).
+  frontend:
+    name: Front end and fuzz crate on upstream master
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # outside the checkout; runner.temp is not available at job level
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../target
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on upstream master
+        id: apply
+        continue-on-error: true
+        run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
+      - uses: ./.github/actions/setup-port
+        if: steps.apply.outcome == 'success'
+        with:
+          linux: true
+          windows: true
+          wine: true
+          cache: false
+      # master may want lockfile entries the committed locks lack; cargo metadata adds them
+      # and keeps every existing pin. The refreshed locks are reported, never committed.
+      - name: Refresh the locks
+        id: locks
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        run: |
+          for d in bcachefs-tools crates/bcw fuzz; do
+            (cd "$d" && cargo metadata --format-version 1 > /dev/null)
+          done
+      # [patch] is read from the root manifest of the workspace being built only. Upstream's
+      # entries for crates in the workspace's (refreshed) lock against its whole table: a
+      # patch for a crate it does not build (fuser, walkdir) is not a difference.
+      - name: Compare the [patch.crates-io] tables
+        id: manifest
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        run: |
+          patches() { awk '/^\[/ { p = ($0 == "[patch.crates-io]"); next } p && !/^[[:space:]]*(#|$)/' "$1"; }
+          used() { awk 'NR == FNR { if ($1 == "name") { gsub(/"/, "", $3); in_lock[$3] = 1 } next } $1 in in_lock' "$1" -; }
+          for d in crates/bcw fuzz; do
+            diff -u --label bcachefs-tools/Cargo.toml --label "$d/Cargo.toml" \
+              <(patches bcachefs-tools/Cargo.toml | used "$d/Cargo.lock") <(patches "$d/Cargo.toml") || true
+          done | tee "$RUNNER_TEMP/manifest.diff"
+          [ ! -s "$RUNNER_TEMP/manifest.diff" ]
+      - name: bcw on Linux, clippy and tests
+        id: bcw_linux
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: scripts/port-tests.sh bcw
+      - name: bcw for windows-gnu, clippy
+        id: bcw_windows
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: crates/bcw
+        run: cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+      - name: bcw tests under Wine
+        id: bcw_wine
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: scripts/port-tests.sh bcw-wine
+      # Running the fuzz targets stays with fuzz.yml at the pin.
+      - name: Fuzz crate, clippy
+        id: fuzz
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: fuzz
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Summary
+        if: always()
+        env:
+          APPLY: ${{ steps.apply.outcome }}
+          LOCKS: ${{ steps.locks.outcome }}
+          MANIFEST: ${{ steps.manifest.outcome }}
+          BCW_LINUX: ${{ steps.bcw_linux.outcome }}
+          BCW_WINDOWS: ${{ steps.bcw_windows.outcome }}
+          BCW_WINE: ${{ steps.bcw_wine.outcome }}
+          FUZZ: ${{ steps.fuzz.outcome }}
+        run: |
+          out="$RUNNER_TEMP/canary-frontend.md"
+          word() {
+            case "$1" in
+              success) echo ok ;;
+              skipped) echo "not run: the series does not apply on upstream master" ;;
+              failure) echo fail ;;
+              *) echo "${1:-not run}" ;;
+            esac
+          }
+          failed=()
+          [ "$APPLY" = success ] || failed+=(apply)
+          {
+            echo "### Front end on upstream master"
+            echo
+            echo "| Stage | Result |"
+            echo "|---|---|"
+            echo "| apply | $(word "$APPLY") |"
+            for stage in locks:"$LOCKS" manifest:"$MANIFEST" bcw_linux:"$BCW_LINUX" \
+                bcw_windows:"$BCW_WINDOWS" bcw_wine:"$BCW_WINE" fuzz:"$FUZZ"; do
+              name=${stage%%:*} outcome=${stage#*:}
+              echo "| $name | $(word "$outcome") |"
+              [ "$outcome" = success ] || [ "$outcome" = skipped ] || failed+=("$name")
+            done
+            if [ -s "$RUNNER_TEMP/manifest.diff" ]; then
+              echo
+              echo "[patch.crates-io] differs from bcachefs-tools' (- upstream, + ours):"
+              echo '```'
+              cat "$RUNNER_TEMP/manifest.diff"
+              echo '```'
+            fi
+            if [ "$LOCKS" != skipped ] && [ -n "$LOCKS" ]; then
+              echo
+              echo "Lock drift (what master needed that the committed locks lack; not committed):"
+              echo '```'
+              git diff --stat -- crates/bcw/Cargo.lock fuzz/Cargo.lock
+              git diff --quiet -- crates/bcw/Cargo.lock fuzz/Cargo.lock && echo "none"
+              echo '```'
+            fi
+          } > "$out"
+          cat "$out" >> "$GITHUB_STEP_SUMMARY"
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::warning title=Front end on upstream master::failed: ${failed[*]}; see the job summary"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: canary-frontend
+          path: ${{ runner.temp }}/canary-frontend.md
+          if-no-files-found: warn
+          retention-days: 30
