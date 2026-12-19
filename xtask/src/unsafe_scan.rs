@@ -17,7 +17,12 @@ pub struct Site {
     pub line: usize,
     pub lines: usize,
     pub snippet: String,
+    /// A comment starts on the site's line or in the [`COMMENT_REACH`] lines above it.
+    pub commented: bool,
 }
+
+/// How many lines above a site a comment still counts as next to it.
+pub const COMMENT_REACH: usize = 2;
 
 /// Replace comments, string literals and char literals with spaces
 /// (newlines kept), so keyword and brace scans only see code.
@@ -25,21 +30,29 @@ pub struct Site {
 pub fn blank_non_code(src: &str) -> Vec<char> {
     let c: Vec<char> = src.chars().collect();
     let mut out = c.clone();
+    for (start, end) in non_code_spans(&c) {
+        for slot in out.iter_mut().take(end).skip(start) {
+            if *slot != '\n' {
+                *slot = ' ';
+            }
+        }
+    }
+    out
+}
+
+/// Start and end of every comment and literal, in order.
+fn non_code_spans(c: &[char]) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
     let mut i = 0;
     while i < c.len() {
-        let end = literal_end(&c, i);
-        if let Some(end) = end {
-            for slot in out.iter_mut().take(end).skip(i) {
-                if *slot != '\n' {
-                    *slot = ' ';
-                }
-            }
+        if let Some(end) = literal_end(c, i) {
+            spans.push((i, end));
             i = end;
         } else {
             i += 1;
         }
     }
-    out
+    spans
 }
 
 fn is_ident(ch: char) -> bool {
@@ -165,6 +178,7 @@ fn site_end(code: &[char], from: usize) -> usize {
 /// All unsafe sites in one source file.
 #[must_use]
 pub fn scan_source(file: &str, src: &str) -> Vec<Site> {
+    let chars: Vec<char> = src.chars().collect();
     let code = blank_non_code(src);
     let lines: Vec<&str> = src.lines().collect();
     let mut line_of = Vec::with_capacity(code.len() + 1);
@@ -176,6 +190,11 @@ pub fn scan_source(file: &str, src: &str) -> Vec<Site> {
         }
     }
     line_of.push(line);
+    let comment_lines: Vec<usize> = non_code_spans(&chars)
+        .into_iter()
+        .filter(|&(start, _)| chars[start] == '/')
+        .map(|(start, _)| line_of[start])
+        .collect();
     let mut sites = Vec::new();
     let mut i = 0;
     while i < code.len() {
@@ -199,6 +218,9 @@ pub fn scan_source(file: &str, src: &str) -> Vec<Site> {
             line: first,
             lines: last - first + 1,
             snippet: snippet.chars().take(70).collect(),
+            commented: comment_lines
+                .iter()
+                .any(|&l| l <= first && l + COMMENT_REACH >= first),
         });
         i = end;
     }

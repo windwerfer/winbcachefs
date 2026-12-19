@@ -67,7 +67,16 @@ fn unsafe_options_parse() {
     let o = cli::parse_unsafe(&s(&["--base-dir", "/b", "--dir", "a", "--dir", "b"])).unwrap();
     assert_eq!(o.base.as_deref(), Some(std::path::Path::new("/b")));
     assert_eq!(o.dirs, s(&["a", "b"]));
+    assert_eq!(o.doc, None);
+    assert_eq!(
+        cli::parse_unsafe(&s(&["--write"])).unwrap().doc,
+        Some(false)
+    );
+    assert_eq!(cli::parse_unsafe(&s(&["--check"])).unwrap().doc, Some(true));
     for bad in [
+        s(&["--write", "--check"]),
+        s(&["--dir", "a", "--write"]),
+        s(&["--check", "--dir", "a"]),
         s(&["--base-dir"]),
         s(&["--base", "main"]),
         s(&["--dir"]),
@@ -122,6 +131,18 @@ fn unsafe_report_writes_a_summary_and_never_fails_on_findings() {
     assert!(plain.contains("Unsafe lines now: **2**"));
     cli::run_in(r, &s(&["unsafe-report", "--dir", "port"])).unwrap();
     assert!(cli::unsafe_report(r, &s(&["--bogus"]), None).is_err());
+    assert!(cli::run_in(r, &s(&["unsafe-report", "--write"])).is_err());
+    common::write(r, "xtask/a.rs", "fn a() {}\n");
+    common::write(
+        r,
+        "bcachefs-tools/os/windows_user/a.rs",
+        "unsafe fn a() {}\n",
+    );
+    let check = s(&["unsafe-report", "--check"]);
+    assert!(cli::run_in(r, &check).is_err());
+    let written = cli::unsafe_report(r, &s(&["--write"]), None).unwrap();
+    assert_eq!(written, "docs/unsafe.md: written (1 sites)\n");
+    cli::run_in(r, &check).unwrap();
 }
 
 #[test]

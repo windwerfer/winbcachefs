@@ -1,6 +1,8 @@
 //! Argument parsing and dispatch for `cargo xtask`.
 
-use crate::{canary, ci, files, port, repo_root, reused, roadmap, scorecard, unsafe_scan, verify};
+use crate::{
+    canary, ci, files, port, repo_root, reused, roadmap, scorecard, unsafe_doc, unsafe_scan, verify,
+};
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: cargo xtask <command>\n  \
@@ -11,6 +13,7 @@ scorecard [--check]                 regenerate docs/scorecard.md (or check it is
 roadmap [--check]                   regenerate ROADMAP.md's stage-gate table (or check it)\n  \
 reused OLD NEW                      upstream's changes to the files the port reuses or follows\n  \
 unsafe-report [--base-dir DIR] [--dir DIR]...  report unsafe sites (never fails)\n  \
+unsafe-report --write | --check     regenerate docs/unsafe.md (or check it is current)\n  \
 port-status                         is bcachefs-tools/ present? (writes $GITHUB_OUTPUT)";
 
 /// Run the command in `args` against the real repository root.
@@ -125,19 +128,33 @@ fn cmd_verify(root: &Path, args: &[String]) -> Result<(), String> {
 pub struct UnsafeOpts {
     pub base: Option<PathBuf>,
     pub dirs: Vec<String>,
+    /// `--write` (false) or `--check` (true): the generated `docs/unsafe.md`.
+    pub doc: Option<bool>,
 }
 
 /// Parse `unsafe-report` options.
 ///
 /// # Errors
-/// On an unknown flag or a missing value.
+/// On an unknown flag or a missing value, or `--write`/`--check` with any
+/// other option.
 pub fn parse_unsafe(args: &[String]) -> Result<UnsafeOpts, String> {
+    if let [flag] = args
+        && (flag == "--write" || flag == "--check")
+    {
+        return Ok(UnsafeOpts {
+            doc: Some(flag == "--check"),
+            ..UnsafeOpts::default()
+        });
+    }
     let mut opts = UnsafeOpts::default();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--base-dir" => opts.base = Some(flag_value(args, i, "--base-dir")?.into()),
             "--dir" => opts.dirs.push(flag_value(args, i, "--dir")?.to_owned()),
+            "--write" | "--check" => {
+                return Err(format!("{} takes no other option\n{USAGE}", args[i]));
+            }
             other => return Err(format!("unknown option '{other}'\n{USAGE}")),
         }
         i += 2;
@@ -211,6 +228,13 @@ pub fn unsafe_report(
     summary: Option<&Path>,
 ) -> Result<String, String> {
     let opts = parse_unsafe(args)?;
+    if let Some(check) = opts.doc {
+        let sites = unsafe_doc::run(root, check)?;
+        let state = if check { "current" } else { "written" };
+        let text = format!("{}: {state} ({} sites)\n", unsafe_doc::FILE, sites.len());
+        print!("{text}");
+        return Ok(text);
+    }
     let (head, base, scanned) = collect(root, &opts)?;
     for s in &head {
         println!("{}:{}  {} lines  {}", s.file, s.line, s.lines, s.snippet);

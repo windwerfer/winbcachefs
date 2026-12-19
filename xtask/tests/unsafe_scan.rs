@@ -70,6 +70,7 @@ fn new_sites_match_by_file_and_snippet() {
         line,
         lines: 2,
         snippet: snip.to_owned(),
+        commented: false,
     };
     let base = vec![mk("a.rs", 1, "unsafe { x }")];
     let head = vec![
@@ -91,6 +92,7 @@ fn summary_renders_each_case() {
         line: 3,
         lines: 4,
         snippet: "unsafe { a | b }".into(),
+        commented: true,
     };
     let scanned = vec!["xtask".to_owned()];
     let none = render_summary(&[], None, &scanned);
@@ -143,4 +145,17 @@ fn baseline_comes_from_a_base_checkout() {
 fn xtask_itself_has_no_unsafe() {
     let root = xtask_lib::repo_root();
     assert!(scan_dir(&root, "xtask/src").unwrap().is_empty());
+}
+
+#[test]
+fn a_comment_on_the_line_or_two_above_marks_a_site() {
+    let src = "// reason\nunsafe { a() };\n\n\n\nunsafe { b() };\nlet s = \"// no\";\nunsafe { c() };\nunsafe { d() } /* why */\n/// # Safety\n#[inline]\npub unsafe fn e() {}\n";
+    let marks: Vec<(usize, bool)> = scan_source("f.rs", src)
+        .iter()
+        .map(|s| (s.line, s.commented))
+        .collect();
+    assert_eq!(
+        marks,
+        vec![(2, true), (6, false), (8, false), (9, true), (12, true)]
+    );
 }

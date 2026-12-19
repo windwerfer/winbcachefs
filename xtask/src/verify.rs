@@ -1,6 +1,6 @@
 //! `cargo xtask verify`: repository hygiene gates run after every session.
 
-use crate::{floors, git, hygiene, kit, port, progress, roadmap, scorecard};
+use crate::{floors, git, hygiene, kit, port, progress, roadmap, scorecard, unsafe_doc};
 use std::fs;
 use std::path::Path;
 
@@ -95,6 +95,28 @@ fn check_progress(root: &Path, report: &mut Report) {
     }
 }
 
+/// `docs/unsafe.md` is current, when the port tree it is made from is there.
+fn check_unsafe_doc(root: &Path, report: &mut Report) {
+    let missing = unsafe_doc::missing_dirs(root);
+    if !missing.is_empty() {
+        report.note(format!(
+            "{}: not checked, no {} (scripts/apply-patches.sh)",
+            unsafe_doc::FILE,
+            missing.join(", ")
+        ));
+        return;
+    }
+    match unsafe_doc::run(root, true) {
+        Ok(sites) => report.note(format!(
+            "{}: current ({} sites, {} without a comment)",
+            unsafe_doc::FILE,
+            sites.len(),
+            sites.iter().filter(|s| !s.commented).count()
+        )),
+        Err(e) => report.fail(e),
+    }
+}
+
 fn markdown_files(tracked: &[String]) -> impl Iterator<Item = &String> {
     tracked
         .iter()
@@ -181,6 +203,7 @@ pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
     let tracked = git::tracked_files(root)?;
     check_docs(root, &mut report);
     check_progress(root, &mut report);
+    check_unsafe_doc(root, &mut report);
     check_tracked(root, &tracked, &mut report);
     check_commits(root, opts.range.as_deref(), &mut report);
     check_floors(root, opts.range.as_deref(), &mut report);

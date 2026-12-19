@@ -289,3 +289,35 @@ fn a_missing_progress_doc_or_checklist_dir_fails_verify() {
     );
     assert!(f.iter().any(|m| m.starts_with("scorecard:")), "{f:?}");
 }
+
+#[test]
+fn a_stale_unsafe_doc_fails_once_the_port_tree_is_there() {
+    let t = common::good_repo("unsafedoc");
+    let r = t.path();
+    let notes = run(r, &Opts::default()).unwrap().notes;
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("docs/unsafe.md: not checked"))
+    );
+    common::write(r, "xtask/src/lib.rs", "fn x() {}\n");
+    common::write(
+        r,
+        "bcachefs-tools/os/windows_user/a.rs",
+        "unsafe fn a() {}\n",
+    );
+    assert!(
+        failures(&t)
+            .iter()
+            .any(|f| f.contains("docs/unsafe.md is stale"))
+    );
+    xtask_lib::unsafe_doc::run(r, false).unwrap();
+    let report = run(r, &Opts::default()).unwrap();
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("docs/unsafe.md: current (1 sites, 1 without a comment)"))
+    );
+}

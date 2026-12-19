@@ -28,10 +28,11 @@ export GIT_PAGER=cat GIT_EDITOR=true
 ```sh
 cargo xtask ci                 # fmt --check, clippy -D warnings, tests: the gate for our workspace
 cargo xtask verify             # hygiene: files, commit identity, secrets, disk images, links,
-                               # progress docs, gap list, scorecard is current, the kit's PowerShell
+                               # progress docs, gap list, scorecard and docs/unsafe.md are current, the kit's PowerShell
 cargo xtask scorecard          # regenerate docs/scorecard.md after editing scorecard/*.toml
 cargo xtask scorecard --check  # what CI runs
 cargo xtask unsafe-report      # list unsafe sites; --base-dir DIR (a checkout) marks the new ones
+cargo xtask unsafe-report --write  # regenerate docs/unsafe.md (needs bcachefs-tools/); verify checks it
 scripts/unsafe-report.sh BASE  # CI's report: the series applied at HEAD and at BASE (fetches upstream)
 cargo xtask port-status        # is bcachefs-tools/ present?
 cargo xtask reused OLD NEW     # upstream's changes to the files the port reuses or follows
