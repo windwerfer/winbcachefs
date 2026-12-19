@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0
+//! bcw stays a reader: its sources call none of fs/'s namespace writes or
+//! commits, and open nothing read-write. The fixture writer, which does, is
+//! crates/bcw-fixture.
+
+const SOURCES: [(&str, &str); 4] = [
+    ("engine.rs", include_str!("../src/engine.rs")),
+    ("lib.rs", include_str!("../src/lib.rs")),
+    ("main.rs", include_str!("../src/main.rs")),
+    ("unlock.rs", include_str!("../src/unlock.rs")),
+];
+
+const WRITES: [&str; 8] = [
+    "create_trans",
+    "link_trans",
+    "unlink_trans",
+    "rename_trans",
+    "trans_commit_do",
+    "inode::rm(",
+    "set_read_only(false)",
+    "set_nochanges(false)",
+];
+
+#[test]
+fn no_source_calls_a_write() {
+    for (file, text) in SOURCES {
+        for w in WRITES {
+            assert!(!text.contains(w), "crates/bcw/src/{file} mentions {w}");
+        }
+    }
+}
+
+/// Every source file is one SOURCES checks; read from the tree, so only where
+/// the tree is the host's.
+#[cfg(not(windows))]
+#[test]
+fn every_source_is_checked() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    let listed: Vec<&str> = SOURCES.iter().map(|(f, _)| *f).collect();
+    assert_eq!(found, listed);
+}
