@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-18 · **Change:** minor (G18: patch 0005 on main with the upstream update) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-19 · **Change:** minor (G1: no devlog pointer) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -42,7 +42,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 ### G1. `fs/` does not yet compile for Windows
 - **Status:** the spike (2026-12-06) is done for `fs/`: `cargo check --target x86_64-pc-windows-gnu -p
   bcachefs-kernel` passes at 11c35f7 with the patch series in `patches/`, with stubs. The CLI crate
-  (`bcachefs`, `src/`) does not build: 286 errors, below. Spike report: `log/devlog.md`.
+  (`bcachefs`, `src/`) does not build: 286 errors, below.
 - **What the series changes outside `os/windows_user/`:** 19 upstream files, +139/−62 lines (plus
   +49/−16 in `Cargo.lock`; patches 0001-0004 alone 16 files, +103/−44), measured 2026-12-13 with `git diff --shortstat` on the applied series:
   the `sys` shim (`os/linux_user/mod.rs` and six linux_user modules, decision 2026-12-06), the hook (`fs/mod.rs`, two `cfg_attr` lines), target-specific dependency
