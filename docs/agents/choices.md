@@ -31,3 +31,26 @@ Entry shape:
 - 2026-12-19, session canary1: every `frontend` stage after apply runs when apply succeeded, also when `locks`
   failed. Reason: the plan's gating; a failed lock refresh then also shows as failed `--locked` stages, which the
   summary lists together.
+- 2026-12-19, session docs-handoff1: the 2026-12-19 entry goes at the bottom of decisions.md, though its header says
+  "newest first". Reason: every entry since 2026-12-13 was appended at the bottom; the header and the order disagree
+  and are left for the manager.
+- 2026-12-19, session docs-handoff1: the old crate-table entry of decisions.md (phase 1) has its "(HANDOFF, Open)"
+  pointer changed to "(answered: see 2026-12-19)"; nothing else in it. Reason: the brief asked for the stale pointer
+  to be fixed; the new entry and dependencies.md say what was answered.
+- 2026-12-19, session docs-handoff1: the unsafe report's last line cites AGENTS.md rule 1.9, not code-quality rule
+  4 as the audit proposed. Reason: rule 4 allows a safety comment but does not require one; rule 1.9 now does.
+- 2026-12-19, session docs-handoff1: SAFE-6's new count of sites without a safety comment is a script over
+  `cargo xtask unsafe-report`: a comment on the site's line or in the two lines above counts. Reason: there is no
+  `SAFETY:` convention in the port to grep for; `docs-handoff2`'s generated `docs/unsafe.md` can make it exact.
+- 2026-12-19, session docs-handoff1: the Wine client error of `returning_from_main_never_hangs` and the repro.sh
+  idea go to wine-exit-hang.md, not to G17. Reason: G17 lists what CI skips or ignores; this test passes.
+- 2026-12-19, session docs-handoff1: D3 of the audit (post-setup.sh cloning upstream master) is not carried over.
+  Reason: `.devcontainer/post-setup.sh` now checks out the pin from `UPSTREAM`.
+- 2026-12-19, session docs-handoff1: the ROADMAP keeps its `## Measured sessions` heading over the one link line.
+  Reason: links to `ROADMAP.md#measured-sessions` elsewhere (history, the manager's notes) still land.
+- 2026-12-19, session docs-handoff1: a pin bump's reused-files review goes into a "Reused files, OLD to NEW"
+  section of upstream-update.md; the one of 11c35f7 to 66f0d49 stays in upstream-trial.md. Reason: the audit's
+  proposal; upstream-trial.md already holds that list.
+- 2026-12-19, session docs-handoff1: `bcachefs-tools/` (gitignored) was made by cloning the main checkout's clone,
+  checking out the pin and applying `patches/`, not by `scripts/apply-patches.sh`. Reason: no network fetch; verify's
+  kit harness needs the applied clone.
