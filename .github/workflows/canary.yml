@@ -3,11 +3,13 @@ name: Canary
 # Nightly and non-blocking: does the patch series still apply on upstream
 # master, does the engine still check for windows-gnu and pass its tests under
 # Wine, do the front end (crates/bcw) and the fuzz crate still resolve, lint and
-# pass their tests against master's fs/, and which of the files the port reuses
-# changed? Gates nothing: what master breaks is a warning on a green run. The
-# first job's result and its reason are in the job summary and the canary-result
-# artifact, which the manager records into scorecard row CANARY-1 with
-# `cargo xtask canary-record canary.txt`; the other jobs are not recorded.
+# pass their tests against master's fs/, does bcw.exe on master survive the
+# hostile corpus subset (truncated and bit-flipped images), and which of the
+# files the port reuses changed? Gates nothing: what master breaks is a warning
+# on a green run. The first job's result and its reason are in the job summary
+# and the canary-result artifact, which the manager records into scorecard row
+# CANARY-1 with `cargo xtask canary-record canary.txt`; the other jobs are not
+# recorded.
 # Nothing here pushes.
 on:
   schedule:
@@ -268,4 +270,155 @@ jobs:
           name: canary-frontend
           path: ${{ runner.temp }}/canary-frontend.md
           if-no-files-found: warn
+          retention-days: 30
+
+  # The hostile corpus subset on master: an engine regression on a damaged image (up1b's
+  # sb/io crash, now patch 0005) is seen the night upstream makes it. Results go to
+  # runner.temp only, never to scorecard/. ubuntu-26.04 and crt-static: docs/gaps.md G17.
+  hostile:
+    name: Hostile corpus subset on upstream master
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # outside the checkout; runner.temp is not available at job level
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../target
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS: -C target-feature=+crt-static
+      WINEDEBUG: -all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Apply the patch series on upstream master
+        id: apply
+        continue-on-error: true
+        run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
+      - uses: ./.github/actions/setup-port
+        if: steps.apply.outcome == 'success'
+        with:
+          linux: true
+          windows: true
+          wine: true
+          cache: false
+      # as in the frontend job: what master needs that the committed locks lack, never committed
+      - name: Refresh the locks
+        id: locks
+        if: steps.apply.outcome == 'success'
+        continue-on-error: true
+        run: |
+          for d in bcachefs-tools crates/bcw; do
+            (cd "$d" && cargo metadata --format-version 1 > /dev/null)
+          done
+      # Why the series' Linux bcachefs is the oracle: docs/development.md, Test images
+      - name: Build the oracle
+        id: oracle
+        if: steps.locks.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        working-directory: bcachefs-tools
+        run: cargo build --release --locked --bin bcachefs 2>&1 | tee "$RUNNER_TEMP/oracle.log"
+      # Builds bcw and bcw.exe on master's fs/ and the SUBSET images; a difference here is a
+      # read regression of its own, and the images are there for the hostile run all the same.
+      - name: Differential on the corpus subset
+        id: corpus
+        if: steps.oracle.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          scripts/port-tests.sh corpus --subset "$RUNNER_TEMP/corpus" \
+            "$CARGO_TARGET_DIR/release/bcachefs" "$RUNNER_TEMP/corpus-results.toml" 2>&1 \
+            | tee "$RUNNER_TEMP/corpus.log"
+      - name: Hostile run on the corpus subset
+        id: hostile
+        if: steps.corpus.outcome == 'success' || steps.corpus.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          exe=$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe
+          if [ ! -f "$exe" ]; then
+            echo "not run: no bcw.exe, the front end does not build on upstream master" \
+              | tee "$RUNNER_TEMP/hostile.log"
+            exit 1
+          fi
+          python3 -I scripts/corpus/corpus.py hostile --subset "$RUNNER_TEMP/corpus" "$exe" \
+            "$RUNNER_TEMP/hostile-results.toml" "$RUNNER_TEMP/hostile-state.jsonl" 2>&1 \
+            | tee "$RUNNER_TEMP/hostile.log"
+      - name: Summary
+        if: always()
+        env:
+          APPLY: ${{ steps.apply.outcome }}
+          LOCKS: ${{ steps.locks.outcome }}
+          ORACLE: ${{ steps.oracle.outcome }}
+          CORPUS: ${{ steps.corpus.outcome }}
+          HOSTILE: ${{ steps.hostile.outcome }}
+        run: |
+          dir="$RUNNER_TEMP/canary-hostile"
+          mkdir -p "$dir"
+          word() {
+            case "$1" in
+              success) echo ok ;;
+              skipped) echo "not run: $2 did not succeed" ;;
+              failure) echo fail ;;
+              *) echo "${1:-not run}" ;;
+            esac
+          }
+          # the job runs bash -eo pipefail: a missing file or a grep without a match must not end it
+          count() { sed -n "s/^$1 = //p" "$RUNNER_TEMP/hostile-results.toml" 2>/dev/null || true; }
+          failed=()
+          [ "$APPLY" = success ] || failed+=(apply)
+          crash=$(count hostile_crash) hang=$(count hostile_hang)
+          {
+            echo "### Hostile corpus subset on upstream master"
+            echo
+            echo "| Stage | Result |"
+            echo "|---|---|"
+            if [ "$APPLY" = success ]; then echo "| apply | ok |"; else
+              echo "| apply | ${APPLY:-not run}: the series does not apply on upstream master |"; fi
+            prev=apply
+            for stage in locks:"$LOCKS" oracle:"$ORACLE" corpus:"$CORPUS" hostile:"$HOSTILE"; do
+              name=${stage%%:*} outcome=${stage#*:}
+              echo "| $name | $(word "$outcome" "$prev") |"
+              [ "$outcome" = success ] || [ "$outcome" = skipped ] || failed+=("$name")
+              prev=$name
+            done
+            echo
+            echo '```'
+            if [ -f "$RUNNER_TEMP/hostile.log" ]; then
+              grep -E '^(hostile: |not run: )' "$RUNNER_TEMP/hostile.log" || echo "hostile: no result line"
+              { grep '^CRASH:' "$RUNNER_TEMP/hostile.log" || true; } | head -n 20 | cut -c1-400
+            else
+              echo "hostile: not run"
+            fi
+            echo '```'
+            if [ -f "$RUNNER_TEMP/corpus-results.toml" ]; then
+              echo
+              echo "Corpus subset counts:"
+              echo '```'
+              grep -v '^#' "$RUNNER_TEMP/corpus-results.toml" || true
+              echo '```'
+            fi
+          } > "$dir/canary-hostile.md"
+          cat "$dir/canary-hostile.md" >> "$GITHUB_STEP_SUMMARY"
+          for f in corpus-results.toml hostile-results.toml hostile-state.jsonl; do
+            [ ! -f "$RUNNER_TEMP/$f" ] || cp "$RUNNER_TEMP/$f" "$dir/"
+          done
+          for s in oracle corpus hostile; do
+            [ ! -f "$RUNNER_TEMP/$s.log" ] || tail -n 200 "$RUNNER_TEMP/$s.log" > "$dir/$s-tail.log"
+          done
+          why=()
+          [ "${crash:-0}" = 0 ] || why+=("$crash crash")
+          [ "${hang:-0}" = 0 ] || why+=("$hang hang")
+          [ ${#failed[@]} -eq 0 ] || why+=("failed: ${failed[*]}")
+          if [ ${#why[@]} -gt 0 ]; then
+            msg=$(printf '%s, ' "${why[@]}")
+            echo "::warning title=Hostile corpus on upstream master::${msg%, }; see the job summary"
+          fi
+      # the result files and the log tails; no images (64 MiB each): a crash is reproduced
+      # locally from its row and variant (corpus.py hostile ... --rerun ROW)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: canary-hostile
+          path: ${{ runner.temp }}/canary-hostile
+          if-no-files-found: ignore
           retention-days: 30
