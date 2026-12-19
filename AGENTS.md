@@ -95,7 +95,8 @@ There is **no** clean-room rule: reading and following upstream bcachefs-tools
    changing `/dev` permissions.
 9. **Our own Rust is `unsafe`-free** (xtask: `#![forbid(unsafe_code)]`).
    Unsafe in the Windows port is allowed only where FFI needs it; every
-   new site shows up in the `Unsafe` CI report and is listed in HANDOFF.
+   site has a safety comment, and every new site shows up in the `Unsafe`
+   CI report.
 
 ## 2. Working rules
 

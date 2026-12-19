@@ -45,10 +45,10 @@ note = "scripts/corpus/corpus.py refusal rows: future-incompat, future-major, un
 
 [[item]]
 id = "SAFE-6"
-target = "Unsafe in the Windows port limited to FFI, each site listed in HANDOFF"
+target = "Unsafe in the Windows port limited to FFI, each site with a safety comment and shown by the unsafe report"
 status = "partial"
 phase = 1
-note = "os/windows_user has FFI unsafe (sys.rs, win32.rs, blkdev.rs, module.rs, urcu.rs, shim_bindings.rs, stacktrace.rs): 40 sites, and 17 in rcu_tests.rs and percpu_tests.rs (cargo xtask unsafe-report, 2026-12-13), in the CI report since TOOL-3; not yet listed site by site in HANDOFF"
+note = "os/windows_user at 66f0d49 with the series applied: 60 sites (cargo xtask unsafe-report --dir bcachefs-tools/os/windows_user, 2026-12-19), 43 in sys.rs, urcu.rs, blkdev.rs, win32.rs, module.rs, process.rs, shim_bindings.rs, stacktrace.rs and 17 in rcu_tests.rs and percpu_tests.rs; in the CI report since TOOL-3. 50 of the 60 have no comment on the line or in the two lines above it (a script over the report, 2026-12-19), so not done until that count is 0"
 
 [[item]]
 id = "SAFE-7"

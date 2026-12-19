@@ -152,7 +152,7 @@ for a missing image was 3 for both.
    then `abort_process()`, then `_exit()`. So nothing in the process runs after the other threads are stopped: no
    `LdrShutdownProcess`, no FLS callbacks or DLL detach, no heap use. It also skips glibc's `exit()`/`_dl_fini`, the
    path of wine-exit.md's -9 cycle. That second point is read from Wine's source, not measured.
-   *Costs:* one new FFI `unsafe` site (Unsafe report, HANDOFF), and an edit in the patch series (our own
+   *Costs:* one new FFI `unsafe` site (Unsafe report, safety comment), and an edit in the patch series (our own
    `os/windows_user`, not upstream code). It skips DLL detach and the CRT's `atexit`, which nothing of ours uses
    today: `std::process::exit` already skips Rust destructors, and bcw writes no C stdio. It must flush explicitly.
    It does not depend on which engine threads exist, so a thread upstream adds later cannot reopen this.

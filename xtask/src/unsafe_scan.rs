@@ -327,6 +327,6 @@ pub fn render_summary(head: &[Site], base: Option<&[Site]>, scanned: &[String]) 
             site.file, site.line, site.lines
         );
     }
-    s.push_str("\nEvery new site needs an owner-visible reason in HANDOFF.md.\n");
+    s.push_str("\nEvery new site needs a safety comment at the site (AGENTS.md rule 1.9).\n");
     s
 }

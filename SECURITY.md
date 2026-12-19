@@ -38,8 +38,9 @@ belong upstream at [koverstreet/bcachefs-tools](https://github.com/koverstreet/b
   `actionlint` binary is checked against a pinned SHA-256, and Dependabot proposes
   updates to those pins and to Cargo dependencies.
 - **Unsafe code.** Our own Rust forbids `unsafe`. In the Windows port, `unsafe` is
-  allowed only where FFI needs it, and each new site is listed by the `Unsafe report`
-  job and in `HANDOFF.md`.
+  allowed only where FFI needs it; each block carries a safety comment, and the
+  `Unsafe report` CI job lists every new site in its summary (`cargo xtask
+  unsafe-report` lists them all).
 - **Secrets.** `cargo xtask verify` fails the build if a tracked file looks like a
   token or private key.
 - **Disks.** The reader opens everything read-only, and the Windows backend refuses

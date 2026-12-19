@@ -104,6 +104,8 @@ fn summary_renders_each_case() {
     let added = render_summary(std::slice::from_ref(&site), Some(&[]), &scanned);
     assert!(added.contains("| a.rs | 3 | 4 |"));
     assert!(added.contains("a \\| b"));
+    assert!(added.contains("needs a safety comment at the site"));
+    assert!(!added.contains("HANDOFF"));
 }
 
 #[test]
