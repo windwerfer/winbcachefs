@@ -1,8 +1,8 @@
 # Supply-chain policy for the bcw front end, which links bcachefs-tools' fs/
 # (scripts/apply-patches.sh first). The root deny.toml's policy, plus what
 # upstream's crates need: their manifests carry no licence field (their files
-# are SPDX GPL-2.0, as bcachefs-tools/COPYING), and fs/ pins three git
-# dependencies of Kent Overstreet's. Run: cargo deny --all-features --locked check
+# are SPDX GPL-2.0, as bcachefs-tools/COPYING), and fs/ pins upstream git
+# dependencies. Run: cargo deny --all-features --locked check
 
 [graph]
 all-features = true
@@ -44,7 +44,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
     "https://github.com/koverstreet/nestify.git",
     "https://github.com/koverstreet/g2p.git",
-    "https://github.com/koverstreet/num-traits.git",
+    "https://github.com/koverstreet/ferrilab.git",
+    "https://github.com/Rust-for-Linux/pin-init",
 ]
 
 [[licenses.clarify]]
