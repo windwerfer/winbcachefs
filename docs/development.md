@@ -67,7 +67,7 @@ wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine
 The series has three kinds of patch (0001-0006 upstream edits, then new files, then the Cargo tables and
 lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
-`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `windows`, `rcu`, `corpus`, `bundle`, `check-bundle`) holds the port's test commands, for CI
+`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `fixture`, `windows`, `rcu`, `corpus`, `bundle`, `check-bundle`) holds the port's test commands, for CI
 and `scripts/verify.sh` alike. CI runs them with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
@@ -200,6 +200,30 @@ bcachefs-tools/target/release/bcachefs format --source=./some-dir images/scratch
 
 (Image files only; never a real device: AGENTS.md §1.1.) The corpus design is in
 [test-images](contracts/test-images.md).
+
+**Subvolumes and snapshots** (`crates/bcw-fixture`, Linux only; decisions.md, 2026-12-19, the W6 plan). `format
+--source` makes none, and upstream's `subvolume` commands need a mount, so the fixture writer adds them to an image
+file afterwards, through fs/'s own transactions. It writes no file data: content comes from `--source`, and a
+"changed after the snapshot" file is a staged one renamed over the old. It refuses anything but an existing regular
+file outside `/dev`, `/host-dev`, `/proc` and `/sys`.
+
+```sh
+(cd crates/bcw-fixture && cargo build --locked)     # or: scripts/port-tests.sh fixture (clippy and tests)
+cat > ops.txt <<'OPS'
+mkdir /snaps
+snapshot / /snaps/s1 ro       # SRC must be a subvolume's root; `ro` makes it read-only
+rename /.stage/a.v2 /base/a   # replaces /base/a, in the live subvolume only
+unlink /base/b
+subvol /vol
+mkdir /vol/x
+touch /vol/x/empty 0644 1700000000123456789   # an empty file, its times in ns
+OPS
+$CARGO_TARGET_DIR/debug/bcw-fixture images/scratch.img ops.txt     # exit 0 done, 1 an op failed, 2 refused
+$ORACLE fsck -n images/scratch.img && $ORACLE list -b subvolumes images/scratch.img
+```
+
+Paths are absolute; a byte outside `!`..`~` (and `\`) is written `\xHH`, as `trees.py`'s `esc()`. Its image
+tests run with `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`; without the variable they say "not run".
 
 **The corpus subset in CI.** The `port-corpus` job of `.github/workflows/ci.yml` runs
 `corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on

@@ -87,3 +87,13 @@ Entry shape:
   word `HANDOFF`, case-sensitive. Reason: the brief names those files; `unsafe_doc.rs` writes `docs/unsafe.md`.
   The one hit, os-backend.md's 2026-12-19 history row, is reworded ("the *Windows status* table is the one list of
   stubs"); the rule itself is unchanged, so no new history row or decision.
+- 2026-12-19, session w6-s1: `crates/bcw-fixture` has, beyond the plan's file list, `src/apply.rs` (the fs/ calls,
+  so `main.rs` and the pure `ops.rs` stay free of them) and `.cargo/config.toml` (bcw's `RUSTC_BOOTSTRAP` list,
+  without which fs/ does not build); it depends on `bcachefs-tools/fs` only, not on `bcw-core`, which it does not
+  need. Exit codes: 0 done, 1 an op or the open failed, 2 usage or a refused image. New inodes are owned by 0:0.
+- 2026-12-19, session w6-s1: the image check refuses `/sys/` as well as the plan's `/dev/`, `/host-dev/` and
+  `/proc/`, on the path as given and on its canonical form, so a symlink to a device is refused before
+  `metadata()`'s "not a regular file" would be reached.
+- 2026-12-19, session w6-s1: CI's `port-native` job runs `port-tests.sh fixture` with `BCW_ORACLE` set to the
+  series' own Linux `bcachefs` it has just built (as `port-corpus` uses it for format), so the image tests run in
+  CI; checked on the box with that build (`/var/tmp/w6-s1/tools-target/debug/bcachefs`): 3 of 3 passed.
