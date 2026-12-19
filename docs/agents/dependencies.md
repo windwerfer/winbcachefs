@@ -14,6 +14,9 @@ Checked 2026-12-07 with Rust 1.100.0 (`rust-toolchain.toml`): latest versions fr
 `cargo outdated` is not installed. MSRV is the crate's `rust-version`; "none" means it declares
 none (it builds with 1.100.0, which is what we use).
 
+Release dates of `miniz_oxide` and `ruzstd` (the 18-month rule of the phase 1 decision's crate table): checked by
+the manager after the first phase 1 session (2026-12-06), with no problem reported; the dates were not written down.
+
 ## Direct dependencies
 
 | Crate | Where | Requirement | Locked | Latest | Latest compatible | Licence | MSRV | Advisories |

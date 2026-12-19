@@ -1,6 +1,7 @@
 # Choices made by sessions
 
-AGENTS.md section 5 says: "Everything else: decide, record the choice in HANDOFF, keep going."
+AGENTS.md section 5 says: "Everything else: decide, record the choice in `docs/agents/choices.md` (one dated
+line), mention it in HANDOFF, keep going."
 This file collects those choices, the ones a session made itself without asking the owner.
 
 It is separate from [decisions.md](decisions.md), which holds the owner's decisions. A choice here

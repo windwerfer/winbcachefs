@@ -115,6 +115,13 @@ There is **no** clean-room rule: reading and following upstream bcachefs-tools
   manager may set FIVE_STOP=0.85 only for a session known to be small).
   Leave half-done work uncommitted and list it in HANDOFF; do not stash it.
   The next session continues from the handoff and the working tree.
+- **`HANDOFF.md` is not a reference.** It carries only what the next
+  session needs: state, half-done work, exact next step, NEED_MANAGER.
+  Decisions go to `docs/agents/decisions.md`, a session's own choices to
+  `docs/agents/choices.md`, open work and known issues to `docs/gaps.md`,
+  findings to the topic doc in `docs/`. No other file may cite HANDOFF as
+  where something is recorded. It keeps its newest three sections; git
+  history is the archive (decision 2026-12-19).
 - **File-size discipline applies to our new code**, not to upstream.
 - **Report only what ran.**
 
@@ -169,7 +176,9 @@ dependency or licence question; widening the upstream
 hook; contacting Kent or commenting on issue #983; any release or tag;
 spending money; adding a CI secret or repo setting; destructive git.
 
-Everything else: decide, record the choice in HANDOFF, keep going.
+Everything else: decide, record the choice in
+[`docs/agents/choices.md`](docs/agents/choices.md) (one dated line),
+mention it in HANDOFF, keep going.
 
 ## 6. Definition of done (one session)
 

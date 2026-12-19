@@ -28,6 +28,8 @@ A manager loop with conservative permissions, adapted for filesystem work.
   devlog entry per session; statuses go in `scorecard/*.toml` (the
   scorecard and the ROADMAP stage gates are generated from them), and
   only contracts keep a revision table. The budget goes to code.
+  HANDOFF is not a reference: it holds what the next session needs,
+  and every durable decision, choice or finding goes to `docs/`.
 
 ## Recommended invocation (this cloud box, phases 0–1)
 

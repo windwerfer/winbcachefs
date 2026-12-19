@@ -123,7 +123,7 @@ relies on `LZ4_decompress_safe_partial()` stopping at the target size, because a
 padding follows the block. A 40-line safe decoder in `os/windows_user/compress.rs` does that. All
 four checked: `cargo deny check` on the front end's graph (all targets) passes with its
 `crates/bcw/deny.toml`; `cargo audit` on both lockfiles passes with the two upstream ignores of G17.
-Release dates: the manager is asked to confirm both are within 18 months (HANDOFF, Open).
+Release dates: the manager is asked to confirm both are within 18 months (answered: see 2026-12-19).
 
 ## 2026-12-05 (adopted): Claude Code does the programming; the manager pushes to main
 
@@ -501,3 +501,25 @@ merge1, 70ed7d9). The supported on-disk range stays **0.14 to 1.40**: `MetadataV
 lines of ROADMAP, architecture, parity, hardening, performance and the contracts say "Target: bcachefs-tools at
 66f0d49 (2026-12-15)"; dated records that name 11c35f7 keep it. The pin of the 2026-12-05 entry ("today `11c35f7`")
 is the one `UPSTREAM` records.
+
+## 2026-12-19 (adopted, owner): HANDOFF.md is a session baton, not a reference
+
+On the owner's decisions (Thomas, 2026-12-19, on the audit `docs-handoff-audit` of the same day):
+
+1. **`HANDOFF.md` carries only what the next session needs**: state, half-done work, the exact next step,
+   `NEED_MANAGER`. Durable decisions go to this file, a session's own choices to [choices.md](choices.md), open
+   work and known issues to [gaps](../gaps.md), findings to the topic document in `docs/`. `HANDOFF.md` keeps
+   only its newest three `# HANDOFF:` sections; git history is the archive. Supersedes the "append-only" label
+   for `HANDOFF.md` in point 5 of "the cleanup plan" (2026-12-13); `log/devlog.md` stays append-only.
+2. **Unsafe inventory**: each `unsafe` site carries its safety comment, and the CI `Unsafe report` job (and
+   `cargo xtask unsafe-report` for the full list) lists the sites. Nothing claims they are listed in
+   `HANDOFF.md`. A generated `docs/unsafe.md`, checked by `cargo xtask verify`, follows in its own session.
+3. **"Measured sessions"** moves verbatim from the ROADMAP to `docs/agents/sessions.md`; the ROADMAP keeps a
+   one-line link.
+4. **Contract edit**: rule 2 of the [os-backend](../contracts/os-backend.md) contract no longer sends stubs to
+   the devlog and `HANDOFF.md`; the contract's *Windows status* table is the list of stubs.
+5. **A `cargo xtask verify` check** that fails when the public documents, the contracts, the scorecard or
+   `xtask/src/unsafe_scan.rs` name `HANDOFF` is approved, for the same later session as `docs/unsafe.md`.
+
+The open question of the phase 1 decision's crate table ("Release dates: ... (HANDOFF, Open)") was answered in
+2026-12-06's first phase 1 session: the manager checked them; [dependencies](dependencies.md) records it.
