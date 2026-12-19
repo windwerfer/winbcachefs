@@ -1,36 +1,45 @@
-# HANDOFF: session docs-handoff2 (stopped by watchdog), generated docs/unsafe.md, HANDOFF guard, decisions header, run-gated.sh (2026-12-19)
+# HANDOFF: session docs-handoff2 (+ docs-handoff2b), generated docs/unsafe.md, HANDOFF guard, decisions header, run-gated.sh (2026-12-19)
 
 ## Goal
 Brief docs-handoff2 (owner decisions 2 and 5 of 2026-12-19): a) generated `docs/unsafe.md` checked by verify; b) verify
-check that guarded files do not name HANDOFF; c) decisions.md header order; d) run-gated.sh wrap-up text and section
-read; e) records. Worktree `/var/tmp/docs-handoff2/wt`, branch `docs-handoff2` from main 269617f; nothing else moved.
+check that guarded files do not name HANDOFF; c) decisions.md header order; d) run-gated.sh pause check and wrap-up
+text; e) records. docs-handoff2 was stopped by the usage watchdog after a); docs-handoff2b ran the gates and committed
+b) to e).
 
-## State
-- **a) committed, ea80db1.** `cargo xtask unsafe-report --write|--check`, `xtask/src/unsafe_doc.rs`, `Site.commented`,
-  verify check (note "not checked" without `bcachefs-tools/`), tests, `docs/unsafe.md` (60 sites, 50 without a
-  comment), SAFE-6 note, development.md, 3 choices. Gates on that state: `cargo xtask ci` "ci exit 0"; `cargo xtask
-  verify` "verify: docs/unsafe.md: current (60 sites, 50 without a comment)", "verify: ok", exit 0.
-- **Uncommitted, done but gates not finished** (the verify run was stopped by the watchdog; `cargo xtask ci` on this
-  tree: exit 0, log `/var/tmp/docs-handoff2/ci-b.log`):
-  - b) `xtask/src/hygiene.rs` (`baton_guarded`, `baton_lines`), `xtask/src/verify.rs` (check in `check_tracked`),
-    `xtask/tests/hygiene.rs`, `xtask/tests/verify.rs`, `docs/contracts/os-backend.md` (2026-12-19 history row
-    reworded, the only hit), `docs/agents/choices.md` (last entry).
-  - c) `docs/agents/decisions.md` header (oldest first at the bottom; the top entries down to 2026-12-05 stay newest
-    first). Not reordered.
-  - d) `scripts/run-gated.sh` (wrap-up: keep newest three sections; awk stops at the second `# HANDOFF:` heading;
-    two comments), `docs/agents/claude-loop.md` (same sentence). Hand test: on HANDOFF.md before this section the new
-    awk read 54 lines (canary2 only; the old one read two sections); a section with `---` and NEED_MANAGER after it
-    is found (old rule missed it); a clean top section over an old NEED_MANAGER is not. shellcheck v0.10.0
-    (`/var/tmp/bcw/tools`): one SC2015 info at line 120, the same before the edit; `-S warning` exit 0.
-- Not yet: the decisions.md entry for d (owner approval 2026-12-19), the cut of this file to three sections, the
-  status-line bumps.
-- `bcachefs-tools/` in the worktree: cloned from the main checkout's clone at 66f0d49 + `scripts/apply-patches.sh`.
+## Result: done, gates passed, committed
+Worktree `/var/tmp/docs-handoff2/wt`, branch `docs-handoff2` (from main 269617f); main and other branches not moved.
+- a) `cargo xtask unsafe-report --write|--check`, `xtask/src/unsafe_doc.rs`, verify check (a note "not checked"
+  without `bcachefs-tools/`), `docs/unsafe.md` (60 sites, 50 without a comment), SAFE-6 note, development.md.
+- b) `hygiene::baton_guarded` / `baton_lines`, checked in `verify::check_tracked`, tests in `xtask/tests/hygiene.rs`
+  and `xtask/tests/verify.rs`; the one hit (os-backend.md history row 2026-12-19) reworded; choice in choices.md.
+- c) decisions.md header: new entries at the bottom; the entries down to 2026-12-05 keep their newest-first order.
+- d) `scripts/run-gated.sh`: pause check reads up to the second `# HANDOFF:` heading; wrap-up text keeps the newest
+  three sections; claude-loop.md the same; decisions.md entry "run-gated.sh reads the newest HANDOFF section to the
+  next heading" (owner approval 2026-12-19). Hand test of the awk (docs-handoff2): on the three-section file it read
+  only the top section; a pause word after a `---` in the top section is found, one in an older section is not.
+  shellcheck v0.10.0 `-S warning`: exit 0 (one SC2015 info at line 120, there before the edit).
+- e) this section; canary1 dropped (three sections kept); devlog line.
+
+## Verification (box; `bcachefs-tools/` cloned from the main checkout's clone at 66f0d49 + `scripts/apply-patches.sh`)
+- Before the commits of b-d: `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`: both exit 0
+  (logs `/var/tmp/docs-handoff2/ci-b2.log`, `verify-b2.log`): "docs/unsafe.md: current (60 sites, 50 without a
+  comment)", "floors: 19 floor(s) met by 25 recorded result(s)", "kit harness: self-test 33 of 33 ... passed",
+  "verify: ok".
+- After the records commit: `cargo xtask verify` exit 0 (see the session's final message);
+  `grep -c '^# HANDOFF:' HANDOFF.md` = 3; `git status -s` empty.
+- Not run: anything on GitHub, the port tests, devices, a live run of `scripts/run-gated.sh`.
+
+## Commits
+ea80db1 (a), 2dc5435 (stop records), e3dc942 (b), 0abc8e5 (c), 9956d44 (d), and this records commit. Uncommitted:
+nothing.
+
+## For the owner
+- The guard does not cover CONTRIBUTING.md (docs-handoff2's choice; the docs-handoff1 next step listed it, the
+  2026-12-19 decision says "the public documents"). CONTRIBUTING.md names HANDOFF nowhere today, so adding it to
+  `baton_guarded` would pass; say if you want it.
 
 ## Exact next step
-In this worktree: `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`; if green, commit b (files
-above), c (decisions.md header only), then add the decisions.md entry for d and commit d (run-gated.sh,
-claude-loop.md, decisions.md); then item e: records, keep exactly 3 `# HANDOFF:` sections (drop canary1 and fold
-this stopped section into the final docs-handoff2 one), `grep -c '^# HANDOFF:' HANDOFF.md` = 3, `git status -s` clean.
+Thomas reviews and pushes `docs-handoff2`. Then canary3 (after a `workflow_dispatch` run of the canary).
 
 ---
 
@@ -134,72 +143,3 @@ Session `docs-handoff2`: a generated `docs/unsafe.md` (every site, with or witho
 staleness by `cargo xtask verify`, then SAFE-6's evidence; and the verify check that fails when README.md,
 SECURITY.md, ROADMAP.md, CONTRIBUTING.md, `docs/*.md` outside `docs/agents/`, `docs/contracts/*`, `scorecard/*.toml`
 or `xtask/src/unsafe_scan.rs` name `HANDOFF`, with tests.
-
----
-
-# HANDOFF: session canary1, front-end job in the nightly upstream canary (2026-12-19)
-
-## Goal
-Owner-approved plan (Thomas, 2026-12-17; `/home/vscode/winbcachefs-manager/plans/canary-plan.md`, section "Session
-canary1"): a non-blocking `frontend` job in `.github/workflows/canary.yml` that builds and checks `crates/bcw` and
-`fuzz` against upstream master.
-
-## Result
-Done on branch `canary-frontend` (worktree `/var/tmp/canary1/wt`, from main a6bdefc); main and other branches not
-moved. The job, on `ubuntu-24.04`, `timeout-minutes: 60`: apply on master (`continue-on-error`), `setup-port`
-(linux, windows, wine, no cache), then the stages `locks` (`cargo metadata` in bcachefs-tools, crates/bcw, fuzz),
-`manifest`, `bcw_linux` (`port-tests.sh bcw`), `bcw_windows` (clippy windows-gnu), `bcw_wine`
-(`port-tests.sh bcw-wine`), `fuzz` (clippy), each `continue-on-error` and run when apply succeeded; a Summary step
-(stage table ok / fail / not run and why, the `[patch]` diff if any, the lock drift stat, `::warning` if a stage
-failed) and the artifact `canary-frontend` (30 days). Env: `CARGO_TARGET_DIR` outside the checkout,
-`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=+crt-static`, `WINEDEBUG=-all`. No change to `canary.sh`,
-`canary.txt`, `xtask/src/canary.rs`, `scorecard/` or other workflows.
-
-One deviation from the plan, recorded in `docs/agents/choices.md`: the plan's plain `[patch.crates-io]` table diff
-differs every night, because bcw and fuzz carry only `funty` (they link neither `fuser` nor `walkdir`). The step
-compares upstream's entries for crates in the workspace's refreshed `Cargo.lock` against the workspace's whole
-table.
-
-## Files
-- `.github/workflows/canary.yml`: job `frontend`, header comment.
-- `docs/development.md`: "Upstream canary": three more jobs, a sentence on `frontend`.
-- `docs/agents/upstream-update.md`: step 3's canary sentence; last bullet of "What will conflict again".
-- `docs/agents/choices.md`: three entries (filtered `[patch]` comparison; job env; stage gating on apply only).
-
-## Verification (box, 4 vCPU container; logs in `/var/tmp/canary1/logs/`)
-- Upstream master today **is the pin**: `APPLY_UPSTREAM_REF=master scripts/apply-patches.sh` -> "APPLY_UPSTREAM_REF=master
-  is 66f0d4964a36... (not the pin)", "16 patch(es) applied on 66f0d4964a36...". So the replay proves the wiring,
-  says nothing new about master. (The "(not the pin)" text is printed whenever the variable is set; cosmetic.)
-- actionlint v1.7.12 (release binary, SHA-256 as `ci.yml` checks it, `/var/tmp/canary1/tools`), with shellcheck
-  v0.10.0 (official release, on PATH, as on the 24.04 runner): `actionlint -color .github/workflows/canary.yml` and
-  over all workflows: exit 0, no findings.
-- `for d in bcachefs-tools crates/bcw fuzz; do (cd $d && cargo metadata ...); done`: exit 0, no lock drift.
-- Manifest step, extracted verbatim from the workflow and run: exit 0 (no difference). Scratch checks, each
-  reverted: a `bitvec = { git = ... }` line in bcachefs-tools' `[patch.crates-io]`: "-bitvec = ..." for crates/bcw
-  and fuzz, exit 1; a patch for a crate neither links: exit 0; `funty` removed upstream: "+funty = ..." for both,
-  exit 1. bcachefs-tools/Cargo.toml restored (`git -C bcachefs-tools status` clean).
-- Summary step, extracted and run with simulated outcomes: all green (no warning, table all ok, drift "none");
-  failures (warning "failed: manifest bcw_linux bcw_wine", diff shown); apply failed (every stage "not run: the
-  series does not apply on upstream master").
-- `scripts/port-tests.sh bcw`: exit 0 (clippy clean, 12 tests passed).
-- `(cd crates/bcw && cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings)`: exit 0,
-  with and without the crt-static target flag.
-- `scripts/port-tests.sh bcw-wine` (box Wine, crt-static): exit 0, 12 tests passed.
-- `(cd fuzz && cargo clippy --locked --all-targets -- -D warnings)`: exit 0.
-- `git checkout -- crates/bcw/Cargo.lock fuzz/Cargo.lock`: nothing had changed.
-- `cargo xtask ci`: exit 0. `cargo xtask verify`: exit 0 ("floors: 19 floor(s) met by 25 recorded result(s)",
-  "kit harness: self-test 33 of 33 ... passed", "16 patch(es) on upstream 66f0d49", "verify: ok").
-- Not run: the job on GitHub (only GitHub proves the hosted 24.04 image with Wine and MinGW, the run time, the
-  summary/warning rendering, the artifact); corpus, hostile, devices.
-
-## Commits
-4ae15c9 (workflow, docs, choices), and this records commit. Uncommitted: nothing.
-
-## For the owner
-- Upstream master has not moved past the pin (66f0d49), so the first nightly run should be green on all stages.
-- The `[patch]` comparison deviates from the plan's plain diff (reason above, choices.md); say if you want the plain
-  diff instead (it would warn every night today).
-
-## Exact next step
-Session canary2 (plan section "Session canary2: hostile job"): `corpus.py hostile --subset` with tests, the
-`hostile` job on `ubuntu-26.04`, docs as the plan lists.
