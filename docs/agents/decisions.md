@@ -525,3 +525,11 @@ On the owner's decisions (Thomas, 2026-12-19, on the audit `docs-handoff-audit` 
 
 The open question of the phase 1 decision's crate table ("Release dates: ... (HANDOFF, Open)") was answered in
 2026-12-06's first phase 1 session: the manager checked them; [dependencies](dependencies.md) records it.
+
+## 2026-12-19 (adopted, owner): run-gated.sh reads the newest HANDOFF section to the next heading
+
+On the owner's approval (Thomas, 2026-12-19, brief docs-handoff2, item d): `scripts/run-gated.sh` changes in two
+places, and nowhere else. The `NEED_MANAGER` pause check reads the newest `HANDOFF.md` section up to the second
+`# HANDOFF:` heading, not up to the first `---` line (after the cut to three sections a section without `---` was
+read together with the older ones). The watchdog's wrap-up text says to keep the newest three `# HANDOFF:` sections
+instead of "Older sections stay" (point 1 of the entry above). [claude-loop](claude-loop.md) says the same.

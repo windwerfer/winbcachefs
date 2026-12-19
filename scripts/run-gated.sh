@@ -31,7 +31,7 @@
 #   3  weekly cap already reached; session not started
 #   4  five-hour window already >= FIVE_START; session not started
 #   5  NEED_MANAGER in the session (or wrap-up) result, or in the newest
-#      HANDOFF.md section (up to the first "---" line)
+#      HANDOFF.md section (up to the second "# HANDOFF:" heading)
 #   6  stopped at a usage limit (watchdog or 429 / usage_limit_reached)
 #      and the wrap-up finished
 #   7  stopped at a usage limit but the wrap-up failed or was killed
@@ -315,8 +315,8 @@ need_manager() {
       return 0
     fi
   done
-  # Only the newest HANDOFF section counts (up to the first "---" line).
-  if awk '/^---$/{exit} {print}' "$ROOT/HANDOFF.md" 2>/dev/null | grep -q 'NEED_MANAGER'; then
+  # Only the newest HANDOFF section counts (up to the second "# HANDOFF:" heading).
+  if awk '/^# HANDOFF:/{if (n++) exit} {print}' "$ROOT/HANDOFF.md" 2>/dev/null | grep -q 'NEED_MANAGER'; then
     return 0
   fi
   return 1
@@ -329,7 +329,7 @@ You were stopped because a usage-limit watchdog ended the session (the five-hour
    Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
    Assisted-by: Grok (project management and review)
 2. Leave half-done changes uncommitted in the working tree. Do not stash them. List those uncommitted files in the new HANDOFF.md section so the next session can continue from the tree as it is.
-3. Update HANDOFF.md with a new top section: current state, exact next step, what is committed (SHAs), and what is still uncommitted. Older sections stay.
+3. Update HANDOFF.md with a new top section: current state, exact next step, what is committed (SHAs), and what is still uncommitted. Keep only the newest three "# HANDOFF:" sections; drop older ones (git history keeps them).
 4. Append a terse line to log/devlog.md.
 5. Then stop. Do not start the next step, do not push, and do not run further implementation.
 EOF

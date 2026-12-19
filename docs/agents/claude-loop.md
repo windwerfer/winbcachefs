@@ -18,8 +18,8 @@ A manager loop with conservative permissions, adapted for filesystem work.
   may set FIVE_STOP=0.85 only for a session known to be small. See
   [Usage gate and watchdog](#usage-gate-and-watchdog) below.
 - **`NEED_MANAGER` pauses the loop.** If the JSON result (including a
-  wrap-up result) or the newest HANDOFF section (up to the first
-  `---` line) contains `NEED_MANAGER`, do not start the next task.
+  wrap-up result) or the newest HANDOFF section (up to the second
+  `# HANDOFF:` heading) contains `NEED_MANAGER`, do not start the next task.
 - **Worktrees** if the main checkout is dirty or two tasks might edit
   the same tree.
 - Commit identity and the two `Assisted-by` trailers are in AGENTS.md
