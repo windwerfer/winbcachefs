@@ -1,3 +1,45 @@
+# HANDOFF: session w6-s1, crates/bcw-fixture writes subvolume and snapshot images (2026-12-19)
+
+## Goal
+Brief w6-s1, plan `w6-snapshots` section S1 (D1 option a approved by the owner 2026-12-19): spike, then the fixture
+writer `crates/bcw-fixture`, its tests and CI line, a read-only guard in `crates/bcw`, records.
+
+## Result: done, gates passed, committed
+Worktree `/var/tmp/w6-s1/wt`, branch `w6-s1` (from main c3f54d1); `bcachefs-tools/` cloned from the main checkout's
+clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches).
+- Spike: `create_trans` with SUBVOL|SNAPSHOT[|SNAPSHOT_RO], `rename_trans`, `unlink_trans`, `inode::init_early`,
+  `inode::rm`, `inode::peek`/`write` are all `pub` and work in userspace; no `NEED_MANAGER`, no upstream patch.
+- `crates/bcw-fixture` (ops: subvol, snapshot [ro], mkdir, touch, rename, unlink; refusals; no unsafe; no new crate);
+  `crates/bcw/tests/read_only.rs` (guard; shown to fail on an added `rename_trans` mention); `port-tests.sh fixture`;
+  ci.yml `port-native` step with `BCW_ORACLE`; development.md; choices.md (3 lines); decisions.md entry for D1-D8.
+
+## Verification (box)
+- `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`: both exit 0 (before each commit).
+- `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`: clippy clean, 9 unit + 3 image tests pass; again with the
+  series' own debug `bcachefs` as oracle (as CI will run it): 3 of 3. `scripts/port-tests.sh bcw`: pass (incl. guard).
+- `/var/tmp/bcw/tools/actionlint .github/workflows/ci.yml`: exit 0; shellcheck v0.10.0 on port-tests.sh: exit 0.
+- Manual (`/var/tmp/w6-s1/spike/`, tree `T`, `ops.txt` = the plan's `snapshots` row, `mkdir /snaps` first): format
+  `--source=T f.img`, `bcw-fixture f.img ops.txt` exit 0, `$ORACLE fsck -n f.img` exit 0, `list -b subvolumes`: 5
+  subvolumes, 2 `ro snapshot`; this branch's `bcw list -R f.img` exit 0, 42 entries, into `snaps/s1`, `snaps/s2` and
+  `vol/x/nested-snap`; `snaps/s2/snaps` is empty (s1 hidden in s2), as plan section 1.3 predicts. Refusals exit 2:
+  `/dev/null`, a directory, a missing file.
+- Not run: `cargo deny` (not installed on the box; `crates/bcw-fixture/deny.toml` is bcw's with its comment changed),
+  anything on GitHub, Wine (the fixture is Linux only), devices.
+
+## Commits
+3e5593b (crate), dbabb45 (guard), 640e9e5 (port-tests.sh, ci.yml), 88a9eef (development.md, choices), a7528d7
+(decisions), and this records commit. Uncommitted: nothing.
+
+## For the owner
+- `audit.yml` runs `cargo audit`/`cargo deny` for `crates/bcw` only; adding `crates/bcw-fixture` there is open
+  (`cargo audit -f crates/bcw-fixture/Cargo.lock` on the box: 1 allowed warning, RUSTSEC-2024-0436, as bcw's lock).
+
+## Exact next step
+Thomas reviews and pushes `w6-s1`. Then W6 S2 (plan section S2): `snapshots` and `snapshots-deep` rows in
+`scripts/corpus/`, with `FIXTURE` as the new corpus argument.
+
+---
+
 # HANDOFF: session docs-handoff2 (+ docs-handoff2b), generated docs/unsafe.md, HANDOFF guard, decisions header, run-gated.sh (2026-12-19)
 
 ## Goal
@@ -96,50 +138,3 @@ canary3 after Thomas pushes and runs `workflow_dispatch` on the canary.
 
 ## For the owner
 - Upstream master is still 66f0d49 (the pin); the first run should be green on every stage.
-
-# HANDOFF: session docs-handoff1, HANDOFF.md is a baton, durable facts moved to docs/ (2026-12-19)
-
-## Goal
-Owner-approved (Thomas, 2026-12-19): the cleanup of `/home/vscode/winbcachefs-manager/plans/docs-handoff-audit.md`,
-groups A-E, and this file cut to its newest three sections.
-
-## Result
-Done on branch `docs-handoff1` (worktree `/var/tmp/docs-handoff1/wt`, from main 882d09b); main and other branches not
-moved.
-- Decisions: the 2026-12-19 entry in `docs/agents/decisions.md` (five points; supersedes the append-only label for
-  HANDOFF.md); the rule in AGENTS.md section 2 and claude-loop.md "Principles".
-- A: SECURITY.md, AGENTS.md 1.9, ci.yml, `xtask/src/unsafe_scan.rs` (+ test), wine-exit-hang.md point at the safety
-  comment and the CI report. SAFE-6 target changed and re-measured on the applied series: 60 sites, 50 with no
-  comment next to them, so `partial`.
-- B: AGENTS.md sections 4, 5, 6; layout.md; upstream-update.md; glossary.md; os-backend contract rule 2 (history
-  row). B9 (decisions.md:4) left as the audit says.
-- D: D1 dependencies.md; D2, D6 wine-exit-hang.md; D4 shortcut-audit.md E8; D5 real-windows-test.md; D3 already fixed.
-- E: `docs/agents/sessions.md` (verbatim, one relative link path changed); ROADMAP link line, status lines of ROADMAP
-  and gaps bumped; G1 without the devlog pointer.
-- C: this file keeps this section, canary1 and briefs1; older ones are in git history (before this commit).
-- Nine choices in `docs/agents/choices.md`.
-
-## Verification (box; `bcachefs-tools/` made from the main checkout's clone at 66f0d49 + `patches/`)
-- `cargo xtask ci`: exit 0 (14 test binaries, all `test result: ok`).
-- `cargo xtask verify`: exit 0: "scorecard: 86 rows in 9 areas", "floors: 19 floor(s) met by 25 recorded
-  result(s)", "kit harness: self-test 33 of 33 ... passed (PowerShell 7.4.22)", "phase 0: port present = true (16
-  patch(es) on upstream 66f0d49 ...)", "verify: ok".
-- `grep -c '^# HANDOFF:' HANDOFF.md`: 3.
-- Not run: anything on GitHub, the port tests, devices.
-
-## Commits
-1e34f29 (decisions, rule), 8ec0766 (unsafe, SAFE-6), b31f2e9 (rules, contract), 74c2603 (stranded facts), d2cdb4a
-(sessions), and this records commit. Uncommitted: nothing.
-
-## For the owner
-- `scripts/run-gated.sh` (not edited, as briefed) still says "Older sections stay" in its wrap-up text (line 332),
-  and reads the newest section only up to the first `---` line. After the cut this file has no `---` line except
-  the one under this section, so a section without one is read together with the older two. Suggest: the wrap-up
-  text says "keep the newest three", and the pause check stops at the second `# HANDOFF:` heading.
-- decisions.md's header says "newest first", but entries since 2026-12-13 are appended at the bottom (choices.md).
-
-## Exact next step
-Session `docs-handoff2`: a generated `docs/unsafe.md` (every site, with or without its safety comment) checked for
-staleness by `cargo xtask verify`, then SAFE-6's evidence; and the verify check that fails when README.md,
-SECURITY.md, ROADMAP.md, CONTRIBUTING.md, `docs/*.md` outside `docs/agents/`, `docs/contracts/*`, `scorecard/*.toml`
-or `xtask/src/unsafe_scan.rs` name `HANDOFF`, with tests.
