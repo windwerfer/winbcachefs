@@ -54,3 +54,20 @@ Entry shape:
 - 2026-12-19, session docs-handoff1: `bcachefs-tools/` (gitignored) was made by cloning the main checkout's clone,
   checking out the pin and applying `patches/`, not by `scripts/apply-patches.sh`. Reason: no network fetch; verify's
   kit harness needs the applied clone.
+- 2026-12-19, session canary2: `corpus.py hostile` looks for every row's image before any row runs, with or without
+  `--subset`. Before, it stopped at the first missing image after running the rows before it, so "a missing image
+  stops before anything runs" held only for `v1.40-plain`, the first row (the new subset test with `v1.37-empty`
+  missing caught it). Reason: the plan's test asks for exactly that; message and exit code are unchanged.
+- 2026-12-19, session canary2: `--subset` is a flag that may stand anywhere among `hostile`'s arguments, as
+  `--rerun ROW` may. Reason: one parse loop for both; `check --subset` keeps its fixed place.
+- 2026-12-19, session canary2: the canary's `hostile` job sets `CARGO_TARGET_DIR` to `${{ github.workspace }}/../target`
+  (as `frontend`), so the oracle is `$CARGO_TARGET_DIR/release/bcachefs`, not the plan's
+  `bcachefs-tools/target/release/bcachefs`; it runs with `defaults.run.shell: bash` (`-eo pipefail`, so a `| tee`
+  to the log keeps the command's failure), passes STATE as `$RUNNER_TEMP/hostile-state.jsonl` so the artifact has the
+  shards, and its hostile step fails with "not run: no bcw.exe" when the corpus stage did not build bcw.exe.
+  Reason: one target directory for the job; the step logs' tails and state are what the artifact is for; the summary
+  then tells "front end does not build on master" from a crash.
+- 2026-12-19, session canary2: the hostile subset stays at its 7 rows; plan decision 2 option b (more empty rows) is
+  not taken. Reason: the catch check (patch 0005 removed, 15 patches on 66f0d49) crashed on
+  `v1.37-empty/flip-15-block16128` at `fs/sb/io.rs:351`, 223 of 224 variants clean, so the subset catches the up1b
+  regression as it is.

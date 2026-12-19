@@ -171,4 +171,7 @@ the hostile run the update would have looked clean: it is not optional.
 - The canary (`.github/workflows/canary.yml`) checked only the Windows engine build; this time it would have shown
   the 10 Windows errors but not the lock, manifest and front-end failures of step 3. Its `frontend` job (canary1,
   2026-12-19) now shows the `[patch]` and front-end failures on master; lock parity with `bcachefs-tools/Cargo.lock`
-  is still step 3's.
+  is still step 3's. Its `hostile` job (canary2) runs the corpus subset and the hostile run on its 7 rows on master
+  nightly, so a regression like up1b's `sb/io` crash shows the night it lands: with patch 0005 removed the subset
+  crashes on `v1.37-empty/flip-15-block16128` (canary2, 2026-12-19). The full corpus and the full hostile run of
+  step 4 stay required for an update.

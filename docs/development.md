@@ -83,7 +83,12 @@ did not apply or the tests failed), `cargo xtask reused` from the pin to master 
 `bcachefs-tools`, `crates/bcw` and `fuzz` with `cargo metadata` (not committed; the drift is in the summary),
 warns if bcw's or fuzz's `[patch.crates-io]` differs from upstream's entries for crates they link, then runs
 `port-tests.sh bcw` and `bcw-wine`, bcw's clippy for windows-gnu and fuzz's clippy (stage table in the summary and
-the `canary-frontend` artifact).
+the `canary-frontend` artifact). And a fourth, `hostile` (on `ubuntu-26.04`, G17): on master it refreshes the locks
+of `bcachefs-tools` and `crates/bcw`, builds the series' Linux `bcachefs` as oracle, runs `port-tests.sh corpus
+--subset` and then `corpus.py hostile --subset`, all into the runner's temporary directory (never `scorecard/`);
+the summary has a stage table, the hostile counts and up to 20 `CRASH:` lines, and warns on a crash, a hang or a
+failed stage; the `canary-hostile` artifact holds the result files and the log tails, no images (rerun a row locally
+with `corpus.py hostile ... --rerun ROW`).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The
 ones that reach the OS (`kernel`, `percpu`, `sched`, `shrinker`, `spinlock`, `workqueue`) go through
@@ -205,8 +210,10 @@ plus every refusal row and the output-limit check. Left out, each for a reason: 
 the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000
 files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
 thing it adds; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
-its root made in memory). The full corpus and the hostile run stay with `scripts/verify.sh 1`.
-Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS`.
+its root made in memory). The full corpus and the full hostile run stay with `scripts/verify.sh 1`.
+Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS`. The canary's `hostile` job runs
+the hostile run on the same rows on upstream master nightly (`corpus.py hostile --subset WORK EXE RESULTS`:
+7 rows, 224 variants; only after `check --subset` has built them in WORK).
 
 **Windows in CI.** Two jobs of `ci.yml` run on `windows-latest`, GitHub's Windows Server. Both are
 `continue-on-error` until they have run ([G17](gaps.md#g17-known-ci-exceptions)); no result exists yet.
