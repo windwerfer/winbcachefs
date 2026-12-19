@@ -144,6 +144,7 @@ jobs:
           cache-workspaces: |
             bcachefs-tools
             crates/bcw
+            crates/bcw-fixture
             crates/rcu-model
       - name: Build
         working-directory: bcachefs-tools
@@ -154,6 +155,12 @@ jobs:
       # the Linux build is the oracle the Windows build is compared with.
       - name: Front end (crates/bcw), clippy and tests
         run: scripts/port-tests.sh bcw
+      # The fixture writer (crates/bcw-fixture), which makes subvolume and
+      # snapshot images; its image tests use the bcachefs just built.
+      - name: Fixture writer (crates/bcw-fixture), clippy and tests
+        env:
+          BCW_ORACLE: ${{ github.workspace }}/bcachefs-tools/target/debug/bcachefs
+        run: scripts/port-tests.sh fixture
       # docs/development.md, The RCU
       - name: Loom models of the port's RCU (crates/rcu-model)
         run: scripts/port-tests.sh rcu

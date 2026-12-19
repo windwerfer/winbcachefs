@@ -6,6 +6,8 @@
 #        scripts/port-tests.sh wine                  the engine's tests and the console test under Wine
 #        scripts/port-tests.sh bcw                   crates/bcw on Linux, clippy and tests
 #        scripts/port-tests.sh bcw-wine              crates/bcw's tests under Wine
+#        scripts/port-tests.sh fixture               crates/bcw-fixture on Linux, clippy and tests; its
+#                                                    image tests run with BCW_ORACLE (a bcachefs binary)
 #        scripts/port-tests.sh windows TARGET        both of these without the console test; in Git
 #                                                    Bash on Windows, or under Wine
 #        scripts/port-tests.sh rcu                   crates/rcu-model, clippy and the loom models
@@ -62,6 +64,7 @@ case "$mode" in
     ;;
   bcw) lint_and_test bcw ;;
   bcw-wine) bcw_tests "$WINDOWS" ;;
+  fixture) lint_and_test bcw-fixture ;;
   windows)
     [[ $# -eq 1 ]] || usage
     engine_tests "$1"
