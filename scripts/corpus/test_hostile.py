@@ -197,6 +197,41 @@ class CmdHostile(unittest.TestCase):
         self.assertEqual(len(self.calls), 64)
         self.assertEqual(corpus.load_shards(os.path.join(self.work, "none.jsonl")), {})
 
+    def test_the_subset_runs_exactly_the_subset_rows(self):
+        n = len(corpus.SUBSET)
+        code, values, out = self.hostile(healthy=True, rows=corpus.SUBSET)
+        self.assertEqual(code, 0)
+        self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 32 * n, "hostile_crash": 0,
+                                  "hostile_hang": 0, "hostile_rows": n})
+        with open(os.path.join(self.work, "hostile-state.jsonl")) as f:
+            self.assertEqual([json.loads(line)["row"] for line in f], list(corpus.SUBSET))
+        self.assertNotIn("v1.0-empty", out)
+        self.assertEqual(len(self.calls), 64 * n)
+
+    def test_the_subset_needs_only_its_own_images(self):
+        for row in self.rows:
+            if row not in corpus.SUBSET:
+                for img in corpus.images_of(row, os.path.join(self.work, row)):
+                    os.remove(img)
+        self.assertEqual(self.hostile(healthy=True, rows=corpus.SUBSET)[1]["hostile_rows"], len(corpus.SUBSET))
+        code, out = self.missing()  # without --subset, unchanged: every non-writer row is needed
+        self.assertEqual(code, 1)
+        self.assertIn("v1.0-empty.img missing: run check first", out)
+
+    def test_a_missing_subset_image_stops_the_subset_before_anything_runs(self):
+        os.remove(corpus.images_of("v1.37-empty", os.path.join(self.work, "v1.37-empty"))[0])
+        code, out = self.missing(rows=corpus.SUBSET)
+        self.assertEqual(code, 1)
+        self.assertIn("v1.37-empty.img missing: run check first", out)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(os.path.exists(self.results))
+
+    def missing(self, **kw):
+        out = io.StringIO()
+        with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls)), contextlib.redirect_stdout(out):
+            code = corpus.cmd_hostile(self.work, self.exe, self.results, **kw)
+        return code, out.getvalue()
+
     def test_a_missing_image_stops_before_anything_runs(self):
         os.remove(corpus.images_of("v1.40-plain", os.path.join(self.work, "v1.40-plain"))[0])
         out = io.StringIO()
@@ -225,6 +260,10 @@ class Main(unittest.TestCase):
             (["hostile", "W", "E", "R"], "cmd_hostile", ("W", "E", "R"), {"rerun": []}),
             (["hostile", "W", "--rerun", "names", "E", "R", "S", "--rerun", "unclean"], "cmd_hostile",
              ("W", "E", "R", "S"), {"rerun": ["names", "unclean"]}),
+            (["hostile", "--subset", "W", "E", "R"], "cmd_hostile", ("W", "E", "R"),
+             {"rerun": [], "rows": corpus.SUBSET}),
+            (["hostile", "W", "E", "R", "S", "--rerun", "names", "--subset"], "cmd_hostile",
+             ("W", "E", "R", "S"), {"rerun": ["names"], "rows": corpus.SUBSET}),
         ]
         for argv, name, args, kw in cases:
             with mock.patch.object(corpus, name, return_value=5) as cmd:
@@ -232,7 +271,8 @@ class Main(unittest.TestCase):
             cmd.assert_called_once_with(*args, **kw)
 
     def test_anything_else_is_the_usage(self):
-        for argv in ([], ["check", "W"], ["hostile", "W", "E", "R", "--rerun", "no-such-row"], ["bundle"]):
+        for argv in ([], ["check", "W"], ["hostile", "W", "E", "R", "--rerun", "no-such-row"], ["bundle"],
+                     ["hostile", "--subset", "W", "E"]):
             code, out = self.main(argv)
             self.assertEqual(code, 2, argv)
             self.assertIn("corpus.py check-bundle DIR EXE RESULTS", out)

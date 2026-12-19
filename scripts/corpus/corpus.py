@@ -18,12 +18,14 @@
   corpus.py check-bundle DIR EXE RESULTS
         check on those images, with the recorded answers: EXE is the only program that runs, so
         this works on Windows. Passphrases are not typed at a terminal.
-  corpus.py hostile WORK EXE RESULTS [STATE] [--rerun ROW]...   truncated and bit-flipped copies of every built image:
+  corpus.py hostile [--subset] WORK EXE RESULTS [STATE] [--rerun ROW]...
+        truncated and bit-flipped copies of every built image:
         each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
         WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row; --rerun ROW
         runs that row again. RESULTS merges every shard of the current images and EXE. A hang
-        records the last lines bcw wrote.
+        records the last lines bcw wrote. --subset runs only the SUBSET rows (what
+        check --subset builds; the nightly canary).
 
 Stdlib only. Images live under WORK (never in the repository); every run rebuilds them from the
 seed, so they are reproducible without a corpus repository (the unclean row excepted: where the
@@ -933,21 +935,23 @@ def hostile_shard(row, imgs, exe, scratch, timeout):
     return s
 
 
-def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120):
+def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120, rows=tuple(ROWS)):
     """Sharded by row and resumable: each finished row is appended to STATE (default
     WORK/hostile-state.jsonl), a rerun skips the rows already there, so a stop loses one row.
     The rows in RERUN run again; their new line comes later in STATE, so it is the one read."""
     state = state or os.path.join(work, "hostile-state.jsonl")
     done = {k: s for k, s in load_shards(state).items() if s["row"] not in rerun}
+    built = {}
+    for row in rows:  # every image is looked for before any row runs
+        imgs = images_of(row, os.path.join(work, row))
+        if all(os.path.exists(i) for i in imgs):
+            built[row] = imgs
+        elif not ROWS[row]["writer"]:
+            print("hostile: %s missing: run check first" % imgs[0])
+            return 1
     shards = []
     with tempfile.TemporaryDirectory(dir=work) as scratch:
-        for row, spec in ROWS.items():
-            imgs = images_of(row, os.path.join(work, row))
-            if not all(os.path.exists(i) for i in imgs):
-                if spec["writer"]:
-                    continue
-                print("hostile: %s missing: run check first" % imgs[0])
-                return 1
+        for row, imgs in built.items():
             key = shard_key(row, imgs, exe)
             if key in done:
                 print("%-14s done earlier (%s)" % (row, state))
@@ -984,11 +988,14 @@ def main(argv):
     if argv[:1] == ["check-bundle"] and len(argv) == 4:
         return cmd_check_bundle(*argv[1:])
     if argv[:1] == ["hostile"]:
-        rest, rerun, args = [], [], iter(argv)
+        rest, rerun, kw, args = [], [], {}, iter(argv)
         for a in args:
-            (rerun if a == "--rerun" else rest).append(next(args, "") if a == "--rerun" else a)
+            if a == "--subset":
+                kw["rows"] = SUBSET
+            else:
+                (rerun if a == "--rerun" else rest).append(next(args, "") if a == "--rerun" else a)
         if len(rest) in (4, 5) and all(r in ROWS for r in rerun):
-            return cmd_hostile(*rest[1:], rerun=rerun)
+            return cmd_hostile(*rest[1:], rerun=rerun, **kw)
     print(__doc__)
     return 2
 
