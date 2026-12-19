@@ -1,3 +1,39 @@
+# HANDOFF: session docs-handoff2 (stopped by watchdog), generated docs/unsafe.md, HANDOFF guard, decisions header, run-gated.sh (2026-12-19)
+
+## Goal
+Brief docs-handoff2 (owner decisions 2 and 5 of 2026-12-19): a) generated `docs/unsafe.md` checked by verify; b) verify
+check that guarded files do not name HANDOFF; c) decisions.md header order; d) run-gated.sh wrap-up text and section
+read; e) records. Worktree `/var/tmp/docs-handoff2/wt`, branch `docs-handoff2` from main 269617f; nothing else moved.
+
+## State
+- **a) committed, ea80db1.** `cargo xtask unsafe-report --write|--check`, `xtask/src/unsafe_doc.rs`, `Site.commented`,
+  verify check (note "not checked" without `bcachefs-tools/`), tests, `docs/unsafe.md` (60 sites, 50 without a
+  comment), SAFE-6 note, development.md, 3 choices. Gates on that state: `cargo xtask ci` "ci exit 0"; `cargo xtask
+  verify` "verify: docs/unsafe.md: current (60 sites, 50 without a comment)", "verify: ok", exit 0.
+- **Uncommitted, done but gates not finished** (the verify run was stopped by the watchdog; `cargo xtask ci` on this
+  tree: exit 0, log `/var/tmp/docs-handoff2/ci-b.log`):
+  - b) `xtask/src/hygiene.rs` (`baton_guarded`, `baton_lines`), `xtask/src/verify.rs` (check in `check_tracked`),
+    `xtask/tests/hygiene.rs`, `xtask/tests/verify.rs`, `docs/contracts/os-backend.md` (2026-12-19 history row
+    reworded, the only hit), `docs/agents/choices.md` (last entry).
+  - c) `docs/agents/decisions.md` header (oldest first at the bottom; the top entries down to 2026-12-05 stay newest
+    first). Not reordered.
+  - d) `scripts/run-gated.sh` (wrap-up: keep newest three sections; awk stops at the second `# HANDOFF:` heading;
+    two comments), `docs/agents/claude-loop.md` (same sentence). Hand test: on HANDOFF.md before this section the new
+    awk read 54 lines (canary2 only; the old one read two sections); a section with `---` and NEED_MANAGER after it
+    is found (old rule missed it); a clean top section over an old NEED_MANAGER is not. shellcheck v0.10.0
+    (`/var/tmp/bcw/tools`): one SC2015 info at line 120, the same before the edit; `-S warning` exit 0.
+- Not yet: the decisions.md entry for d (owner approval 2026-12-19), the cut of this file to three sections, the
+  status-line bumps.
+- `bcachefs-tools/` in the worktree: cloned from the main checkout's clone at 66f0d49 + `scripts/apply-patches.sh`.
+
+## Exact next step
+In this worktree: `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`; if green, commit b (files
+above), c (decisions.md header only), then add the decisions.md entry for d and commit d (run-gated.sh,
+claude-loop.md, decisions.md); then item e: records, keep exactly 3 `# HANDOFF:` sections (drop canary1 and fold
+this stopped section into the final docs-handoff2 one), `grep -c '^# HANDOFF:' HANDOFF.md` = 3, `git status -s` clean.
+
+---
+
 # HANDOFF: session canary2 (+ canary2b), hostile job in the nightly upstream canary (2026-12-19)
 
 ## Goal
