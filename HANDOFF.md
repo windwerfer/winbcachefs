@@ -1,3 +1,57 @@
+# HANDOFF: session canary2 (+ canary2b), hostile job in the nightly upstream canary (2026-12-19)
+
+## Goal
+Plan `/home/vscode/winbcachefs-manager/plans/canary-plan.md`, section "Session canary2: hostile job": `corpus.py
+hostile --subset` with tests, a non-blocking `hostile` job in `.github/workflows/canary.yml` (ubuntu-26.04), docs.
+canary2 was stopped by the usage watchdog before the catch check, the gates and the commit; canary2b finished those.
+
+## Result: done, gates passed, committed
+Worktree `/var/tmp/canary2/wt`, branch `canary-hostile` (from main 882d09b); main and other branches not moved.
+- `scripts/corpus/corpus.py`: `hostile [--subset]` (flag anywhere, like `--rerun`; `rows=SUBSET`); every row's
+  image is looked for before any row runs (before, only the first row's absence stopped it before running
+  anything; found by the new test); docstring/usage.
+- `scripts/corpus/test_hostile.py`: subset runs exactly SUBSET rows; subset needs only its images (full run still
+  needs all); a missing `v1.37-empty` stops the subset before anything runs; `main` parses `--subset`; usage cases.
+- `.github/workflows/canary.yml`: job `hostile` (26.04, 120 min; `defaults.run.shell: bash`; env
+  `CARGO_TARGET_DIR=${{ github.workspace }}/../target`, crt-static per target, `WINEDEBUG`; steps apply, setup-port,
+  locks (bcachefs-tools, crates/bcw), oracle 30 min, corpus `--subset` 45 min, hostile `--subset` 60 min (fails as
+  "not run: no bcw.exe" if the front end did not build), Summary `if: always()`, artifact `canary-hostile` 30 days,
+  no images); header comment.
+- `docs/development.md` (canary paragraph, "The corpus subset in CI"), `docs/gaps.md` (G17 26.04 and crt-static
+  bullets, status line bumped), `docs/agents/upstream-update.md` (last bullet, with the catch result),
+  `docs/agents/choices.md` (4 entries, the last one the catch result).
+
+## Decisions
+- Catch check passed: the subset catches a build without patch 0005, so plan decision 2 option b (more empty rows
+  in the subset) is not needed. Recorded in `docs/agents/choices.md` and `docs/agents/upstream-update.md`.
+
+## Verification (box, 4 vCPU; scripts in `/var/tmp/canary2/scripts/`, logs `/var/tmp/canary2/*.log`)
+- `python3 -I scripts/corpus/test_hostile.py`: OK (17 tests). `python3 -I scripts/pycover.py /var/tmp/canary2/cov.xml`:
+  exit 0, 125 tests OK, corpus.py 92.4%.
+- actionlint v1.7.12 + shellcheck v0.10.0 (`/var/tmp/canary1/tools`) over all workflows: exit 0.
+- Summary step extracted and run with 5 simulated outcomes (crash+hang, apply failed, oracle failed, no bcw.exe,
+  green): renders right, warning only when due.
+- Replay (`replay.sh`, log `replay.log`): `APPLY_UPSTREAM_REF=master` = 66f0d49, still the pin, so it proves the
+  wiring only. locks: no drift. Oracle 373 s. `port-tests.sh corpus --subset` 625 s: "images 7, checks 447, passes
+  447". `time corpus.py hostile --subset`: "hostile: 7 rows, 224 variants, 224 clean, 0 crash, 0 hang", real 12m40s.
+- Catch check (`/var/tmp/canary2/scripts/catch.sh`, log `/var/tmp/canary2/catch.log`; clone `/var/tmp/canary2/catch`
+  at 882d09b with patch 0005 removed, 15 patches on 66f0d49): exit 1, `== hostile: 1 (2026-12-19T09:33:35+01:00)`,
+  "hostile: 7 rows, 224 variants, 223 clean, 1 crash, 0 hang", log line 356:
+  `CRASH: v1.37-empty/flip-15-block16128 list: exit 9: ' (36) panicked at /var/tmp/canary2/catch/bcachefs-tools/fs/sb/io.rs:351:66:`
+- Gates, run by the manager on the uncommitted tree: `cargo clean -p xtask && cargo xtask ci && cargo xtask verify`,
+  both exit 0; `git status --short scorecard/` empty. After the commits: `source /var/tmp/bcw/env.sh && cargo xtask
+  verify` (see the session's final message).
+- Not run: the job on GitHub.
+
+## Commits
+Path-limited on `canary-hostile`: corpus code and tests; canary.yml; docs; records (this file, devlog).
+
+## Exact next step
+canary3 after Thomas pushes and runs `workflow_dispatch` on the canary.
+
+## For the owner
+- Upstream master is still 66f0d49 (the pin); the first run should be green on every stage.
+
 # HANDOFF: session docs-handoff1, HANDOFF.md is a baton, durable facts moved to docs/ (2026-12-19)
 
 ## Goal
@@ -113,47 +167,3 @@ table.
 ## Exact next step
 Session canary2 (plan section "Session canary2: hostile job"): `corpus.py hostile --subset` with tests, the
 `hostile` job on `ubuntu-26.04`, docs as the plan lists.
-
-# HANDOFF: session briefs1, session briefs out of the repository, choices.md added (2026-12-18)
-
-## Goal
-Owner decision (Thomas, 2026-12-18 20:52 and 20:57 CET): the briefs under `prompts/` leave the repository and are kept
-in `/home/vscode/winbcachefs-manager/prompts/`; new `docs/agents/choices.md` for choices sessions make themselves.
-
-## Result
-Done on branch `briefs-out` (worktree `/var/tmp/briefs1/wt`, from main 98217a4); main and other branches not moved.
-- Before removal, each of the 37 tracked `prompts/*.md` was compared with `cmp` against the file of the same name in
-  `/home/vscode/winbcachefs-manager/prompts/`: 37 identical, none missing. After the commit, rechecked against
-  98217a4: 0 mismatches. That folder also holds `briefs1.md` and `targets2.md` (never tracked); not touched.
-- `git rm` of exactly the 37 files; `git ls-files prompts` is empty. Gitignored session output in `prompts/` left in
-  place; `.gitignore` unchanged; no symlink. `scripts/run-gated.sh` still runs `mkdir -p prompts`, so a fresh clone
-  works without the directory.
-
-## Files changed
-- `prompts/*.md` (37): removed from git.
-- `docs/agents/claude-loop.md`: the principle and both invocation examples name
-  `/home/vscode/winbcachefs-manager/prompts/<task>.md` and say briefs are kept outside the repository. The statements on
-  `run-gated.sh` output under `prompts/<name>.*` (gitignored) are unchanged, as is the quota text.
-- `docs/agents/layout.md`: the `prompts/` line says it holds only gitignored output of `scripts/run-gated.sh` and that
-  briefs live in `/home/vscode/winbcachefs-manager/prompts/`; `choices.md` added to the `docs/agents/` line.
-- `docs/agents/choices.md` (new): purpose (AGENTS.md section 5 "Everything else"), separate from decisions.md; entries
-  dated, naming session, choice, reason; appended. No entries yet.
-- Unchanged as records: older HANDOFF sections, decisions.md, cleanup-plan.md, devlog history, AGENTS.md, scripts.
-
-## Verify
-- `source /var/tmp/bcw/env.sh; cargo xtask ci`: exit 0 (`/var/tmp/briefs1/logs/ci.log`).
-- `scripts/apply-patches.sh` (fresh worktree): "16 patch(es) applied on 66f0d4964a36... (branch windows-user)".
-- `cargo xtask verify`: exit 0: "floors: 19 floor(s) met by 25 recorded result(s)", "kit harness: self-test 33 of 33
-  ... passed", "16 patch(es) on upstream 66f0d49", "verify: ok" (`/var/tmp/briefs1/logs/verify.log`).
-- Not run (documentation and file-removal change only): corpus, hostile, port tests, Wine, fuzz, Windows CI, devices.
-
-## Commits
-a1509a6 (briefs removed, claude-loop.md, layout.md, choices.md), and this records commit. Uncommitted: nothing.
-
-## For the owner
-- Briefs are now only in `/home/vscode/winbcachefs-manager/prompts/`, which is outside git: there is no backup of
-  new briefs unless that folder is backed up separately.
-
-## Exact next step
-Manager: check `briefs-out`, then fast-forward main (`git merge --ff-only briefs-out` on main). Thomas: push. Then
-`git worktree remove /var/tmp/briefs1/wt`.
