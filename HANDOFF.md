@@ -1,3 +1,70 @@
+# HANDOFF: session canary1, front-end job in the nightly upstream canary (2026-12-19)
+
+## Goal
+Owner-approved plan (Thomas, 2026-12-17; `/home/vscode/winbcachefs-manager/plans/canary-plan.md`, section "Session
+canary1"): a non-blocking `frontend` job in `.github/workflows/canary.yml` that builds and checks `crates/bcw` and
+`fuzz` against upstream master.
+
+## Result
+Done on branch `canary-frontend` (worktree `/var/tmp/canary1/wt`, from main a6bdefc); main and other branches not
+moved. The job, on `ubuntu-24.04`, `timeout-minutes: 60`: apply on master (`continue-on-error`), `setup-port`
+(linux, windows, wine, no cache), then the stages `locks` (`cargo metadata` in bcachefs-tools, crates/bcw, fuzz),
+`manifest`, `bcw_linux` (`port-tests.sh bcw`), `bcw_windows` (clippy windows-gnu), `bcw_wine`
+(`port-tests.sh bcw-wine`), `fuzz` (clippy), each `continue-on-error` and run when apply succeeded; a Summary step
+(stage table ok / fail / not run and why, the `[patch]` diff if any, the lock drift stat, `::warning` if a stage
+failed) and the artifact `canary-frontend` (30 days). Env: `CARGO_TARGET_DIR` outside the checkout,
+`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=+crt-static`, `WINEDEBUG=-all`. No change to `canary.sh`,
+`canary.txt`, `xtask/src/canary.rs`, `scorecard/` or other workflows.
+
+One deviation from the plan, recorded in `docs/agents/choices.md`: the plan's plain `[patch.crates-io]` table diff
+differs every night, because bcw and fuzz carry only `funty` (they link neither `fuser` nor `walkdir`). The step
+compares upstream's entries for crates in the workspace's refreshed `Cargo.lock` against the workspace's whole
+table.
+
+## Files
+- `.github/workflows/canary.yml`: job `frontend`, header comment.
+- `docs/development.md`: "Upstream canary": three more jobs, a sentence on `frontend`.
+- `docs/agents/upstream-update.md`: step 3's canary sentence; last bullet of "What will conflict again".
+- `docs/agents/choices.md`: three entries (filtered `[patch]` comparison; job env; stage gating on apply only).
+
+## Verification (box, 4 vCPU container; logs in `/var/tmp/canary1/logs/`)
+- Upstream master today **is the pin**: `APPLY_UPSTREAM_REF=master scripts/apply-patches.sh` -> "APPLY_UPSTREAM_REF=master
+  is 66f0d4964a36... (not the pin)", "16 patch(es) applied on 66f0d4964a36...". So the replay proves the wiring,
+  says nothing new about master. (The "(not the pin)" text is printed whenever the variable is set; cosmetic.)
+- actionlint v1.7.12 (release binary, SHA-256 as `ci.yml` checks it, `/var/tmp/canary1/tools`), with shellcheck
+  v0.10.0 (official release, on PATH, as on the 24.04 runner): `actionlint -color .github/workflows/canary.yml` and
+  over all workflows: exit 0, no findings.
+- `for d in bcachefs-tools crates/bcw fuzz; do (cd $d && cargo metadata ...); done`: exit 0, no lock drift.
+- Manifest step, extracted verbatim from the workflow and run: exit 0 (no difference). Scratch checks, each
+  reverted: a `bitvec = { git = ... }` line in bcachefs-tools' `[patch.crates-io]`: "-bitvec = ..." for crates/bcw
+  and fuzz, exit 1; a patch for a crate neither links: exit 0; `funty` removed upstream: "+funty = ..." for both,
+  exit 1. bcachefs-tools/Cargo.toml restored (`git -C bcachefs-tools status` clean).
+- Summary step, extracted and run with simulated outcomes: all green (no warning, table all ok, drift "none");
+  failures (warning "failed: manifest bcw_linux bcw_wine", diff shown); apply failed (every stage "not run: the
+  series does not apply on upstream master").
+- `scripts/port-tests.sh bcw`: exit 0 (clippy clean, 12 tests passed).
+- `(cd crates/bcw && cargo clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings)`: exit 0,
+  with and without the crt-static target flag.
+- `scripts/port-tests.sh bcw-wine` (box Wine, crt-static): exit 0, 12 tests passed.
+- `(cd fuzz && cargo clippy --locked --all-targets -- -D warnings)`: exit 0.
+- `git checkout -- crates/bcw/Cargo.lock fuzz/Cargo.lock`: nothing had changed.
+- `cargo xtask ci`: exit 0. `cargo xtask verify`: exit 0 ("floors: 19 floor(s) met by 25 recorded result(s)",
+  "kit harness: self-test 33 of 33 ... passed", "16 patch(es) on upstream 66f0d49", "verify: ok").
+- Not run: the job on GitHub (only GitHub proves the hosted 24.04 image with Wine and MinGW, the run time, the
+  summary/warning rendering, the artifact); corpus, hostile, devices.
+
+## Commits
+4ae15c9 (workflow, docs, choices), and this records commit. Uncommitted: nothing.
+
+## For the owner
+- Upstream master has not moved past the pin (66f0d49), so the first nightly run should be green on all stages.
+- The `[patch]` comparison deviates from the plan's plain diff (reason above, choices.md); say if you want the plain
+  diff instead (it would warn every night today).
+
+## Exact next step
+Session canary2 (plan section "Session canary2: hostile job"): `corpus.py hostile --subset` with tests, the
+`hostile` job on `ubuntu-26.04`, docs as the plan lists.
+
 # HANDOFF: session briefs1, session briefs out of the repository, choices.md added (2026-12-18)
 
 ## Goal
