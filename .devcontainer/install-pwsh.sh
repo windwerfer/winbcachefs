@@ -19,7 +19,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if [[ -z "$tarball" ]]; then
   tarball=$tmp/$NAME
-  curl -fsSL --retry 3 -o "$tarball" "$URL"
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tarball" "$URL"
 fi
 echo "$SHA256  $tarball" | sha256sum -c --quiet - || die "$tarball is not $NAME (sha256 differs)"
 mkdir "$tmp/x"
