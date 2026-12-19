@@ -1,7 +1,9 @@
 # Decisions
 
-Dated, append-only. Newest first. Do not reopen an entry without a new
-one that supersedes it. Agents may *propose* a decision in HANDOFF;
+Dated, append-only. New entries are appended at the bottom, oldest first. The entries
+from the top down to the last 2026-12-05 entry were written newest first and keep that
+order; from "the mount layer uses WinFsp" (2026-12-07) on, the file reads oldest first. Do not reopen an
+entry without a new one that supersedes it. Agents may *propose* a decision in HANDOFF;
 only the owner (Thomas) or the manager recording his answer may add a
 frozen entry here.
 
