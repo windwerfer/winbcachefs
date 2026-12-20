@@ -1,3 +1,38 @@
+# HANDOFF: session ci-deps-fix, oracle test on libblkid 2.39.3 and Actions bumps (2026-12-20)
+
+## Goal
+Brief ci-deps-fix: (1) GitHub CI job `Fixture writer (crates/bcw-fixture), clippy and tests` failed on ubuntu-24.04:
+the oracle's `format` refuses libblkid 2.39.3 (< 2.40.1) without `-f/--force`; (2) the four open Dependabot
+GitHub Actions bumps plus a Dependabot group for `github/codeql-action*` (approved by Thomas).
+
+## Result: done, gates passed, committed
+Worktree `/var/tmp/ci-deps-fix/wt`, branch `ci-deps-fix` (from main 2c95d49); `bcachefs-tools/` built with
+`scripts/apply-patches.sh` (16 patches on 66f0d49).
+- `crates/bcw-fixture/tests/oracle.rs`: `format -q --force`. Upstream's `blkid_check` (src/wrappers/bdev.rs)
+  continues on an old libblkid only with `--force`; `--force` also skips the existing-filesystem prompt and the
+  multipath refusal, neither of which applies to the fresh file the test creates. `prepare_nvme.py` and
+  `realdev.py` pass `--force` the same way; `corpus.py` runs on ubuntu-26.04 (G17) and needs none.
+- Actions: codeql-action init/analyze v4.39.6 → v4.39.7, taiki-e/install-action v2.91.1 → v2.91.3 (audit.yml ×2,
+  sonarcloud.yml), SonarSource/sonarqube-scan-action v8.5.1 → v9.0.0 (SHAs as in the brief);
+  `.github/dependabot.yml` group `codeql-action` (pattern `github/codeql-action*`).
+
+## Verification (box)
+- `source /var/tmp/bcw/env.sh && cargo clean -p xtask && cargo xtask ci && cargo xtask verify`: exit 0.
+- `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`: 11 unit + 4 oracle tests passed. The box has libblkid
+  2.41.5, so this proves `--force` is accepted, not the 2.39.3 path; that only ubuntu-24.04 CI can show.
+- `/var/tmp/bcw/tools/actionlint`: exit 0, no output.
+- Not run: GitHub CI (the sonarqube-scan-action major bump v9 included: its first run is the test), real
+  Windows, devices.
+
+## Commits
+7a24265 (oracle test), 4848ea4 (Actions, Dependabot group), and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes `ci-deps-fix`; check that the ubuntu-24.04 fixture job and the SonarCloud job are green, and close
+the four Dependabot PRs they replace.
+
+---
+
 # HANDOFF: session w6-s5, D5 contract text and realdev.sh's testdrive.sh (2026-12-20)
 
 ## Goal
@@ -107,58 +142,3 @@ records), and this records commit. Uncommitted: nothing.
 ## Exact next step
 Thomas answers NEED_MANAGER 1–3 and pushes `w6-s4`. Then, with a D5 entry, a short session writes the two
 contract rows; then the real-PC bundle run.
-
----
-
-# HANDOFF: session w6-s3 (+ w6-s3b), hostile subvolume images and bcw subvolumes (2026-12-20)
-
-## Goal
-Brief w6-s3 / w6-s3b, plan `w6-snapshots` section S3 (D3 = yes): fixture `--damage` ops, the corpus `DAMAGED`
-rows, bcw hardening where they need it, `bcw subvolumes <image>` with a golden, records. w6-s3 was stopped by the
-usage watchdog with the work uncommitted; w6-s3b finished it. S4 is left for its own session.
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/w6-s3/wt`, branch `w6-s3` (from main f057037); `bcachefs-tools/` cloned from the main checkout's
-clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches). Session env: `source /var/tmp/w6-s3/env.sh`.
-- `crates/bcw-fixture`: `--damage` ops `dangling-subvol PATH ID`, `subvol-loop PATH`, `drop-subvol PATH`; a damage
-  line without `--damage` exits 2. Parser tests, oracle test `damage_ops_break_the_image_as_named`.
-- `scripts/corpus/corpus.py`: `DAMAGED` (three copies of `snapshots`, each command's code, message or stdout, the
-  same under Wine and on Linux, image unchanged, a failed export writes nothing), counter `damaged_subvol`; the
-  fixture rows also check `bcw subvolumes` against `manifests/ROW.subvolumes`; the hostile pass runs `subvolumes`
-  too. Tests in `test_hostile.py` (`Damaged`) and `test_checks.py`.
-- bcw fix (the damaged rows failed first, under Wine and on Linux): a directory `fs/` cannot read is named
-  (`/keep: reading a directory: ...`); unit test `a_directory_that_cannot_be_read_is_named`.
-- `bcw subvolumes <image>` (D3): `ID FLAGS CREATION_PARENT FS_PATH_PARENT PATH`, e.g. `2 ro,snapshot 1 1 /snaps/s1`;
-  goldens for `snapshots` (6 lines) and `snapshots-deep` (73) blessed in 9d697ab (reason in the commit message).
-- Records: hardening.md (review of 2026-12-20), gaps.md G5 and G7 (the upstream readdir limitation), development.md,
-  choices.md, floors raised (`passes` 26403, new `damaged_subvol` 3, hostile 640/640).
-
-## Verification (box)
-- `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`: 11 unit + 4 oracle tests OK.
-- `scripts/port-tests.sh bcw` (13 + 2 tests) and `bcw-wine` (13 + 1): OK; bcw-core 21 tests OK.
-- `python3 -I -m unittest discover -s scripts/corpus`: 125 tests OK.
-- `scripts/verify.sh 1`: exit 0. Corpus: images 20, checks 26403, passes 26403; `dangling-subvol`, `subvol-loop`,
-  `drop-subvol` damaged ok (bcw.exe under Wine and bcw on Linux; codes 6/5/0 and messages as in `DAMAGED`, images
-  unchanged); hostile 20 rows, 640 variants, 640 clean, 0 crash, 0 hang (now with `subvolumes`).
-- `corpus.py hostile /var/tmp/bcw/images/corpus $EXE scorecard/hostile-results.toml --rerun snapshots --rerun
-  snapshots-deep`: exit 0, 20 rows, 640 clean, 0 crash, 0 hang; `snapshots` 32/32 and `snapshots-deep` 32/32 clean.
-  verify.sh's own `xtask verify` had rebuilt bcw.exe (same code, new bytes), so this run redid every row with the
-  final exe; it was stopped once by the 50-minute background limit at `snapshots-deep` variant 21 (all clean so
-  far) and resumed from its state file.
-- `cargo xtask ci && cargo xtask verify`: exit 0 before each commit.
-- Not run: GitHub CI (the `--subset` run now builds the damaged rows, with the fixture it already gets), real
-  Windows, devices.
-
-## Commits
-f89b240 (fixture damage ops), 0db0cae (bcw names the unreadable directory), 8b15078 (DAMAGED rows), 1dc21b8
-(rustfmt only), 0022255 (`bcw subvolumes`), 9d697ab (goldens, hostile `subvolumes`), a2141ba (results, floors,
-hardening, gaps, development, choices), and this records commit.
-Uncommitted: nothing.
-
-## For the owner
-- S4 (plan section S4) is open: stage gate W6, FEAT-5, parity, the `snapshots` contract row (needs the D5
-  decisions.md entry). When S4 adds `snapshots` to `BUNDLE_ROWS`, `Bundle` needs a `damaged()` (or the damaged
-  rows must be skipped for a bundle): `check_images` runs them wherever `snapshots` is checked.
-
-## Exact next step
-Thomas reviews and pushes `w6-s3`. Then W6 S4 (plan section S4), after the D5 entry in decisions.md.
