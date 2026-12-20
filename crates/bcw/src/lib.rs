@@ -173,10 +173,21 @@ fn children(
 /// What walk() calls for each entry: its path, inode number and inode.
 type Visit<'a> = dyn FnMut(&[u8], SubvolInum, &InodeUnpacked) -> Result<()> + 'a;
 
-/// Every entry below @top, depth first in byte order, each directory once:
-/// a directory reached twice is a damaged image, not a reason to loop.
+/// @e, said of the directory @rel below @at (the path walk() started from).
+fn in_dir(at: &[Vec<u8>], rel: &[u8], e: Error) -> Error {
+    let mut path = at.to_vec();
+    if !rel.is_empty() {
+        path.extend(rel.split(|&b| b == b'/').map(<[u8]>::to_vec));
+    }
+    Error::new(e.class, format!("{}: {}", shown(&path), e.msg))
+}
+
+/// Every entry below @top, the directory at path @at, depth first in byte
+/// order, each directory once: a directory reached twice is a damaged
+/// image, not a reason to loop. A directory that cannot be read is named.
 fn walk(
     img: &Image,
+    at: &[Vec<u8>],
     top: SubvolInum,
     top_u: InodeUnpacked,
     recursive: bool,
@@ -187,7 +198,8 @@ fn walk(
     let mut stack = vec![(Vec::new(), top, top_u)];
     while let Some((path, dir, dir_u)) = stack.pop() {
         let mut subdirs = Vec::new();
-        for (name, inum, bi) in children(img, dir, &dir_u)? {
+        let entries = children(img, dir, &dir_u).map_err(|e| in_dir(at, &path, e))?;
+        for (name, inum, bi) in entries {
             let p = join(&path, &name);
             visit(&p, inum, &bi)?;
             if recursive && kind(&bi, &p)? == Kind::Dir {
@@ -214,7 +226,7 @@ fn list(img: &Image, path: &[Vec<u8>], recursive: bool, out: &mut dyn Write) -> 
         let line = entry(img, leaf(path).to_vec(), inum, &bi)?.line();
         return write_out(out, format!("{line}\n").as_bytes());
     }
-    walk(img, inum, bi, recursive, &mut |p, inum, bi| {
+    walk(img, path, inum, bi, recursive, &mut |p, inum, bi| {
         let line = entry(img, p.to_vec(), inum, bi)?.line();
         write_out(out, format!("{line}\n").as_bytes())
     })
@@ -285,7 +297,7 @@ fn export(
     // in the order seen, which decides the problem reported
     let mut dir_names: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
     let mut dir_index: HashMap<Vec<u8>, usize> = HashMap::new();
-    walk(img, top, top_u, true, &mut |p, inum, bi| {
+    walk(img, path, top, top_u, true, &mut |p, inum, bi| {
         let (parent, name) = match p.iter().rposition(|&b| b == b'/') {
             Some(i) => (&p[..i], &p[i + 1..]),
             None => (&p[..0], p),
@@ -458,6 +470,21 @@ mod tests {
         let e = within_limit("/f", 11, 10).unwrap_err();
         assert_eq!(e.class, Class::TooBig);
         assert!(e.msg.contains("--no-limit"), "{}", e.msg);
+    }
+
+    #[test]
+    fn a_directory_that_cannot_be_read_is_named() {
+        let e = || Error::new(Class::Read, "reading a directory: ENOENT");
+        let keep = [b"keep".to_vec()];
+        for (at, rel, want) in [
+            (&keep[..], &b""[..], "/keep: reading a directory: ENOENT"),
+            (&keep[..], b"a/b c", "/keep/a/b c: reading a directory: ENOENT"),
+            (&[], b"", "/: reading a directory: ENOENT"),
+            (&[], b"x\n", "/x\\x0a: reading a directory: ENOENT"),
+        ] {
+            let got = in_dir(at, rel, e());
+            assert_eq!((got.class, got.msg.as_str()), (Class::Read, want));
+        }
     }
 
     #[test]
