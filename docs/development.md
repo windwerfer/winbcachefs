@@ -262,7 +262,8 @@ Both, on the box, where `bcw.exe` runs under Wine:
 
 ```sh
 scripts/port-tests.sh windows x86_64-pc-windows-gnu      # msvc needs a Windows machine: no linker here
-scripts/port-tests.sh bundle WORK ORACLE DIR             # takes the images WORK has, builds the others; DIR is new
+scripts/port-tests.sh bundle WORK ORACLE DIR             # takes the images WORK has, builds the others (snapshots
+                                                         # and its damaged copies with crates/bcw-fixture); DIR is new
 scripts/port-tests.sh check-bundle DIR RESULTS
 ```
 

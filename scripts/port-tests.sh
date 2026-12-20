@@ -14,7 +14,7 @@
 #        scripts/port-tests.sh corpus [--subset] DIR ORACLE RESULTS [WRITER [FIXTURE]]
 #                                                    build bcw and bcw.exe, then corpus.py check;
 #                                                    FIXTURE is a built bcw-fixture, WRITER may be ""
-#        scripts/port-tests.sh bundle WORK ORACLE DIR      build bcw, then corpus.py bundle
+#        scripts/port-tests.sh bundle WORK ORACLE DIR      build bcw and bcw-fixture, then corpus.py bundle
 #        scripts/port-tests.sh check-bundle DIR RESULTS    build bcw.exe, then corpus.py check-bundle;
 #                                                    in Git Bash on Windows, or under Wine
 set -euo pipefail
@@ -85,7 +85,9 @@ case "$mode" in
   bundle)
     [[ $# -eq 3 ]] || usage
     (cd "$ROOT/crates/bcw" && cargo build --locked)
-    "$PYTHON" -I "$CORPUS" bundle "$1" "$2" "$BCW_TARGET/debug/bcw" "$3"
+    (cd "$ROOT/crates/bcw-fixture" && cargo build --locked --release)
+    "$PYTHON" -I "$CORPUS" bundle "$1" "$2" "$BCW_TARGET/debug/bcw" "$3" \
+      "${CARGO_TARGET_DIR:-$ROOT/crates/bcw-fixture/target}/release/bcw-fixture"
     ;;
   check-bundle)
     [[ $# -eq 2 ]] || usage

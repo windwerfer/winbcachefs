@@ -124,9 +124,20 @@ class Damaged(unittest.TestCase):
     def test_a_crash_a_wrong_file_or_other_stdout_fails(self):
         for flaw in (lambda args, a: dataclasses.replace(a, returncode=0xC0000005),
                      lambda args, a: dataclasses.replace(a, sha=corpus.sha(b"other")) if args[0] == "cat" else a,
-                     lambda args, a: dataclasses.replace(a, stdout=a.stdout + b"x")):
+                     lambda args, a: dataclasses.replace(a, stdout=a.stdout + b"x", sha=corpus.sha(a.stdout + b"x"))):
             good, t, _ = self.check("drop-subvol", flaw)
             self.assertFalse(good)
+
+    def test_a_recorded_cat_keeps_only_its_sha(self):
+        # check-bundle: the recorded native cat has no stdout (corpus.Recorder), only its sha
+        for name, (_, cmds) in corpus.DAMAGED.items():
+            for args, code, want in cmds:
+                if args[0] == "cat" and code == 0:
+                    w = damaged_reply(name, args)
+                    n = dataclasses.replace(w, stdout=None)
+                    self.assertTrue(corpus.damaged_wanted(args, code, want, w, n, MANIFEST), (name, args))
+                    other = dataclasses.replace(n, sha=corpus.sha(b"other"))
+                    self.assertFalse(corpus.damaged_wanted(args, code, want, w, other, MANIFEST), (name, args))
 
     def test_a_list_without_the_loop_dirent_fails(self):
         def empty(args, a):
@@ -372,7 +383,7 @@ class Main(unittest.TestCase):
             (["check", "W", "O", "N", "E", "R", "WR", "F"], "cmd_check", ("W", "O", "N", "E", "R", "WR", "F"), {}),
             (["check", "--subset", "W", "O", "N", "E", "R", "", "F"], "cmd_check", ("W", "O", "N", "E", "R", "", "F"),
              {"rows": corpus.SUBSET}),
-            (["bundle", "W", "O", "N", "D"], "cmd_bundle", ("W", "O", "N", "D"), {}),
+            (["bundle", "W", "O", "N", "D", "F"], "cmd_bundle", ("W", "O", "N", "D", "F"), {}),
             (["check-bundle", "D", "E", "R"], "cmd_check_bundle", ("D", "E", "R"), {}),
             (["hostile", "W", "E", "R"], "cmd_hostile", ("W", "E", "R"), {"rerun": []}),
             (["hostile", "W", "--rerun", "names", "E", "R", "S", "--rerun", "unclean"], "cmd_hostile",
@@ -389,6 +400,7 @@ class Main(unittest.TestCase):
 
     def test_anything_else_is_the_usage(self):
         for argv in ([], ["check", "W"], ["hostile", "W", "E", "R", "--rerun", "no-such-row"], ["bundle"],
+                     ["bundle", "W", "O", "N", "D"],
                      ["hostile", "--subset", "W", "E"]):
             code, out = self.main(argv)
             self.assertEqual(code, 2, argv)

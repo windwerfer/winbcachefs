@@ -15,9 +15,10 @@
         and snapshots of the fixture rows; without it they are BLOCKED. An empty WRITER is none.
         --subset builds and checks only the SUBSET rows (CI: deterministic, quick, no writer), and
         every refusal row.
-  corpus.py bundle WORK ORACLE NATIVE DIR
-        check the BUNDLE_ROWS with NATIVE in EXE's place, building what WORK lacks, and write to DIR
-        (new) the images, the manifests and every answer of ORACLE and NATIVE
+  corpus.py bundle WORK ORACLE NATIVE DIR FIXTURE
+        check the BUNDLE_ROWS with NATIVE in EXE's place, building what WORK lacks (the damaged rows
+        always, by FIXTURE), and write to DIR (new) the images, the manifests and every answer of
+        ORACLE and NATIVE
   corpus.py check-bundle DIR EXE RESULTS
         check on those images, with the recorded answers: EXE is the only program that runs, so
         this works on Windows. Passphrases are not typed at a terminal.
@@ -171,7 +172,7 @@ SPECS = {**ROWS, **DEVICE_ROWS}
 # snapshots needs FIXTURE (decisions.md 2026-12-19, D7).
 SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted", "snapshots")
 BUNDLE_ROWS = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted",
-               "unclean")
+               "unclean", "snapshots")
 
 # Refusal rows (SAFE-5): a copy of a built row's image with its superblock changed. Every command
 # must exit with @code and say @msg, Wine and Linux alike; nothing may hang or crash. A newer minor
@@ -741,7 +742,8 @@ DAMAGED = {
 
 def damaged_wanted(args, code, want, w, n, m):
     """Whether bcw.exe's answer @w and bcw's @n are what DAMAGED wants of @args."""
-    if w.returncode != code or n.returncode != code or w.stdout != n.stdout:
+    # the sha, not stdout: a recorded cat keeps its stdout's sha alone (Recorder)
+    if w.returncode != code or n.returncode != code or w.sha != n.sha:
         return False
     if code:
         return all(re.search(want, a.stderr) is not None for a in (w, n))
@@ -806,7 +808,7 @@ class Built:
     def damaged(self, name):
         """A copy of the snapshots image, broken by the fixture with DAMAGED[name]'s ops."""
         d = os.path.join(self.work, "snapshots")
-        img, ops = (os.path.join(d, name + ext) for ext in (".img", ".ops"))
+        img, ops = damaged_image(name, self.work), os.path.join(d, name + ".ops")
         shutil.copyfile(images_of("snapshots", d)[0], img)
         with open(ops, "w") as f:
             f.write(DAMAGED[name][0] + "\n")
@@ -816,6 +818,10 @@ class Built:
 
 def refusal_image(name, work):
     return os.path.join(work, REFUSALS[name][0], name + ".img")
+
+
+def damaged_image(name, work):
+    return os.path.join(work, "snapshots", name + ".img")
 
 
 class Bundle:
@@ -847,12 +853,16 @@ class Bundle:
     def refusal(self, name):
         return self.unpack(refusal_image(name, self.work))
 
+    def damaged(self, name):
+        return self.unpack(damaged_image(name, self.work))
+
 
 def write_bundle(path, work, answers):
     """DIR of `corpus.py bundle` (docs/contracts/test-images.md, "The bundle")."""
     os.makedirs(path)
     images = [i for row in BUNDLE_ROWS for i in images_of(row, os.path.join(work, row))]
     images += [refusal_image(name, work) for name in REFUSALS]
+    images += [damaged_image(name, work) for name in DAMAGED if "snapshots" in BUNDLE_ROWS]
     for img in images:
         with open(img, "rb") as src, gzip.open(os.path.join(path, os.path.basename(img) + ".gz"), "wb") as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
@@ -960,11 +970,11 @@ def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, row
     return report(t, counts)
 
 
-def cmd_bundle(work, oracle, native, path):
+def cmd_bundle(work, oracle, native, path, fixture):
     t, answers = Tally(), {}
     linux = Program([native], ":")
     p = Programs(Recorder("oracle", Program([oracle]), answers), Recorder("native", linux, answers), linux, False)
-    code = report(t, check_images(t, BUNDLE_ROWS, Built(work, oracle, reuse=True), p, work))
+    code = report(t, check_images(t, BUNDLE_ROWS, Built(work, oracle, reuse=True, fixture=fixture), p, work))
     if code == 0:
         write_bundle(path, work, answers)
     return code
@@ -1117,7 +1127,7 @@ def main(argv):
         return cmd_check(*argv[2:], rows=SUBSET)
     if len(argv) in (6, 7, 8) and argv[0] == "check":
         return cmd_check(*argv[1:])
-    if argv[:1] == ["bundle"] and len(argv) == 5:
+    if argv[:1] == ["bundle"] and len(argv) == 6:
         return cmd_bundle(*argv[1:])
     if argv[:1] == ["check-bundle"] and len(argv) == 4:
         return cmd_check_bundle(*argv[1:])

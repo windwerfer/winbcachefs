@@ -338,6 +338,27 @@ class BundleFormat(unittest.TestCase):
             self.assertRegex(out, "FAIL: %s: FileNotFoundError.*%s" % (re.escape(self.ROW), re.escape(name)))
 
 
+class BundleDamaged(unittest.TestCase):
+    """The snapshots row takes its damaged copies into the bundle, and check-bundle finds them there."""
+
+    def test_the_damaged_images_round_trip(self):
+        self.assertIn("snapshots", corpus.BUNDLE_ROWS)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(corpus, "BUNDLE_ROWS", ("snapshots",)), mock.patch.object(corpus, "REFUSALS", {}):
+            made, path = os.path.join(d, "made"), os.path.join(d, "bundle")
+            corpus.generate("snapshots", os.path.join(made, "snapshots"))
+            for img in corpus.images_of("snapshots", os.path.join(made, "snapshots")) + \
+                    [corpus.damaged_image(name, made) for name in corpus.DAMAGED]:
+                with open(img, "wb") as f:
+                    f.write(b"image " + os.path.basename(img).encode())
+            corpus.write_bundle(path, made, {})
+            bundle = corpus.Bundle(path, os.path.join(d, "unpacked"))
+            bundle.row("snapshots")
+            for name in corpus.DAMAGED:
+                img = bundle.damaged(name)
+                self.assertEqual(corpus.file_sha(img), corpus.file_sha(corpus.damaged_image(name, made)))
+
+
 WITHOUT_UNIX = """
 import sys
 sys.modules.update(dict.fromkeys(("fcntl", "grp", "pty", "pwd", "resource", "termios", "tty")))
