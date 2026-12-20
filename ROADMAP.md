@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC (2026-12-16) it lists, reads and exports the SD card's filesystems, the encrypted one included ([results](docs/real-windows-results.md)); alpha still needs W1 and W5–W8 there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-19 · **Change:** minor (measured sessions moved to docs/agents/sessions.md) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-20 · **Change:** minor (W6 read under Wine; the real-PC bundle run is next) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -20,7 +20,7 @@ done is a goal, not a promise.
 | Phase | Name | Status | Where it runs | DoD |
 |---|---|---|---|---|
 | 0 | Spike | ✅ done (2026-12-06) | Linux | `UPSTREAM` pins a SHA and `patches/` applies cleanly on it; the spike report lists every `x86_64-pc-windows-gnu` build error by module; the hook is a few lines; `fs/` compiles with every stub listed; the open decisions in [architecture](docs/architecture.md#open-decisions) for compression and RCU are recorded |
-| 1 | Image reader | 🟡 in progress: W2–W4 pass on a real Windows PC (2026-12-16); W1, W5, W7, W8 pass under Wine and the VM only; W6 (snapshots) blocked | Linux, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
+| 1 | Image reader | 🟡 in progress: W2–W4 pass on a real Windows PC (2026-12-16); W1, W5, W7, W8 pass under Wine and the VM only, W6 (snapshots) under Wine | Linux, Wine | alpha gate below passes on the corpus, byte-identical to the Linux oracle and the generator; hostile corpus never panics; floors set |
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
 | 3 | Real devices and hard features | 🟡 in progress: on a real Windows PC (2026-12-16) the SD card's encrypted filesystem reads (W11) and its erasure-coded one reads degraded from 2 of 3 members (W12 partly); a whole multi-device filesystem and 4096-byte sectors next (NVMe) | dev container with the test card, then a Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
 | 4 | Upstream | ⬜ not started | owner-led | small diff offered on [#983](https://github.com/koverstreet/bcachefs-tools/issues/983) with results; feedback incorporated |
@@ -42,7 +42,7 @@ Any **no** keeps the project at the lower stage.
 | W3 Read one file; hash equals the oracle | alpha | yes | real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `test-real.ps1 -Encrypted`: `bcw cat` of 3 bulk files on the SD card, sha256 equal to dev-bulk.tsv; self-test 14 of 14. Wine: `cat` hashes equal bcw on Linux and the generator on every row with files (2026-12-06) |
 | W4 Export a whole tree; every file equals the oracle | alpha | yes | real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `bcw export` of the SD card's erasure-coded filesystem: all 36 files' sha256 equal to dev-bulk.tsv, 3 symlinks and a FIFO skipped as on Wine; self-test v1.40-plain by export. Wine: every exportable row equals the generator, the names row refused as designed (2026-12-06) |
 | W5 Read compressed files (lz4, gzip, zstd) | alpha | partly | Wine: compress-lz4/gzip/zstd rows: extents of each codec present, every file equal; lz4 and gzip written by the corpus writer, as upstream's format panics on them (G6); not yet on a real Windows PC |
-| W6 Read subvolumes and snapshots | alpha | no | blocked: no way to make subvolumes without a mounted bcachefs on the box, and bcw follows subvolume 1 only |
+| W6 Read subvolumes and snapshots | alpha | partly | Wine and Linux (decision 2026-12-19, D6): scripts/verify.sh 1, rows snapshots and snapshots-deep made by crates/bcw-fixture: list -R, cat, export and bcw subvolumes of every subvolume and snapshot equal to the model, bcw on Linux and the oracle's fsck -n, the damaged rows refused cleanly (2026-12-20); the bundle with snapshots: check-bundle under Wine 561 of 561 (session w6-s4); not yet on a real Windows PC |
 | W7 Refuse a future-version or hostile image cleanly | alpha | partly | Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 576 variants over 18 rows: 576 clean (2026-12-13); one hang under load in the first run of 2026-12-06, unreproduced (SAFE-2, G7); not yet on a real Windows PC |
 | W8 Open an unclean image read-only | alpha | partly | Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06); not yet on a real Windows PC |
 | W9 Mount in a real Windows VM; Explorer lists it; copy a file out | beta | no | none yet |
@@ -63,9 +63,8 @@ Ranked; each item links to its gap.
 1. **The cleanup** ([plan](docs/agents/cleanup-plan.md), agreed 2026-12-13): an exit path and an RCU that
    need no workaround, less duplication, documents a visitor can read: done. Windows CI is in progress: the jobs are
    written and have not run; they gate once they pass ([G17](docs/gaps.md#g17-known-ci-exceptions)).
-2. **Snapshots and subvolumes (W6)** ([G6](docs/gaps.md#g6-image-corpus-and-the-linux-oracle)): a
-   small writer over fs/'s create path to make the image, then `DT_SUBVOL` traversal in bcw; the last
-   alpha gate row.
+2. **Snapshots and subvolumes (W6)** ([G10](docs/gaps.md#g10-windows-vm-rig-and-real-hardware)): read under
+   Wine and on Linux, and in the bundle; the bundle's run on a real Windows PC is the owner's.
 3. **Hostile images** ([G7](docs/gaps.md#g7-hostile-images)): a new hostile run (the last one is older
    than the encrypted rows), checksum-aware btree and journal fuzz targets, a first run of the fuzz
    workflow on a GitHub runner (SAFE-7).

@@ -43,10 +43,10 @@ note = "Wine: compress-lz4/gzip/zstd rows: extents of each codec present, every 
 [[item]]
 id = "W6"
 target = "Read subvolumes and snapshots"
-status = "missing"
+status = "partial"
 phase = 1
-gap = "G6"
-note = "blocked: no way to make subvolumes without a mounted bcachefs on the box, and bcw follows subvolume 1 only"
+gap = "G10"
+note = "Wine and Linux (decision 2026-12-19, D6): scripts/verify.sh 1, rows snapshots and snapshots-deep made by crates/bcw-fixture: list -R, cat, export and bcw subvolumes of every subvolume and snapshot equal to the model, bcw on Linux and the oracle's fsck -n, the damaged rows refused cleanly (2026-12-20); the bundle with snapshots: check-bundle under Wine 561 of 561 (session w6-s4); not yet on a real Windows PC"
 
 [[item]]
 id = "W7"

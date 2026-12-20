@@ -38,10 +38,10 @@ note = "not started"
 [[item]]
 id = "FEAT-5"
 target = "Subvolumes and snapshots (read every snapshot, list the tree)"
-status = "missing"
+status = "done"
 phase = 2
-gap = "G5"
-note = "not started"
+gap = "G9"
+note = "reading, bcw.exe under Wine and bcw on Linux (scripts/verify.sh 1, rows snapshots and snapshots-deep, 2026-12-20): each subvolume and snapshot is a directory where its dirent is, read and exported as the model says; a snapshot hides the subvolumes nested in its source; bcw subvolumes lists the tree. How the mount shows them: G9 (decision 2026-12-19, D8)"
 
 [[item]]
 id = "FEAT-6"

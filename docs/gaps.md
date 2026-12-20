@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G7: damaged subvolume rows, the readdir limitation; G5: `bcw subvolumes`) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G6: the bundle carries snapshots; what W6 still needs) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -225,7 +225,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   both rows pass under Wine and natively (`snapshots`: 52 paths, ro and writable snapshots, a
   snapshot of a non-root subvolume; `snapshots-deep`: 72 chained snapshots, leaf depth 72, 2991
   paths); full run **20 images, 26385 checks, 26385 passes**. `snapshots` is in CI's `SUBSET` (D7).
-  Open: hostile subvolume images and a `subvolumes` listing (W6 S3); the contract row (D5, S4).
+  Hostile subvolume images and `bcw subvolumes`: W6 S3. The bundle carries `snapshots` and its damaged copies
+  (W6 S4: check-bundle under Wine 561 of 561). Open: the contract row (D5, NEED_MANAGER), the bundle on a real PC
+  (G10), and a cross-check of the fixture's images against kernel bcachefs once such a box exists (decision
+  2026-12-19, D1).
 - **Old versions with data** need older tools (the C bcachefs-tools of that era) or a writer that
   keeps the version; not on the box.
 - **Next rows:** `csum-*`, `encrypted` (phase 3); CI running the differential test.

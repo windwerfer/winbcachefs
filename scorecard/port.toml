@@ -113,4 +113,4 @@ target = "Image reader binary runs under Wine and matches the Linux oracle on th
 status = "partial"
 phase = 1
 gap = "G5"
-note = "bcw.exe under Wine matches the oracle and the generator on 3 corpus images (195 of 195 checks); lz4, gzip, snapshots, old versions, unclean images not yet covered"
+note = "bcw.exe under Wine matches the oracle and the generator on 20 corpus images, lz4, gzip, old versions, unclean and snapshots among them (26403 of 26403 checks, scripts/verify.sh 1, 2026-12-20); old versions with data not yet covered (G6)"

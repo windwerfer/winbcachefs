@@ -1,6 +1,6 @@
 # bcachefs feature parity
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-20 · **Change:** minor (FEAT-5: how subvolumes and snapshots appear) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 Every bcachefs capability a Windows user could expect, what upstream's Linux userspace does today,
 how we mean to get there, and which scorecard rows measure it. The reference is **upstream's Linux
@@ -60,7 +60,7 @@ Policy and the version table: [on-disk-format](contracts/on-disk-format.md).
 
 | Capability | Upstream | Windows approach | Rows |
 |---|---|---|---|
-| Subvolumes and snapshots | since format 0.12 `snapshot`; trees 0.29; skiplists 1.1 (verified) | engine reuse; the front end must decide how snapshots appear (a hidden directory, a per-snapshot path) | FEAT-5 |
+| Subvolumes and snapshots | since format 0.12 `snapshot`; trees 0.29; skiplists 1.1 (verified) | engine reuse: each subvolume and snapshot is a directory where its dirent is, as a Linux mount shows it, and `bcw subvolumes` lists them; in the mount, plain directories too (decision 2026-12-19, D8; G9) | FEAT-5 |
 | Reflinks | `reflink_p` keys (verified in version notes) | transparent on read | FEAT-6 |
 | Casefolded directories | since 1.24 `casefolding` (verified) | interacts with Windows case rules (G8) | FEAT-7 |
 

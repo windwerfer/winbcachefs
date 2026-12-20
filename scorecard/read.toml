@@ -73,7 +73,7 @@ target = "Differential test: Windows build (Wine) versus the Linux build on ever
 status = "partial"
 phase = 1
 gap = "G6"
-note = "scripts/corpus/corpus.py check: bcw.exe (Wine), bcw native, the oracle and the manifest on 15 images plus 6 refusal rows (2026-12-06); snapshots row blocked (G6)"
+note = "scripts/corpus/corpus.py check: bcw.exe (Wine), bcw native, the oracle and the manifest on 20 images plus 7 refusal rows and 3 damaged subvolume rows, none blocked (2026-12-20); old versions with data not yet covered (G6)"
 
 [[item]]
 id = "TEST-4"
