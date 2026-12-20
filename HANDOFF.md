@@ -1,48 +1,55 @@
-# HANDOFF: session w6-s3, hostile subvolume images (stopped by the usage watchdog) (2026-12-20)
+# HANDOFF: session w6-s3 (+ w6-s3b), hostile subvolume images and bcw subvolumes (2026-12-20)
 
 ## Goal
-Brief w6-s3, plan `w6-snapshots` section S3 (D3 = yes): fixture `--damage` ops, `DAMAGED` table in corpus.py,
-bcw hardening where needed, `bcw subvolumes <image>`, records.
+Brief w6-s3 / w6-s3b, plan `w6-snapshots` section S3 (D3 = yes): fixture `--damage` ops, the corpus `DAMAGED`
+rows, bcw hardening where they need it, `bcw subvolumes <image>` with a golden, records. w6-s3 was stopped by the
+usage watchdog with the work uncommitted; w6-s3b finished it. S4 is left for its own session.
 
-## State: stopped mid-step; code uncommitted, untested by the gates
+## Result: done, gates passed, committed
 Worktree `/var/tmp/w6-s3/wt`, branch `w6-s3` (from main f057037); `bcachefs-tools/` cloned from the main checkout's
-clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches). Session env: `source /var/tmp/w6-s3/env.sh` (own
-`CARGO_TARGET_DIR=/var/tmp/w6-s3/target`; `$NATIVE`, `$EXE`, `$FIXTURE` built there: bcw debug, bcw.exe release,
-bcw-fixture release).
+clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches). Session env: `source /var/tmp/w6-s3/env.sh`.
+- `crates/bcw-fixture`: `--damage` ops `dangling-subvol PATH ID`, `subvol-loop PATH`, `drop-subvol PATH`; a damage
+  line without `--damage` exits 2. Parser tests, oracle test `damage_ops_break_the_image_as_named`.
+- `scripts/corpus/corpus.py`: `DAMAGED` (three copies of `snapshots`, each command's code, message or stdout, the
+  same under Wine and on Linux, image unchanged, a failed export writes nothing), counter `damaged_subvol`; the
+  fixture rows also check `bcw subvolumes` against `manifests/ROW.subvolumes`; the hostile pass runs `subvolumes`
+  too. Tests in `test_hostile.py` (`Damaged`) and `test_checks.py`.
+- bcw fix (the damaged rows failed first, under Wine and on Linux): a directory `fs/` cannot read is named
+  (`/keep: reading a directory: ...`); unit test `a_directory_that_cannot_be_read_is_named`.
+- `bcw subvolumes <image>` (D3): `ID FLAGS CREATION_PARENT FS_PATH_PARENT PATH`, e.g. `2 ro,snapshot 1 1 /snaps/s1`;
+  goldens for `snapshots` (6 lines) and `snapshots-deep` (73) blessed in 9d697ab (reason in the commit message).
+- Records: hardening.md (review of 2026-12-20), gaps.md G5 and G7 (the upstream readdir limitation), development.md,
+  choices.md, floors raised (`passes` 26403, new `damaged_subvol` 3, hostile 640/640).
 
-Uncommitted files (not stashed; continue from them):
-- `crates/bcw-fixture/src/ops.rs`: damage ops `dangling-subvol PATH ID`, `subvol-loop PATH`, `drop-subvol PATH`,
-  `Op::is_damage()`, `parse(text, damage)`; unit tests added. Not yet run.
-- `crates/bcw-fixture/src/main.rs`: `bcw-fixture [--damage] IMAGE OPS`; a damage line without `--damage` exits 2.
-  Test lines added, not yet run.
-- `crates/bcw-fixture/src/apply.rs`: `subvol_exists`, `subvol_dirent` (dirent::create with DirentTarget::Subvol),
-  `dangling_subvol`, `subvol_loop`, `drop_subvol` (delete of the subvolumes key). The release build is OK.
-- `crates/bcw-core/src/listing.rs`: `SubvolState`, `Subvol::line()` (format `ID FLAGS CREATION_PARENT FS_PARENT
-  PATH`, e.g. `4 ro,snapshot 1 1 /snaps/s1`) and test `subvolume_lines`, for `bcw subvolumes`. Not yet compiled
-  or tested; check the escaped-string literals in the test.
+## Verification (box)
+- `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`: 11 unit + 4 oracle tests OK.
+- `scripts/port-tests.sh bcw` (13 + 2 tests) and `bcw-wine` (13 + 1): OK; bcw-core 21 tests OK.
+- `python3 -I -m unittest discover -s scripts/corpus`: 125 tests OK.
+- `scripts/verify.sh 1`: exit 0. Corpus: images 20, checks 26403, passes 26403; `dangling-subvol`, `subvol-loop`,
+  `drop-subvol` damaged ok (bcw.exe under Wine and bcw on Linux; codes 6/5/0 and messages as in `DAMAGED`, images
+  unchanged); hostile 20 rows, 640 variants, 640 clean, 0 crash, 0 hang (now with `subvolumes`).
+- `corpus.py hostile /var/tmp/bcw/images/corpus $EXE scorecard/hostile-results.toml --rerun snapshots --rerun
+  snapshots-deep`: exit 0, 20 rows, 640 clean, 0 crash, 0 hang; `snapshots` 32/32 and `snapshots-deep` 32/32 clean.
+  verify.sh's own `xtask verify` had rebuilt bcw.exe (same code, new bytes), so this run redid every row with the
+  final exe; it was stopped once by the 50-minute background limit at `snapshots-deep` variant 21 (all clean so
+  far) and resumed from its state file.
+- `cargo xtask ci && cargo xtask verify`: exit 0 before each commit.
+- Not run: GitHub CI (the `--subset` run now builds the damaged rows, with the fixture it already gets), real
+  Windows, devices.
 
-## What ran (Linux box, native bcw on copies in /var/tmp/w6-s3/spike, made from the corpus snapshots.img)
-All three damage ops apply (fixture exit 0); without `--damage` the fixture exits 2. Native bcw, image unchanged
-in every case, no hang:
-- dangling (`/keep/ghost` -> subvol 999): `list /keep` 6, `list -R` 6, `cat /keep/k` 0, `cat /keep/ghost` 5,
-  `list -R /base` 0. fs/ logs `missing subvolume 999`; bcw prints `reading a directory: ENOENT_bkey_type_mismatch
-  ...`, which does **not** name the directory.
-- loop (`/vol/x/back` -> subvol 1): `list -R` 6 `vol/x/back: a directory reached twice`; `cat
-  /vol/x/back/keep/k` 0.
-- drop (`/snaps/s2`, subvol 3): `list /snaps` 6, `list -R` 6, `cat /snaps/s1/keep/k` 0, `cat /snaps/s2/keep/k` 5.
-Not run: Wine (bcw.exe is built but was not tried on these images), any gate, the corpus, hostile.
+## Commits
+f89b240 (fixture damage ops), 0db0cae (bcw names the unreadable directory), 8b15078 (DAMAGED rows), 1dc21b8
+(rustfmt only), 0022255 (`bcw subvolumes`), 9d697ab (goldens, hostile `subvolumes`), a2141ba (results, floors,
+hardening, gaps, development, choices), and this records commit.
+Uncommitted: nothing.
+
+## For the owner
+- S4 (plan section S4) is open: stage gate W6, FEAT-5, parity, the `snapshots` contract row (needs the D5
+  decisions.md entry). When S4 adds `snapshots` to `BUNDLE_ROWS`, `Bundle` needs a `damaged()` (or the damaged
+  rows must be skipped for a bundle): `check_images` runs them wherever `snapshots` is checked.
 
 ## Exact next step
-1. `scripts/port-tests.sh fixture` (with BCW_ORACLE) and `cd crates/bcw-core && cargo test`; fix, then commit the
-   fixture damage ops (one commit) after `cargo xtask ci && cargo xtask verify`.
-2. corpus.py `DAMAGED` table (base `snapshots`, copy + `bcw-fixture --damage`; commands, codes and regexes as
-   above, each regex also naming the directory, e.g. `/keep`), checked natively and under Wine, image unchanged.
-   New counter `damaged_subvol`. Run it once before the bcw fix to show the failure, then fix: errors from
-   `children()` in `crates/bcw/src/lib.rs` `walk()` say which directory. test_hostile.py tests.
-3. `bcw subvolumes`: cli.rs (USAGE, parse, tests), engine.rs (iterate Btree::subvolumes, `subvolume::val`,
-   `namei::inum_to_path` into a Printbuf, `as_bytes`), lib.rs; golden = expected output for the snapshots row,
-   compared under Wine and natively, blessed with a written reason.
-4. Records: hardening.md, gaps.md G7 (readdir limitation), floors (hostile 640, damaged), devlog, HANDOFF.
+Thomas reviews and pushes `w6-s3`. Then W6 S4 (plan section S4), after the D5 entry in decisions.md.
 
 ---
 
