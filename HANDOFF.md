@@ -1,3 +1,47 @@
+# HANDOFF: session w6-s2 (+ w6-s2b), corpus rows snapshots and snapshots-deep (2026-12-20)
+
+## Goal
+Brief w6-s2 / w6-s2b, plan `w6-snapshots` section S2 (D2-D8): corpus rows `snapshots` and `snapshots-deep`
+(fixture ops, Python visibility model, `fixture=`/`btree_keys=` spec keys, `FIXTURE` argument, `fsck -n` check),
+confirm bcw traversal. w6-s2 was stopped by the usage watchdog with the work uncommitted; w6-s2b finished it.
+
+## Result: done, gates passed, committed
+Worktree `/var/tmp/w6-s2/wt`, branch `w6-s2` (from main 862b1e5); `bcachefs-tools/` cloned from the main checkout's
+clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches).
+- `scripts/corpus/trees.py`: `gen_snapshots`, `gen_snapshots_deep` (72 chained ro snapshots), `OPS`, `ops_text`,
+  `Model`/`model()`; `corpus.py`: rows, `fixture=`/`btree_keys=`, `check_fsck`, `blocked_rows`, `FIXTURE`,
+  `snapshots` in `SUBSET` (D7), `BUNDLE_ROWS` without it (S4 adds it); manifests `snapshots.tsv` (52 paths),
+  `snapshots-deep.sha256` (2991 paths); model tests in `test_corpus.py`, ops-file tests in `test_tools.py`.
+- `verify.sh 1` builds `crates/bcw-fixture` and passes it; ci.yml `port-corpus` builds it and passes `"" FIXTURE`;
+  development.md. The canary passes none (its `snapshots` row is BLOCKED; choices.md).
+- bcw: no change needed; `list -R` crosses subvolumes as the model says (`snaps/s2/snaps` empty: s1 hidden).
+- Floors raised (images/list/hash/super/unchanged 20, passes 26385, new `snapshot_rows = 2`); gaps.md G6.
+
+## Verification (box)
+- `python3 -I -m unittest discover -s scripts/corpus`: 116 tests OK.
+- `scripts/port-tests.sh corpus /var/tmp/bcw/images/corpus "$ORACLE" scorecard/corpus-results.toml "$WRITER"
+  "$T/release/bcw-fixture"` (bcw.exe under Wine, native bcw, generator, oracle): images 20, checks 26385, passes
+  26385, both new rows list/data/show-super/unchanged ok, btree_keys and `fsck -n` included; blocked 0.
+- `scripts/verify.sh 1`: exit 0 (same corpus counts; hostile 20 rows, 640 variants, 640 clean, 0 crash, 0 hang).
+- By hand on the built images: oracle `fsck -n` exit 0 on both; 6 subvolume keys; deep leaf depth 72.
+- shellcheck v0.10.0 `-S warning` on port-tests.sh and verify.sh: exit 0; actionlint ci.yml: exit 0.
+- `cargo xtask ci && cargo xtask verify`: exit 0 before each commit.
+- Not run: anything on GitHub (the CI port-corpus change is untested there), real Windows, devices.
+
+## Commits
+91ff73d (corpus rows, model, tests, manifests), f0b0e04 (verify.sh, port-tests.sh, ci.yml, development.md),
+0d6a608 (results, floors, gaps.md G6, choices), and this records commit. Uncommitted: nothing.
+
+## For the owner
+- Hostile floors (`hostile_variants`/`hostile_clean` = 576) were left as they are; the run now gives 640. Raising
+  them is open for S3.
+
+## Exact next step
+Thomas reviews and pushes `w6-s2`. Then W6 S3 (plan section S3): hostile subvolume images, bcw hardening, and the
+`subvolumes` listing (D3).
+
+---
+
 # HANDOFF: session w6-s1, crates/bcw-fixture writes subvolume and snapshot images (2026-12-19)
 
 ## Goal
@@ -82,59 +126,3 @@ nothing.
 
 ## Exact next step
 Thomas reviews and pushes `docs-handoff2`. Then canary3 (after a `workflow_dispatch` run of the canary).
-
----
-
-# HANDOFF: session canary2 (+ canary2b), hostile job in the nightly upstream canary (2026-12-19)
-
-## Goal
-Plan `/home/vscode/winbcachefs-manager/plans/canary-plan.md`, section "Session canary2: hostile job": `corpus.py
-hostile --subset` with tests, a non-blocking `hostile` job in `.github/workflows/canary.yml` (ubuntu-26.04), docs.
-canary2 was stopped by the usage watchdog before the catch check, the gates and the commit; canary2b finished those.
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/canary2/wt`, branch `canary-hostile` (from main 882d09b); main and other branches not moved.
-- `scripts/corpus/corpus.py`: `hostile [--subset]` (flag anywhere, like `--rerun`; `rows=SUBSET`); every row's
-  image is looked for before any row runs (before, only the first row's absence stopped it before running
-  anything; found by the new test); docstring/usage.
-- `scripts/corpus/test_hostile.py`: subset runs exactly SUBSET rows; subset needs only its images (full run still
-  needs all); a missing `v1.37-empty` stops the subset before anything runs; `main` parses `--subset`; usage cases.
-- `.github/workflows/canary.yml`: job `hostile` (26.04, 120 min; `defaults.run.shell: bash`; env
-  `CARGO_TARGET_DIR=${{ github.workspace }}/../target`, crt-static per target, `WINEDEBUG`; steps apply, setup-port,
-  locks (bcachefs-tools, crates/bcw), oracle 30 min, corpus `--subset` 45 min, hostile `--subset` 60 min (fails as
-  "not run: no bcw.exe" if the front end did not build), Summary `if: always()`, artifact `canary-hostile` 30 days,
-  no images); header comment.
-- `docs/development.md` (canary paragraph, "The corpus subset in CI"), `docs/gaps.md` (G17 26.04 and crt-static
-  bullets, status line bumped), `docs/agents/upstream-update.md` (last bullet, with the catch result),
-  `docs/agents/choices.md` (4 entries, the last one the catch result).
-
-## Decisions
-- Catch check passed: the subset catches a build without patch 0005, so plan decision 2 option b (more empty rows
-  in the subset) is not needed. Recorded in `docs/agents/choices.md` and `docs/agents/upstream-update.md`.
-
-## Verification (box, 4 vCPU; scripts in `/var/tmp/canary2/scripts/`, logs `/var/tmp/canary2/*.log`)
-- `python3 -I scripts/corpus/test_hostile.py`: OK (17 tests). `python3 -I scripts/pycover.py /var/tmp/canary2/cov.xml`:
-  exit 0, 125 tests OK, corpus.py 92.4%.
-- actionlint v1.7.12 + shellcheck v0.10.0 (`/var/tmp/canary1/tools`) over all workflows: exit 0.
-- Summary step extracted and run with 5 simulated outcomes (crash+hang, apply failed, oracle failed, no bcw.exe,
-  green): renders right, warning only when due.
-- Replay (`replay.sh`, log `replay.log`): `APPLY_UPSTREAM_REF=master` = 66f0d49, still the pin, so it proves the
-  wiring only. locks: no drift. Oracle 373 s. `port-tests.sh corpus --subset` 625 s: "images 7, checks 447, passes
-  447". `time corpus.py hostile --subset`: "hostile: 7 rows, 224 variants, 224 clean, 0 crash, 0 hang", real 12m40s.
-- Catch check (`/var/tmp/canary2/scripts/catch.sh`, log `/var/tmp/canary2/catch.log`; clone `/var/tmp/canary2/catch`
-  at 882d09b with patch 0005 removed, 15 patches on 66f0d49): exit 1, `== hostile: 1 (2026-12-19T09:33:35+01:00)`,
-  "hostile: 7 rows, 224 variants, 223 clean, 1 crash, 0 hang", log line 356:
-  `CRASH: v1.37-empty/flip-15-block16128 list: exit 9: ' (36) panicked at /var/tmp/canary2/catch/bcachefs-tools/fs/sb/io.rs:351:66:`
-- Gates, run by the manager on the uncommitted tree: `cargo clean -p xtask && cargo xtask ci && cargo xtask verify`,
-  both exit 0; `git status --short scorecard/` empty. After the commits: `source /var/tmp/bcw/env.sh && cargo xtask
-  verify` (see the session's final message).
-- Not run: the job on GitHub.
-
-## Commits
-Path-limited on `canary-hostile`: corpus code and tests; canary.yml; docs; records (this file, devlog).
-
-## Exact next step
-canary3 after Thomas pushes and runs `workflow_dispatch` on the canary.
-
-## For the owner
-- Upstream master is still 66f0d49 (the pin); the first run should be green on every stage.
