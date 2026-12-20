@@ -142,8 +142,8 @@ cargo xtask scorecard # regenerate docs/scorecard.md from scorecard/*.toml
 scripts/verify.sh 0   # both, plus the phase checks
 ```
 
-The devcontainer for development on Linux is in
-[.devcontainer/](.devcontainer/README.md).
+The devcontainer for development on Linux (`.devcontainer/`) is kept
+outside this repository.
 
 ## License
 

@@ -14,11 +14,11 @@ are for everybody.
 
 ## Set-up
 
-Development happens on Linux, in the dev container of [.devcontainer/](.devcontainer/README.md): Debian with MinGW,
-Wine and the libraries upstream needs. Its `devcontainer.json` is made for the maintainer's machine. On another one,
-take out what that machine lacks, above all the lines between the `testdrive-devices` and the `nvme-hotplug` marks:
-the container does not start without those devices and directories. No test drive is needed for anything but the
-real-device tests.
+Development happens on Linux, in the dev container (`.devcontainer/`, kept outside this repository since
+2026-12-20): Debian with MinGW, Wine and the libraries upstream needs. Its `devcontainer.json` is made for the
+maintainer's machine. On another one, take out what that machine lacks, above all the lines between the
+`testdrive-devices` and the `nvme-hotplug` marks: the container does not start without those devices and
+directories. No test drive is needed for anything but the real-device tests.
 
 In the container, once:
 

@@ -2,7 +2,7 @@
 
 A Samsung PM981 (MZVLB256HAHQ, 256 GB) in a JMicron JMS583 USB enclosure (152d:a583, `uas`), for speed
 comparisons and TRIM tests (decision 2026-12-14). The SD card stays the correctness drive and keeps its own
-script, rules and paths. Commands: [.devcontainer/README.md](../../.devcontainer/README.md).
+script, rules and paths. Commands: `.devcontainer/README.md`, kept outside this repository.
 
 ## Mechanism
 
