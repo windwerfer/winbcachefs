@@ -1,3 +1,42 @@
+# HANDOFF: session w6-s5, D5 contract text and realdev.sh's testdrive.sh (2026-12-20)
+
+## Goal
+Brief w6-s5: carry out the owner's answers (Thomas, 2026-12-20) to the three owner questions of w6-s4: the dated D5 entry in
+`docs/agents/decisions.md`, the two contracts, `scripts/realdev.sh`'s path to `testdrive.sh`. W6 stays `partial`
+(G10), so the scorecard is unchanged.
+
+## Result: done, gates passed, committed
+Worktree `/var/tmp/w6-s5/wt`, branch `w6-s5` (from main 4484bec); `bcachefs-tools/` cloned from the main checkout's
+clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches), needed by `cargo xtask verify`'s kit harness.
+- decisions.md: entry 2026-12-20 (D5 contract text; W6 stays `partial`, superseding D6's first words; realdev.sh's
+  `testdrive.sh` location).
+- test-images.md: rows `snapshots`, `snapshots-deep` and the damaged rows `dangling-subvol`, `subvol-loop`,
+  `drop-subvol`; `check … [WRITER [FIXTURE]]`, `bundle WORK ORACLE NATIVE DIR FIXTURE`, the bundle's rows; the
+  real-device rule names `testdrive.sh` outside the repository. windows-semantics.md: row "subvolumes and snapshots".
+  Both with status line and revision history row.
+- realdev.sh: `TESTDRIVE=${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh`; header comment and two messages.
+- Not changed (outside the brief): AGENTS.md, CONTRIBUTING.md, nvme-testdrive.md, real-windows-test.md and
+  development.md still say `.devcontainer/testdrive.sh` for the file in general.
+
+## Verification (box)
+- `source /var/tmp/bcw/env.sh && cargo clean -p xtask && cargo xtask ci && cargo xtask verify`: exit 0.
+- `python3 -I -m unittest discover -s scripts/corpus`: 127 tests OK.
+- `BCW_DEVCONTAINER=/workspaces/bcachefs/.devcontainer scripts/realdev.sh selftest`: `realdev: selftest ok`, exit 0.
+  Without it, in this worktree (`../.devcontainer` absent), it exits 1 with "no …/../.devcontainer/testdrive.sh
+  (set BCW_DEVCONTAINER)": fails closed. From the main checkout `../.devcontainer` is
+  `/workspaces/bcachefs/.devcontainer`.
+- shellcheck v0.10.0 `-S warning scripts/realdev.sh`: exit 0.
+- Not run: `scripts/verify.sh 1` (no Rust or corpus change), GitHub CI, real Windows, devices.
+
+## Commits
+05f5f9b (decision entry, contracts), 9e93b08 (realdev.sh), and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes `w6-s5`. Then the real-PC bundle run (G10): `scripts/port-tests.sh bundle WORK ORACLE DIR` here, then
+on Windows `scripts/port-tests.sh check-bundle DIR RESULTS` in Git Bash; that run is what moves W6 to `done`.
+
+---
+
 # HANDOFF: session w6-s4, W6 proof and records, the bundle with snapshots (2026-12-20)
 
 ## NEED_MANAGER
@@ -123,47 +162,3 @@ Uncommitted: nothing.
 
 ## Exact next step
 Thomas reviews and pushes `w6-s3`. Then W6 S4 (plan section S4), after the D5 entry in decisions.md.
-
----
-
-# HANDOFF: session w6-s2 (+ w6-s2b), corpus rows snapshots and snapshots-deep (2026-12-20)
-
-## Goal
-Brief w6-s2 / w6-s2b, plan `w6-snapshots` section S2 (D2-D8): corpus rows `snapshots` and `snapshots-deep`
-(fixture ops, Python visibility model, `fixture=`/`btree_keys=` spec keys, `FIXTURE` argument, `fsck -n` check),
-confirm bcw traversal. w6-s2 was stopped by the usage watchdog with the work uncommitted; w6-s2b finished it.
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/w6-s2/wt`, branch `w6-s2` (from main 862b1e5); `bcachefs-tools/` cloned from the main checkout's
-clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches).
-- `scripts/corpus/trees.py`: `gen_snapshots`, `gen_snapshots_deep` (72 chained ro snapshots), `OPS`, `ops_text`,
-  `Model`/`model()`; `corpus.py`: rows, `fixture=`/`btree_keys=`, `check_fsck`, `blocked_rows`, `FIXTURE`,
-  `snapshots` in `SUBSET` (D7), `BUNDLE_ROWS` without it (S4 adds it); manifests `snapshots.tsv` (52 paths),
-  `snapshots-deep.sha256` (2991 paths); model tests in `test_corpus.py`, ops-file tests in `test_tools.py`.
-- `verify.sh 1` builds `crates/bcw-fixture` and passes it; ci.yml `port-corpus` builds it and passes `"" FIXTURE`;
-  development.md. The canary passes none (its `snapshots` row is BLOCKED; choices.md).
-- bcw: no change needed; `list -R` crosses subvolumes as the model says (`snaps/s2/snaps` empty: s1 hidden).
-- Floors raised (images/list/hash/super/unchanged 20, passes 26385, new `snapshot_rows = 2`); gaps.md G6.
-
-## Verification (box)
-- `python3 -I -m unittest discover -s scripts/corpus`: 116 tests OK.
-- `scripts/port-tests.sh corpus /var/tmp/bcw/images/corpus "$ORACLE" scorecard/corpus-results.toml "$WRITER"
-  "$T/release/bcw-fixture"` (bcw.exe under Wine, native bcw, generator, oracle): images 20, checks 26385, passes
-  26385, both new rows list/data/show-super/unchanged ok, btree_keys and `fsck -n` included; blocked 0.
-- `scripts/verify.sh 1`: exit 0 (same corpus counts; hostile 20 rows, 640 variants, 640 clean, 0 crash, 0 hang).
-- By hand on the built images: oracle `fsck -n` exit 0 on both; 6 subvolume keys; deep leaf depth 72.
-- shellcheck v0.10.0 `-S warning` on port-tests.sh and verify.sh: exit 0; actionlint ci.yml: exit 0.
-- `cargo xtask ci && cargo xtask verify`: exit 0 before each commit.
-- Not run: anything on GitHub (the CI port-corpus change is untested there), real Windows, devices.
-
-## Commits
-91ff73d (corpus rows, model, tests, manifests), f0b0e04 (verify.sh, port-tests.sh, ci.yml, development.md),
-0d6a608 (results, floors, gaps.md G6, choices), and this records commit. Uncommitted: nothing.
-
-## For the owner
-- Hostile floors (`hostile_variants`/`hostile_clean` = 576) were left as they are; the run now gives 640. Raising
-  them is open for S3.
-
-## Exact next step
-Thomas reviews and pushes `w6-s2`. Then W6 S3 (plan section S3): hostile subvolume images, bcw hardening, and the
-`subvolumes` listing (D3).
