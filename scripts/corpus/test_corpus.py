@@ -172,6 +172,71 @@ class Manifest(unittest.TestCase):
                 self.assertEqual(corpus.trees.read_manifest(os.path.join(d, "manifest.tsv")), m)
 
 
+def f(data, mtime="1.000000000"):
+    """A file entry of a generated manifest."""
+    return {"kind": "f", "perm": 0o644, "size": len(data), "mtime": mtime,
+            "sha256": corpus.trees.hashlib.sha256(data).hexdigest(), "target": None}
+
+
+class Model(unittest.TestCase):
+    """trees.model: what a reader sees after the fixture ops (plan w6-snapshots section 1.3)."""
+    TREE = {b"a": f(b"A"), b"b": f(b"B"), b"d": corpus.trees.dir_entry(0o755, "2.000000000"),
+            b"d/new": f(b"N", "3.000000000")}
+
+    def model(self, *ops):
+        return corpus.trees.model(dict(self.TREE), [tuple(w.encode() for w in op.split()) for op in ops])
+
+    def test_a_snapshot_copies_its_source_as_it_was(self):
+        m = self.model("mkdir /snaps", "snapshot / /snaps/s ro", "rename /d/new /a", "unlink /b")
+        self.assertEqual((m[b"a"], m[b"snaps/s/a"], m[b"snaps/s/b"]), (self.TREE[b"d/new"], f(b"A"), f(b"B")))
+        self.assertNotIn(b"b", m)  # deleted in live, still in the snapshot
+        self.assertEqual(m[b"snaps/s/lost+found"]["perm"], 0o700)
+        self.assertNotIn(b"lost+found", m)
+
+    def test_a_change_in_a_writable_snapshot_stays_there(self):
+        m = self.model("mkdir /snaps", "snapshot / /snaps/s", "unlink /snaps/s/b", "rename /snaps/s/d/new /snaps/s/a")
+        self.assertNotIn(b"snaps/s/b", m)  # deleted in the snapshot only
+        self.assertEqual((m[b"b"], m[b"a"], m[b"snaps/s/a"]), (f(b"B"), f(b"A"), self.TREE[b"d/new"]))
+
+    def test_a_ro_snapshot_refuses_writes(self):
+        for op in ("unlink /s/a", "mkdir /s/x", "touch /s/x 644 1", "rename /s/a /s/b", "snapshot / /s/t"):
+            with self.subTest(op=op), self.assertRaisesRegex(corpus.trees.ModelError, "read-only snapshot"):
+                self.model("snapshot / /s ro", op)
+
+    def test_a_snapshot_hides_the_subvolumes_nested_in_its_source(self):
+        m = self.model("subvol /vol", "touch /vol/e 640 1500000000", "snapshot /vol /vol/snap ro",
+                       "mkdir /snaps", "snapshot / /snaps/s")
+        self.assertEqual(m[b"vol/e"]["mtime"], "1.500000000")
+        self.assertEqual(m[b"vol/snap/e"], m[b"vol/e"])
+        self.assertEqual((m[b"vol"]["kind"], m[b"vol/snap"]["perm"]), ("d", 0o755))
+        self.assertIn(b"snaps/s/d/new", m)
+        self.assertFalse([p for p in m if p.startswith(b"snaps/s/vol")], "vol is hidden in s")
+        with self.assertRaisesRegex(corpus.trees.ModelError, "no such file"):
+            self.model("subvol /vol", "snapshot / /s", "mkdir /s/vol/x")
+
+    def test_what_the_fixture_refuses_the_model_refuses(self):
+        for ops, why in ((("unlink /d",), "not a file or an empty directory"),
+                         (("subvol /v", "unlink /v"), "not a file or an empty directory"),
+                         (("mkdir /a",), "exists"),
+                         (("rename /a /d",), "not a file over a file"),
+                         (("subvol /v", "touch /v/f 644 1", "rename /a /v/f"), "not a file over a file"),
+                         (("snapshot /d /s",), "not a subvolume's root"),
+                         (("mkdir /a/x",), "not a directory"),
+                         (("frob /a",), "an unknown op")):
+            with self.subTest(ops=ops), self.assertRaisesRegex(corpus.trees.ModelError, why):
+                self.model(*ops)
+
+    def test_the_rows_hold_what_their_ops_promise(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, m = corpus.generate("snapshots", d)
+        self.assertEqual([p for p in m if p.endswith(b"/b") or p.startswith(b".stage")], [b"snaps/s1/base/b"])
+        self.assertNotIn(b"snaps/s2/snaps/s1", m)
+        self.assertNotIn(b"snaps/s3/vol", m)
+        self.assertIn(b"vol/x/nested-snap/x/empty", m)
+        self.assertNotIn(b"vol/x/nested-snap/x/nested-snap", m)
+        self.assertNotEqual(m[b"base/sub/d"], m[b"snaps/s2/base/sub/d"])
+
+
 # A reader of any image: cat prints the image, export writes it to a file.
 READER = """
 import os, shutil, sys

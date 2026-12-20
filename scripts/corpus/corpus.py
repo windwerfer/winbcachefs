@@ -3,15 +3,17 @@
 """winbcachefs image corpus: generate, build, check (docs/contracts/test-images.md).
 
   corpus.py gen    ROW DIR             seeded tree in DIR/tree, its manifest in DIR/manifest.tsv
-  corpus.py check  [--subset] WORK ORACLE NATIVE EXE RESULTS [WRITER]
+  corpus.py check  [--subset] WORK ORACLE NATIVE EXE RESULTS [WRITER [FIXTURE]]
         build every row in WORK, read each image with EXE (bcw.exe, under Wine) and compare
         with (a) the generator's manifest, (b) NATIVE (bcw on Linux, upstream's linux_user port)
         and ORACLE's show-super; then the refusal rows (future version, unknown feature): each
         must be refused with a clean exit code and a message. Every image must be unchanged by
         the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
-        without it they are BLOCKED, never passes. --subset builds and checks only the SUBSET
-        rows (CI: deterministic, quick, no writer), and every refusal row.
+        without it they are BLOCKED, never passes. FIXTURE (crates/bcw-fixture) adds the subvolumes
+        and snapshots of the fixture rows; without it they are BLOCKED. An empty WRITER is none.
+        --subset builds and checks only the SUBSET rows (CI: deterministic, quick, no writer), and
+        every refusal row.
   corpus.py bundle WORK ORACLE NATIVE DIR
         check the BUNDLE_ROWS with NATIVE in EXE's place, building what WORK lacks, and write to DIR
         (new) the images, the manifests and every answer of ORACLE and NATIVE
@@ -91,10 +93,12 @@ def R(kind, fmt=(), export=True, **kw):
     unclean (the writer killed mid-format), aliases (casefolded lookups), dirents_min (nodes),
     tree (the row whose seed and manifest it takes, when not its own), fmt_dev (format arguments
     before each device), extents (patterns the oracle's `list -b extents` must show, else the row
-    tests nothing), locked (filled with its key in the clear, then locked with PASSPHRASE)."""
+    tests nothing), locked (filled with its key in the clear, then locked with PASSPHRASE), fixture
+    (the trees.OPS crates/bcw-fixture applies after format; the oracle's `fsck -n` must pass),
+    btree_keys ((btree, pattern) pairs the oracle's `list -b BTREE` must show, as extents)."""
     spec = dict(kind=kind, fmt=list(fmt), export=export, writer=False, devices=1, empty=False,
                 unclean=False, aliases=False, dirents_min=0, tree=None, fmt_dev=[],
-                extents=[], locked=False)
+                extents=[], locked=False, fixture=None, btree_keys=[])
     spec.update(kw)
     return spec
 
@@ -102,6 +106,15 @@ def R(kind, fmt=(), export=True, **kw):
 # format's own passphrase options leave the tree out (docs/gaps.md G11): lock() adds the passphrase.
 ENCRYPTED = ["--encrypted", "--no_passphrase"]
 CHACHA20 = rb"csum chacha20_poly1305"
+
+# Subvolume::to_text and Snapshot::to_text (fs/snapshots/) as the oracle's `list -b` prints them: a
+# ro and a writable snapshot of the root, a snapshot of another subvolume, a second snapshot tree
+# (a fresh subvolume); for the deep row, a leaf 70 or more levels down.
+SNAPSHOT_KEYS = [("subvolumes", rb"creation_parent 1 fs_parent 1 ro snapshot live"),
+                 ("subvolumes", rb"creation_parent 1 fs_parent 1 snapshot live"),
+                 ("subvolumes", rb"creation_parent ([2-9]|\d\d+) fs_parent \d+ ro snapshot live"),
+                 ("snapshots", rb" tree 2 depth 0 ")]
+DEEP_KEYS = [("snapshots", rb" subvol 1 tree 1 depth (7\d|[89]\d|\d{3,}) skiplist ")]
 
 # Old milestones of docs/contracts/on-disk-format.md: upstream's format refuses --version with
 # --source ("populating ... upgrades it to the current version"), so those images are empty and
@@ -125,6 +138,9 @@ ROWS = {
     "encrypted-zstd": R("compressible", ENCRYPTED + ["--compression=zstd"], tree="compress-zstd", locked=True,
                         extents=[CHACHA20, rb"compress zstd\b"]),
     "encrypted-big-dir": R("bigdir", ENCRYPTED, tree="big-dir", dirents_min=2, locked=True, extents=[CHACHA20]),
+    # subvolumes and snapshots, added by crates/bcw-fixture (docs/gaps.md G6)
+    "snapshots": R("snapshots", fixture="snapshots", btree_keys=SNAPSHOT_KEYS),
+    "snapshots-deep": R("snapshots-deep", fixture="snapshots-deep", btree_keys=SNAPSHOT_KEYS[:1] + DEEP_KEYS),
 }
 
 # The rows on real partitions (scripts/corpus/realdev.py), never built as images by check.
@@ -149,8 +165,10 @@ SPECS = {**ROWS, **DEVICE_ROWS}
 
 # CI's rows (docs/development.md): each deterministic, needing no writer, and one per code path;
 # the refusal rows are made from v1.40-plain and encrypted.
-SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted")
-BUNDLE_ROWS = SUBSET + ("unclean",)
+# snapshots needs FIXTURE (decisions.md 2026-12-19, D7).
+SUBSET = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted", "snapshots")
+BUNDLE_ROWS = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted",
+               "unclean")
 
 # Refusal rows (SAFE-5): a copy of a built row's image with its superblock changed. Every command
 # must exit with @code and say @msg, Wine and Linux alike; nothing may hang or crash. A newer minor
@@ -185,7 +203,7 @@ def images_of(row, d):
 
 def generate(row, d):
     """@row's tree under @d and its manifest."""
-    return trees.gen(SPECS[row]["tree"] or row, SPECS[row]["kind"], d)
+    return trees.gen(SPECS[row]["tree"] or row, SPECS[row]["kind"], d, SPECS[row]["fixture"])
 
 
 def format_cmd(row, oracle, tree, targets):
@@ -251,14 +269,17 @@ def make_image(cmd, oracle, imgs, killed=False, size=IMAGE_SIZE):
         checked(cmd)
 
 
-def build(row, d, oracle):
-    """@row's images in @d, made by @oracle (the corpus writer, for writer rows)."""
+def build(row, d, oracle, fixture=None):
+    """@row's images in @d, made by @oracle (the corpus writer, for writer rows), then changed by
+    @fixture (crates/bcw-fixture) with the row's ops."""
     spec = ROWS[row]
     tree, m = generate(row, d)
     imgs = images_of(row, d)
     make_image(format_cmd(row, oracle, tree, imgs), oracle, imgs, killed=spec["unclean"])
     if spec["locked"]:
         lock(oracle, imgs)
+    if spec["fixture"]:
+        checked([fixture, imgs[0], os.path.join(d, "ops.txt")])
     return imgs, m
 
 
@@ -532,13 +553,20 @@ def check_row(t, row, imgs, m, p, work):
 
 
 def check_extents(t, row, imgs, p):
-    """The image really holds the extents the row is named for."""
-    good = True
-    if SPECS[row]["extents"]:
-        r = p.oracle(["list", "-b", "extents", IMGS], imgs, secret(row))
-        for want in SPECS[row]["extents"]:
-            good &= t.check(re.search(want, r.stdout) is not None, "%s: no extent shows %r" % (row, want))
+    """The image really holds the extents and keys the row is named for."""
+    good, spec, listed = True, SPECS[row], {}
+    for btree, want in [("extents", e) for e in spec["extents"]] + spec["btree_keys"]:
+        if btree not in listed:
+            listed[btree] = p.oracle(["list", "-b", btree, IMGS], imgs, secret(row)).stdout
+        good &= t.check(re.search(want, listed[btree]) is not None, "%s: no key in %s shows %r" % (row, btree, want))
     return good
+
+
+def check_fsck(t, row, imgs, p):
+    """The oracle's read-only fsck finds nothing wrong with what the fixture wrote."""
+    r = p.oracle(["fsck", "-n", IMGS], imgs, secret(row))
+    return t.check(r.returncode == 0, "%s: the oracle's fsck -n exited %d: %s"
+                   % (row, r.returncode, r.stdout[-300:] + r.stderr[-300:]))
 
 
 def type_passphrases(cmd, lines, timeout=120):
@@ -682,10 +710,10 @@ def check_limits(t, work, p, counts):
 
 
 class Built:
-    """The images, built in @work by @oracle, the writer rows by @writer; with @reuse those that are
-    there already are taken as they are."""
-    def __init__(self, work, oracle, writer=None, reuse=False):
-        self.work, self.oracle, self.writer, self.reuse = work, oracle, writer, reuse
+    """The images, built in @work by @oracle, the writer rows by @writer, the fixture rows changed by
+    @fixture; with @reuse those that are there already are taken as they are."""
+    def __init__(self, work, oracle, writer=None, reuse=False, fixture=None):
+        self.work, self.oracle, self.writer, self.reuse, self.fixture = work, oracle, writer, reuse, fixture
 
     def row(self, row):
         d = os.path.join(self.work, row)
@@ -693,7 +721,7 @@ class Built:
         imgs = images_of(row, d)
         if self.reuse and all(map(os.path.exists, imgs)):
             return imgs, generate(row, d)[1]
-        return build(row, d, self.writer if ROWS[row]["writer"] else self.oracle)
+        return build(row, d, self.writer if ROWS[row]["writer"] else self.oracle, self.fixture)
 
     def refusal(self, name):
         base, change = REFUSALS[name][:2]
@@ -760,6 +788,7 @@ def check_images(t, rows, source, p, work):
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0, "images_unchanged": 0, "old_version_rows": 0,
               "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0, "encrypted_rows": 0,
+              "snapshot_rows": 0,
               "refused_future": 0, "future_compatible_read": 0,
               "refused_damaged": 0, "output_limited": 0}
     for row in rows:
@@ -784,8 +813,11 @@ def check_image(t, row, imgs, m, p, d, counts):
     t.check(manifest_matches(row, d), "%s: the manifest differs from scripts/corpus/manifests/%s" % (row, row))
     held = check_extents(t, row, imgs, p)
     counts["compressed_rows_verified"] += held and any(b"compress" in e for e in spec["extents"])
+    fsck = not spec["fixture"] or check_fsck(t, row, imgs, p)
     before = [file_sha(i) for i in imgs]
     r = check_row(t, row, imgs, m, p, d)
+    if spec["fixture"]:
+        r["extra"] &= held and fsck
     if spec["locked"]:
         r["extra"] &= held & check_locked(t, row, imgs, p, d)
         if p.console:
@@ -798,7 +830,7 @@ def check_image(t, row, imgs, m, p, d, counts):
     counts["refused_correctly"] += bool(r["refused"])
     whole = r["list"] and r["hash"] and r["super"] and r["extra"] and unchanged
     for flag, key in (("empty", "old_version_rows"), ("unclean", "unclean_rows"), ("aliases", "casefold_rows"),
-                      ("dirents_min", "big_dir_rows"), ("locked", "encrypted_rows")):
+                      ("dirents_min", "big_dir_rows"), ("locked", "encrypted_rows"), ("fixture", "snapshot_rows")):
         counts[key] += bool(spec[flag]) and whole
     counts["multi_device_rows"] += spec["devices"] > 1 and whole
     print("%-14s list %s  data %s  show-super %s  unchanged %s%s" % (
@@ -814,12 +846,23 @@ def report(t, counts):
     return 0 if not t.failures else 1
 
 
-def cmd_check(work, oracle, native, exe, results, writer=None, rows=tuple(ROWS)):
-    blocked = [row for row in rows if ROWS[row]["writer"] and not writer]
-    for row in blocked:
-        print("%-14s BLOCKED: no corpus writer given (scripts/corpus/build-writer.sh)" % row)
+def blocked_rows(rows, writer, fixture):
+    """row -> why it cannot be built without @writer or @fixture."""
+    out = {}
+    for row in rows:
+        if ROWS[row]["writer"] and not writer:
+            out[row] = "no corpus writer given (scripts/corpus/build-writer.sh)"
+        elif ROWS[row]["fixture"] and not fixture:
+            out[row] = "no fixture writer given (crates/bcw-fixture)"
+    return out
+
+
+def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, rows=tuple(ROWS)):
+    blocked = blocked_rows(rows, writer, fixture)
+    for row, why in blocked.items():
+        print("%-14s BLOCKED: %s" % (row, why))
     t = Tally()
-    counts = check_images(t, [row for row in rows if row not in blocked], Built(work, oracle, writer),
+    counts = check_images(t, [row for row in rows if row not in blocked], Built(work, oracle, writer, fixture=fixture),
                           programs(oracle, native, exe), work)
     counts["blocked_rows"] = len(blocked)
     write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
@@ -946,7 +989,7 @@ def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120, rows=tupl
         imgs = images_of(row, os.path.join(work, row))
         if all(os.path.exists(i) for i in imgs):
             built[row] = imgs
-        elif not ROWS[row]["writer"]:
+        elif not (ROWS[row]["writer"] or ROWS[row]["fixture"]):
             print("hostile: %s missing: run check first" % imgs[0])
             return 1
     shards = []
@@ -977,11 +1020,11 @@ def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120, rows=tupl
 
 def main(argv):
     if len(argv) >= 3 and argv[0] == "gen":
-        trees.gen(argv[1], ROWS[argv[1]]["kind"], argv[2])
+        generate(argv[1], argv[2])
         return 0
-    if argv[:2] == ["check", "--subset"] and len(argv) == 7:
+    if argv[:2] == ["check", "--subset"] and len(argv) in (7, 8, 9):
         return cmd_check(*argv[2:], rows=SUBSET)
-    if len(argv) in (6, 7) and argv[0] == "check":
+    if len(argv) in (6, 7, 8) and argv[0] == "check":
         return cmd_check(*argv[1:])
     if argv[:1] == ["bundle"] and len(argv) == 5:
         return cmd_bundle(*argv[1:])

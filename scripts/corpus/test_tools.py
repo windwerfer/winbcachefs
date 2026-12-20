@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Unit tests of superblock.py, scripts/winvm/qmp.py, scripts/real/harness/pty.py and fuzz/seed.py:
-synthetic superblocks, a stand-in QMP server and oracle; no device, no format, no VM.
+"""Unit tests of superblock.py, scripts/winvm/qmp.py, scripts/real/harness/pty.py, fuzz/seed.py and
+trees.py's ops files: synthetic superblocks, a stand-in QMP server and oracle; no device, no
+format, no VM.
 
 usage: python3 -I scripts/corpus/test_tools.py
 """
@@ -25,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # python3 -I leaves it out
 
 import superblock as sb  # noqa: E402
+import trees  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "..", "winvm"))
 import qmp  # noqa: E402
@@ -336,6 +338,38 @@ class Seed(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(seed.main([]), 2)
         self.assertIn("Seed images for the fuzz targets", out.getvalue())
+
+
+# crates/bcw-fixture's ops (crates/bcw-fixture/src/ops.rs): verb -> argument counts
+FIXTURE_ARITY = {"subvol": (1,), "mkdir": (1,), "unlink": (1,), "rename": (2,), "touch": (3,), "snapshot": (2, 3)}
+
+
+class OpsFile(unittest.TestCase):
+    def ops(self, row):
+        with tempfile.TemporaryDirectory() as d:
+            trees.gen(row, row, d, row)
+            with open(os.path.join(d, "ops.txt")) as f:
+                return [line.split(" ") for line in f.read().splitlines()]
+
+    def test_every_line_is_an_op_the_fixture_takes(self):
+        for row in trees.OPS:
+            for words in self.ops(row):
+                with self.subTest(row=row, op=words):
+                    self.assertIn(len(words) - 1, FIXTURE_ARITY[words[0]])
+                    paths = words[1:2] if words[0] == "touch" else [w for w in words[1:] if w != "ro"]
+                    self.assertTrue(all(w.startswith("/") for w in paths))
+                    self.assertTrue(all(c.isprintable() and not c.isspace() for w in words for c in w))
+                    if words[0] == "snapshot" and len(words) == 4:
+                        self.assertEqual(words[3], "ro")
+
+    def test_the_deep_row_chains_its_snapshots(self):
+        snaps = [w for w in self.ops("snapshots-deep") if w[0] == "snapshot"]
+        self.assertEqual(len(snaps), trees.DEEP_SNAPSHOTS)
+        self.assertGreaterEqual(trees.DEEP_SNAPSHOTS, 70)  # 2 IDs each: past the 128-ID bitmap
+        self.assertEqual(snaps[-1], ["snapshot", "/", "/snaps/g%02d" % trees.DEEP_SNAPSHOTS, "ro"])
+
+    def test_a_name_with_a_space_or_a_backslash_is_escaped(self):
+        self.assertEqual(trees.ops_text([(b"mkdir", b"/a b\\c")]), "mkdir /a\\x20b\\x5cc\n")
 
 
 if __name__ == "__main__":

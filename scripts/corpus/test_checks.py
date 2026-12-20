@@ -27,7 +27,25 @@ ROWS = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "mul
 GOOD = {"images": 7, "list_match": 7, "hash_match": 7, "show_super_match": 7, "refused_correctly": 1,
         "compressed_rows_verified": 1, "blocked_rows": 0, "images_unchanged": 7, "old_version_rows": 1,
         "unclean_rows": 0, "casefold_rows": 1, "big_dir_rows": 0, "multi_device_rows": 1, "encrypted_rows": 1,
-        "refused_future": 4, "future_compatible_read": 1, "refused_damaged": 2, "output_limited": 1}
+        "snapshot_rows": 0, "refused_future": 4, "future_compatible_read": 1, "refused_damaged": 2,
+        "output_limited": 1}
+# The oracle's `list -b` lines of a built snapshots and snapshots-deep row (the series at 66f0d49)
+ORACLE_KEYS = {
+    "subvolumes": b"""\
+u64s 11 type subvolume 0:1:0 len 0 ver 0  : root 4096 snapshot id 4294967286 creation_parent 0 fs_parent 0 live
+u64s 11 type subvolume 0:2:0 len 0 ver 0  : root 4096 snapshot id 4294967294 creation_parent 1 fs_parent 1 ro snapshot live
+u64s 11 type subvolume 0:3:0 len 0 ver 0  : root 4096 snapshot id 4294967292 creation_parent 1 fs_parent 1 snapshot live
+u64s 11 type subvolume 0:5:0 len 0 ver 0  : root 2147483662 snapshot id 4294967289 creation_parent 4 fs_parent 4 ro snapshot live
+""",
+    "snapshots": b"""\
+u64s 13 type snapshot 0:4294967290:0 len 0 ver 0  : parent          0 children 4294967289 4294967288 subvol 0 tree 2 depth 0 skiplist 0 0 0 live
+u64s 13 type snapshot 0:4294967151:0 len 0 ver 0  : parent 4294967153 children          0          0 subvol 1 tree 1 depth 72 skiplist 4294967161 4294967253 4294967275 live
+"""}
+
+
+def snapshot_failures(t):
+    """@t's failures but the output limit's, whose row (v1.40-plain) the snapshot tests do not build."""
+    return [f for f in t.failures if not f.startswith("output limit: ")]
 
 
 def answer(code, out=b"", err=b"", files=None, sha=None):
@@ -81,6 +99,10 @@ class World:
                 return refused
         if args[0] == "show-super":
             return self.show_super(who, imgs)
+        if who == "oracle" and args[0] == "fsck":
+            return answer(0, b"clean shutdown complete")
+        if who == "oracle" and args[:2] == ["list", "-b"] and args[2] in ORACLE_KEYS:
+            return answer(0, ORACLE_KEYS[args[2]])
         if who == "oracle":
             return answer(0, b" ".join(re.sub(rb"\\b", b"", e) for e in SPECS[row]["extents"]))
         if args[:2] == ["list", "-R"]:
@@ -161,6 +183,29 @@ class CheckImages(unittest.TestCase):
         self.assertIn("names          list ok  data ok  show-super ok  unchanged ok  export refused ok\n", out)
         self.assertIn("output-limit   ok\n", out)
         self.assertIn("scrypt-huge    refused ok\n", out)
+
+    def test_the_snapshot_rows_pass_with_their_keys_and_fsck(self):
+        t, counts, out = self.run_checks(rows=("snapshots", "snapshots-deep"))
+        self.assertEqual(snapshot_failures(t), [])
+        self.assertEqual((counts["images"], counts["snapshot_rows"], counts["list_match"]), (2, 2, 2))
+        self.assertIn("snapshots      list ok  data ok  show-super ok  unchanged ok\n", out)
+
+    def test_a_snapshot_row_fsck_rejects_fails(self):
+        def flaw(who, args, imgs, a):
+            return answer(1, err=b"subvolume points to missing snapshot") if args[0] == "fsck" else a
+        self.world.flaw = flaw
+        t, counts, _ = self.run_checks(rows=("snapshots",))
+        self.assertEqual(counts["snapshot_rows"], 0)
+        self.assertEqual(len(snapshot_failures(t)), 1)
+        self.assertTrue(snapshot_failures(t)[0].startswith("snapshots: the oracle's fsck -n exited 1: "), t.failures)
+
+    def test_a_snapshot_row_without_its_keys_fails(self):
+        def flaw(who, args, imgs, a):
+            return answer(0, a.stdout.replace(b"tree 2", b"tree 1")) if args[:3] == ["list", "-b", "snapshots"] else a
+        self.world.flaw = flaw
+        t, counts, _ = self.run_checks(rows=("snapshots",))
+        self.assertEqual(counts["snapshot_rows"], 0)
+        self.assertEqual(snapshot_failures(t), ["snapshots: no key in snapshots shows %r" % rb" tree 2 depth 0 "])
 
     def flawed(self, flaw, **changed):
         self.world.flaw = flaw
@@ -246,7 +291,7 @@ class CmdCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             world = World(work)
             results = os.path.join(work, "results.toml")
-            with mock.patch.object(corpus, "Built", lambda *a: world), \
+            with mock.patch.object(corpus, "Built", lambda *a, **k: world), \
                     mock.patch.object(corpus, "programs", lambda *a: world.programs()), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results,
@@ -258,6 +303,12 @@ class CmdCheck(unittest.TestCase):
         self.assertIn("\nblocked_rows = 1\n", text)
         self.assertIn("\nimages = 1\n", text)
         self.assertTrue(text.startswith("# Written by scripts/corpus/corpus.py; do not edit."))
+
+    def test_a_fixture_row_without_the_fixture_is_blocked(self):
+        self.assertEqual(corpus.blocked_rows(("snapshots", "compress-lz4", "names"), "", None),
+                         {"snapshots": "no fixture writer given (crates/bcw-fixture)",
+                          "compress-lz4": "no corpus writer given (scripts/corpus/build-writer.sh)"})
+        self.assertEqual(corpus.blocked_rows(("snapshots", "compress-lz4"), "writer", "fixture"), {})
 
 
 # bcw at a terminal: asks until the passphrase is right, the terminal's echo off while it reads,

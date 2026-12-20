@@ -119,8 +119,179 @@ def gen_bigdir(root, rng):
         put(root, b"big/entry-%05d-%s" % (i, b"n" * (i % 40)), b"%d\n" % (i,), 0o644, rng)
 
 
+def gen_snapshots(root, rng):
+    """What `format --source` writes before the fixture ops: the live files, their "version 2" in
+    .stage/ (renamed over them later, so their content and mtime come from here), an empty snaps/."""
+    for rel in (b"base/a", b"base/b", b"base/c", b"base/sub/d", b"base/sub/e", b".stage/a.v2",
+                b".stage/d.v2", b"keep/k"):
+        put(root, rel, rng.randbytes(rng.randrange(1, 20000)), rng.choice((0o644, 0o600, 0o755)), rng)
+    os.makedirs(os.path.join(root, "snaps"))
+
+
+DEEP_SNAPSHOTS = 72  # each takes two snapshot IDs: the oldest is more than 128 IDs from the newest
+
+
+def gen_snapshots_deep(root, rng):
+    put(root, b"data/cur", b"v00\n", 0o644, rng)
+    for i in range(1, DEEP_SNAPSHOTS + 1):
+        put(root, b".stage/v%02d" % i, b"v%02d\n" % i + rng.randbytes(rng.randrange(0, 600)), 0o644, rng)
+    os.makedirs(os.path.join(root, "snaps"))
+
+
 GENERATORS = {"plain": gen_plain, "bulk": gen_bulk, "compressible": gen_compressible, "names": gen_names,
-              "empty": gen_empty, "many": gen_many, "casefold": gen_casefold, "bigdir": gen_bigdir}
+              "empty": gen_empty, "many": gen_many, "casefold": gen_casefold, "bigdir": gen_bigdir,
+              "snapshots": gen_snapshots, "snapshots-deep": gen_snapshots_deep}
+
+
+# The ops crates/bcw-fixture applies to a formatted image (its ops file: one op per line, words as esc()
+# writes them), each a tuple of byte strings.
+
+def ops_snapshots(rng):
+    return [
+        (b"snapshot", b"/", b"/snaps/s1", b"ro"),              # everything as formatted, .stage too
+        (b"rename", b"/.stage/a.v2", b"/base/a"),              # modified after s1
+        (b"unlink", b"/base/b"),                               # deleted in live, still in s1
+        (b"snapshot", b"/", b"/snaps/s2"),                     # writable; s1 hidden in it
+        (b"unlink", b"/snaps/s2/base/c"),                      # deleted in a snapshot only
+        (b"rename", b"/snaps/s2/.stage/d.v2", b"/snaps/s2/base/sub/d"),  # modified in a snapshot only
+        (b"subvol", b"/vol"),                                  # a fresh, empty subvolume
+        (b"mkdir", b"/vol/x"),
+        (b"touch", b"/vol/x/empty", b"640", b"%d" % mtime_ns(rng)),
+        (b"snapshot", b"/vol", b"/vol/x/nested-snap", b"ro"),  # a snapshot of a subvolume not the root
+        (b"unlink", b"/.stage/d.v2"),
+        (b"unlink", b"/.stage"),                               # s1 and s2 keep their own .stage
+        (b"snapshot", b"/", b"/snaps/s3", b"ro"),              # vol, s1 and s2 hidden in it
+    ]
+
+
+def ops_snapshots_deep(rng):
+    ops = []
+    for i in range(1, DEEP_SNAPSHOTS + 1):
+        ops += [(b"rename", b"/.stage/v%02d" % i, b"/data/cur"), (b"snapshot", b"/", b"/snaps/g%02d" % i, b"ro")]
+    return ops + [(b"unlink", b"/.stage")]
+
+
+OPS = {"snapshots": ops_snapshots, "snapshots-deep": ops_snapshots_deep}
+
+
+def ops_text(ops):
+    return "".join(" ".join(esc(w) for w in op) + "\n" for op in ops)
+
+
+def dir_entry(perm, mtime="-"):
+    return {"kind": "d", "perm": perm, "size": 0, "mtime": mtime, "sha256": "-", "target": None}
+
+
+class ModelError(Exception):
+    """An op the fixture would refuse too."""
+
+
+class Model:
+    """What a reader sees after the fixture ops, from bcachefs' rules alone (not from fs/'s code): a
+    subvolume is a map of paths; a snapshot is a copy of its source's map; a subvolume's dirent is
+    seen only in the subvolume it was made in (its parent), so a snapshot hides the subvolumes and
+    snapshots nested in its source. The root of subvolume 1 holds lost+found (from format)."""
+
+    def __init__(self, m):
+        self.trees = {1: {tuple(p.split(b"/")): e for p, e in m.items()}}
+        self.trees[1][(b"lost+found",)] = dir_entry(0o700)
+        self.root_perm, self.ro, self.next = {1: DIR_MODE}, set(), 2
+
+    def where(self, path):
+        """(subvolume, names inside it) of the absolute @path."""
+        sv, rel = 1, ()
+        for name in [n for n in path.split(b"/") if n]:
+            e = self.trees[sv].get(rel + (name,))
+            if e is None or e["kind"] == "v" and e["parent"] != sv:
+                raise ModelError("%s: no such file" % esc(path))
+            if e["kind"] == "v":
+                sv, rel = e["child"], ()
+            elif e["kind"] == "d":
+                rel += (name,)
+            else:
+                raise ModelError("%s: not a directory" % esc(path))
+        return sv, rel
+
+    def place(self, path):
+        """(subvolume, names) for a new entry at @path, whose directory must be there and writable."""
+        head, _, name = path.rpartition(b"/")
+        sv, rel = self.where(head)
+        if sv in self.ro:
+            raise ModelError("%s: in a read-only snapshot" % esc(path))
+        return sv, rel + (name,)
+
+    def add(self, path, e):
+        sv, key = self.place(path)
+        if key in self.trees[sv]:
+            raise ModelError("%s: exists" % esc(path))
+        self.trees[sv][key] = e
+
+    def new_subvol(self, path, tree, perm):
+        sv = self.next
+        self.next += 1
+        self.add(path, {"kind": "v", "parent": self.where(path.rpartition(b"/")[0])[0], "child": sv})
+        self.trees[sv], self.root_perm[sv] = tree, perm
+        return sv
+
+    def apply(self, op):
+        verb, args = op[0], op[1:]
+        if verb == b"snapshot":
+            src, rel = self.where(args[0])
+            if rel:
+                raise ModelError("%s: not a subvolume's root" % esc(args[0]))
+            # the copy is taken before the new dirent is made: it does not hold itself
+            sv = self.new_subvol(args[1], dict(self.trees[src]), self.root_perm[src])
+            if args[2:] == (b"ro",):
+                self.ro.add(sv)
+        elif verb == b"subvol":
+            self.new_subvol(args[0], {}, DIR_MODE)
+        elif verb == b"mkdir":
+            self.add(args[0], dir_entry(DIR_MODE))
+        elif verb == b"touch":
+            self.add(args[0], {"kind": "f", "perm": int(args[1], 8), "size": 0,
+                               "mtime": "%d.%09d" % divmod(int(args[2]), 10**9),
+                               "sha256": hashlib.sha256(b"").hexdigest(), "target": None})
+        elif verb == b"rename":
+            self.rename(*args)
+        elif verb == b"unlink":
+            sv, key = self.place(args[0])
+            e = self.trees[sv].get(key)
+            if e is None or e["kind"] == "v" or any(k[:len(key)] == key and k != key for k in self.trees[sv]):
+                raise ModelError("%s: not a file or an empty directory" % esc(args[0]))
+            del self.trees[sv][key]
+        else:
+            raise ModelError("%s: an unknown op" % esc(verb))
+
+    def rename(self, src, dst):
+        (sv, frm), (tsv, to) = self.place(src), self.place(dst)
+        e = self.trees[sv].get(frm)
+        if sv != tsv or e is None or e["kind"] != "f" or self.trees[sv].get(to, e)["kind"] != "f":
+            raise ModelError("%s -> %s: not a file over a file in one subvolume" % (esc(src), esc(dst)))
+        self.trees[sv][to] = self.trees[sv].pop(frm)
+
+    def manifest(self):
+        """path -> entry, as a listing from the root shows it (the root's lost+found left out)."""
+        out = {}
+
+        def walk(sv, prefix):
+            for rel, e in self.trees[sv].items():
+                p = b"/".join(prefix + rel)
+                if e["kind"] != "v":
+                    out[p] = e
+                elif e["parent"] == sv:
+                    out[p] = dir_entry(self.root_perm[e["child"]])
+                    walk(e["child"], prefix + rel)
+        walk(1, ())
+        del out[b"lost+found"]
+        return out
+
+
+def model(m, ops):
+    """@m (a generated tree's manifest) as a reader sees it after @ops."""
+    md = Model(m)
+    for op in ops:
+        md.apply(op)
+    return md.manifest()
 
 
 def kind_of(st_mode):
@@ -195,8 +366,9 @@ def read_manifest(path):
     return out
 
 
-def gen(row, kind, d):
-    """@row's tree (generator @kind) in @d/tree and its manifest in @d/manifest.tsv."""
+def gen(row, kind, d, fixture=None):
+    """@row's tree (generator @kind) in @d/tree and its manifest in @d/manifest.tsv; with @fixture,
+    the ops OPS[fixture] in @d/ops.txt and the manifest as model() has it after them."""
     tree = os.path.join(d, "tree")
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
@@ -210,5 +382,10 @@ def gen(row, kind, d):
             t = mtime_ns(rng)
             os.utime(dirpath, ns=(t, t))
     m = manifest(tree)
+    if fixture:
+        ops = OPS[fixture](rng)
+        with open(os.path.join(d, "ops.txt"), "w") as f:
+            f.write(ops_text(ops))
+        m = model(m, ops)
     write_manifest(m, os.path.join(d, "manifest.tsv"))
     return tree, m
