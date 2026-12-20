@@ -4,21 +4,24 @@
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
 use crate::unlock;
+use bcachefs_kernel::btree::bkey::POS_MIN;
+use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
 use bcachefs_kernel::data::{
     extents::ReadFlags,
     read::{self, Rbio},
 };
 use bcachefs_kernel::errcode::BchError;
-use bcachefs_kernel::format::{DegradedAction, ErrorAction};
+use bcachefs_kernel::format::{Btree, DegradedAction, ErrorAction};
 use bcachefs_kernel::fs::{Fs, OpenFs};
 use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::os::bio::{BioBox, BioSubmit, Buffer, io_buf};
 use bcachefs_kernel::os::rcu::GraceDomain;
 use bcachefs_kernel::os::workqueue::Queue;
 use bcachefs_kernel::posix::inode::{self, InodeUnpacked};
-use bcachefs_kernel::posix::{dirent, str_hash};
-use bcachefs_kernel::snapshots::subvolume::SubvolInum;
+use bcachefs_kernel::posix::{dirent, namei, str_hash};
+use bcachefs_kernel::snapshots::format::{Subvolume, SubvolumeState};
+use bcachefs_kernel::snapshots::subvolume::{self, SubvolInum};
 use bcachefs_kernel::util::Printbuf;
 use bcachefs_kernel::util::alloc::Flags;
 use bcachefs_kernel::util::errno::Errno;
@@ -27,6 +30,7 @@ use bcachefs_kernel::util::sleep::Sleep;
 use bcachefs_kernel::util::task::{Join, WaitSync, waiter};
 use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
+use bcw_core::listing::{Subvol, SubvolState};
 use std::ffi::CString;
 use std::path::Path;
 use std::sync::Once;
@@ -298,6 +302,56 @@ impl Image {
         })?;
         let end = out.iter().position(|&b| b == 0).unwrap_or(out.len());
         out.truncate(end);
+        Ok(out)
+    }
+
+    /// Every subvolume, by ID, with the path of its root as upstream's
+    /// inum_to_path() finds it (a note in it when the walk up stopped).
+    pub fn subvolumes(&self) -> Result<Vec<Subvol>> {
+        let fs = self.fs();
+        let trans = bcachefs_kernel::btree_trans!(fs);
+        let mut keys: Vec<(u64, Subvolume)> = Vec::new();
+        let mut iter = BtreeIter::new(&trans, Btree::subvolumes, POS_MIN, BtreeIterFlags::empty());
+        iter.for_each(&trans, |_, _, k| {
+            if let Some(v) = subvolume::val(k) {
+                keys.push((k.k.p.offset, v));
+            }
+            Ok(())
+        })
+        .map_err(|e| engine_error(Class::Read, "reading the subvolumes", &e))?;
+        drop(iter);
+        let mut out = Vec::with_capacity(keys.len());
+        for (id, v) in keys {
+            let id = u32::try_from(id).map_err(|_| {
+                Error::new(
+                    Class::Read,
+                    format!("subvolume {id}: not an ID: the image is damaged"),
+                )
+            })?;
+            let root = SubvolInum {
+                subvol: id,
+                inum: v.inode.get(),
+            };
+            let mut path = Printbuf::new();
+            trans
+                .lockrestart_do(|t| namei::inum_to_path(t, root, &mut path))
+                .map_err(|e| engine_error(Class::Read, &format!("subvolume {id}'s path"), &e))?;
+            let state = v.state_compat();
+            out.push(Subvol {
+                id,
+                ro: v.ro(),
+                snapshot: v.snap(),
+                state: match state {
+                    SubvolumeState::live => SubvolState::Live,
+                    SubvolumeState::unlinked => SubvolState::Unlinked,
+                    SubvolumeState::deleted => SubvolState::Deleted,
+                    s => SubvolState::Unknown(s.0),
+                },
+                creation_parent: v.creation_parent.get(),
+                fs_path_parent: v.fs_path_parent.get(),
+                path: path.as_bytes().to_vec(),
+            });
+        }
         Ok(out)
     }
 

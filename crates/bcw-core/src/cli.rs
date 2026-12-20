@@ -18,6 +18,9 @@ Reads a bcachefs image file, read-only.
   bcw cat [limit] <image> <path>      a file's contents, to stdout
   bcw export [limit] <image> <dir> [path]
                                       the tree below path (default: all), into dir
+  bcw subvolumes <image>              every subvolume and snapshot: ID, flags,
+                                      the subvolume it was made from, the one
+                                      it lives in, and its path
   bcw version
 
 limit: --max-output BYTES (default 64 GiB) or --no-limit: the most cat or export
@@ -65,6 +68,9 @@ pub enum Command {
         path: Vec<Vec<u8>>,
         max_output: u64,
     },
+    Subvolumes {
+        source: Source,
+    },
     Version,
     Help,
 }
@@ -97,7 +103,7 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
     };
     let cmd = cmd.to_str().unwrap_or("");
     let limited = matches!(cmd, "cat" | "export");
-    let reads_image = matches!(cmd, "show-super" | "list" | "cat" | "export");
+    let reads_image = matches!(cmd, "show-super" | "list" | "cat" | "export" | "subvolumes");
     let (mut recursive, mut max_output, mut passphrase_file) = (false, DEFAULT_MAX_OUTPUT, None);
     let mut args = rest.iter();
     let mut rest: Vec<&OsString> = Vec::new();
@@ -145,9 +151,10 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
             path: path(2)?,
             max_output,
         }),
+        ("subvolumes", 1) => Ok(Command::Subvolumes { source: source() }),
         ("version" | "--version", 0) => Ok(Command::Version),
         ("help" | "--help" | "-h", _) => Ok(Command::Help),
-        ("show-super" | "list" | "cat" | "export" | "version", _) => {
+        ("show-super" | "list" | "cat" | "export" | "subvolumes" | "version", _) => {
             Err(usage(format!("wrong number of arguments for {cmd}")))
         }
         _ => Err(usage(format!("unknown command {cmd:?}"))),
@@ -209,6 +216,12 @@ mod tests {
             })
         );
         assert_eq!(
+            parsed(&["subvolumes", "a.img"]),
+            Ok(Command::Subvolumes {
+                source: image("a.img")
+            })
+        );
+        assert_eq!(
             parsed(&["export", "a.img", "out"]),
             Ok(Command::Export {
                 source: image("a.img"),
@@ -226,7 +239,8 @@ mod tests {
                 Command::ShowSuper { source }
                 | Command::List { source, .. }
                 | Command::Cat { source, .. }
-                | Command::Export { source, .. },
+                | Command::Export { source, .. }
+                | Command::Subvolumes { source },
             ) => source.passphrase_file,
             _ => None,
         };
@@ -235,6 +249,7 @@ mod tests {
             &["list", "a.img", "--passphrase-file", "p"],
             &["cat", "--passphrase-file", "p", "a.img", "f"],
             &["export", "a.img", "--passphrase-file", "p", "out"],
+            &["subvolumes", "--passphrase-file", "p", "a.img"],
         ] {
             assert_eq!(file(a), Some("p".into()), "{a:?}");
         }
@@ -281,6 +296,9 @@ mod tests {
             &["cat", "a.img", "a/../b"],
             &["cat", "a.img", "bad\\q"],
             &["version", "x"],
+            &["subvolumes"],
+            &["subvolumes", "a.img", "/x"],
+            &["subvolumes", "-R", "a.img"],
         ] {
             let e = parsed(a).unwrap_err();
             assert_eq!(e.class, Class::Usage, "{a:?}");

@@ -6,6 +6,13 @@
 //! `d 0755 0 1733480000.000000000 dir`
 //! `f 0644 12 1733480000.123456789 dir/file.txt`
 //! `l 0777 7 1733480000.000000000 link -> file.txt`
+//!
+//! And one line per subvolume, the format `bcw subvolumes` prints: ID, flags,
+//! the subvolume it was made from, the one its dirent lives in, and the path
+//! of its root (the escaped bytes upstream's inum_to_path finds, with its
+//! note when the walk up did not reach the root).
+//!
+//! `4 ro,snapshot 1 1 /snaps/s1`
 
 use crate::names::escape;
 
@@ -79,6 +86,62 @@ impl Entry {
     }
 }
 
+/// A subvolume's state, as its key keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubvolState {
+    Live,
+    /// Unlinked from the tree, still open somewhere.
+    Unlinked,
+    /// No longer referenced; to be deleted.
+    Deleted,
+    /// A value no version of bcachefs writes: a damaged key.
+    Unknown(u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subvol {
+    pub id: u32,
+    pub ro: bool,
+    pub snapshot: bool,
+    pub state: SubvolState,
+    /// The subvolume a snapshot was made from; 0 for none.
+    pub creation_parent: u32,
+    /// The subvolume its dirent lives in; 0 for the first.
+    pub fs_path_parent: u32,
+    pub path: Vec<u8>,
+}
+
+impl Subvol {
+    pub fn line(&self) -> String {
+        let state = match self.state {
+            SubvolState::Live => None,
+            SubvolState::Unlinked => Some("unlinked".to_string()),
+            SubvolState::Deleted => Some("deleted".to_string()),
+            SubvolState::Unknown(s) => Some(format!("state-{s:#x}")),
+        };
+        let flags: Vec<String> = [
+            self.ro.then(|| "ro".to_string()),
+            self.snapshot.then(|| "snapshot".to_string()),
+            state,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        format!(
+            "{} {} {} {} {}",
+            self.id,
+            if flags.is_empty() {
+                "-".to_string()
+            } else {
+                flags.join(",")
+            },
+            self.creation_parent,
+            self.fs_path_parent,
+            escape(&self.path)
+        )
+    }
+}
+
 /// @dir/@name, as a listing path: no leading slash at the root.
 pub fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
     if dir.is_empty() {
@@ -137,6 +200,42 @@ mod tests {
             e.line(),
             "l 0644 12 1733480000.000000005 dir/f\\xffile -> ../x y"
         );
+    }
+
+    #[test]
+    fn subvolume_lines() {
+        let mut s = Subvol {
+            id: 1,
+            ro: false,
+            snapshot: false,
+            state: SubvolState::Live,
+            creation_parent: 0,
+            fs_path_parent: 0,
+            path: b"/".to_vec(),
+        };
+        assert_eq!(s.line(), "1 - 0 0 /");
+        s = Subvol {
+            id: 4,
+            ro: true,
+            snapshot: true,
+            creation_parent: 1,
+            fs_path_parent: 1,
+            path: b"/snaps/s 1\\\n".to_vec(),
+            ..s
+        };
+        assert_eq!(s.line(), "4 ro,snapshot 1 1 /snaps/s 1\\\\\\x0a");
+        for (state, flags) in [
+            (SubvolState::Unlinked, "ro,unlinked"),
+            (SubvolState::Deleted, "ro,deleted"),
+            (SubvolState::Unknown(7), "ro,state-0x7"),
+        ] {
+            let t = Subvol {
+                snapshot: false,
+                state,
+                ..s.clone()
+            };
+            assert_eq!(t.line().split(' ').nth(1), Some(flags));
+        }
     }
 
     #[test]

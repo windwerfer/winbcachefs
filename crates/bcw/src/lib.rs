@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
-//! bcw, the winbcachefs image reader: `show-super`, `list`, `cat` and
-//! `export` on a bcachefs image file, read-only, through bcachefs's own
+//! bcw, the winbcachefs image reader: `show-super`, `list`, `cat`, `export`
+//! and `subvolumes` on a bcachefs image file, read-only, through bcachefs's own
 //! `fs/`. Every failure is an error with a stable exit code
 //! (`bcw_core::error::Class`), never a panic of ours.
 
@@ -85,6 +85,12 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             path,
             max_output,
         } => export(&Image::open(&source)?, &path, &dir, max_output, err),
+        Command::Subvolumes { source } => {
+            for s in Image::open(&source)?.subvolumes()? {
+                write_out(out, format!("{}\n", s.line()).as_bytes())?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -457,7 +463,12 @@ mod tests {
     fn a_missing_image_is_a_host_error() {
         let missing = std::env::temp_dir().join("bcw-test-no-such-image.img");
         let p = missing.to_str().unwrap_or("bcw-test-no-such-image.img");
-        for cmd in [&["list", p][..], &["cat", p, "a"], &["show-super", p]] {
+        for cmd in [
+            &["list", p][..],
+            &["cat", p, "a"],
+            &["show-super", p],
+            &["subvolumes", p],
+        ] {
             let (code, _, err) = run_args(cmd);
             assert_eq!(code, Class::HostIo.exit_code(), "{cmd:?}: {err}");
             assert!(err.contains("bcw-test-no-such-image.img"));
