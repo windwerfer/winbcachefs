@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-15 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-20 · **Change:** minor (review of damaged subvolumes, W6 S3) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -51,6 +51,19 @@ reviewed here: they are exercised by the hostile corpus and the fuzz targets, an
 | `compress.rs` zstd (ruzstd) | window size | `set_max_window_size(8 MiB)`; test `zstd_refuses_a_huge_window` (a 2 GiB window) | ok |
 | upstream `bio_uncompress` (`fs/data/compress.rs:371` at 11c35f7) | decompression ratio | an extent's compressed and uncompressed sizes are refused above `encoded_extent_max` before any codec runs, and the codec's output buffer is that size: the ratio is bounded by construction | ok (upstream) |
 | `compress.rs` codecs | input copies | each copies its input out of the volatile buffer once: at most the extent's compressed size, itself bounded as above | ok |
+
+## Review of 2026-12-20: damaged subvolumes
+
+W6 S3 (plan `w6-snapshots`): our code that meets subvolumes, against the checklist, on images that
+`bcw-fixture --damage` breaks on purpose (the corpus `DAMAGED` rows, copies of the `snapshots` row;
+each command's exit code and message checked under Wine and on Linux, image unchanged).
+
+| Where | Input-sized value | Bound | Result |
+|---|---|---|---|
+| `crates/bcw/src/lib.rs` `walk` | a directory `fs/` cannot read (a subvolume dirent to a missing subvolume, row `dangling-subvol`; a deleted subvolume key, row `drop-subvol`) | exit 6, no hang, nothing exported; but the message ("reading a directory: ENOENT_bkey_type_mismatch") did not say which directory. It now names it ("/keep: reading a directory: ..."); unit test `a_directory_that_cannot_be_read_is_named`, the two rows failed before the fix | **fixed** |
+| `lib.rs` `walk` | a subvolume dirent back to subvolume 1 (row `subvol-loop`) | a directory reached twice is an error (exit 6); `list` of the directory and `cat` through the loop still read | ok |
+| `crates/bcw/src/engine.rs` `subvolumes` | subvolume keys, each root's path | one line per key the image holds; an ID above `u32::MAX` is refused; the path is upstream's `namei::inum_to_path()`, which stops at a loop or a broken backpointer with a note in the path, not an error. Run on every hostile variant | ok |
+| upstream `dirent::readdir` | a DT_SUBVOL dirent whose subvolume is missing | the whole directory is unreadable; the other names are still reached by path. Upstream behaviour, recorded in [G7](gaps.md#g7-hostile-images), not patched | open (upstream) |
 
 ## Fuzz targets (SAFE-4)
 

@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G6: the `snapshots` and `snapshots-deep` rows pass; bcw reads subvolumes and snapshots) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G7: damaged subvolume rows, the readdir limitation; G5: `bcw subvolumes`) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -178,8 +178,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   one unreadable target ends the whole listing (exit 6), on Linux as under Wine (`dev-replicas`,
   2026-12-13). Better: list the rest and say which target could not be read.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
-  needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; a listing of
-  the subvolumes and snapshots (W6 S3; they are read by path, G6 `snapshots` row); speed (G16).
+  needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; speed (G16).
+- **Subvolumes (2026-12-20, W6 S3):** `bcw subvolumes <image>` lists every subvolume and snapshot
+  (ID, flags, parents, path), the offline `bcachefs subvolume list`; its output is pinned by the
+  corpus goldens `scripts/corpus/manifests/{snapshots,snapshots-deep}.subvolumes`.
 - **Impact:** the alpha gate's W1–W5 can now be measured.
 
 ### G6. Image corpus and the Linux oracle
@@ -255,6 +257,18 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   limit (default 64 GiB, holes counted) with exit 8 before writing; `export` writes zero blocks
   sparse on Linux. Open: sparse files on NTFS need `FSCTL_SET_SPARSE`, which is FFI (decision
   2026-12-06, the output limit).
+- **Damaged subvolumes (2026-12-20, W6 S3):** the corpus `DAMAGED` rows break a copy of the
+  `snapshots` image with `bcw-fixture --damage` (a subvolume dirent to a subvolume that does not
+  exist, a dirent from subvolume 4 back to subvolume 1, a subvolume key deleted); every command exits
+  with its code and message, the same under Wine and on Linux, no crash, no hang, image unchanged
+  ([hardening](hardening.md#review-of-2026-12-20-damaged-subvolumes)). A loop is caught by `walk()`
+  (exit 6, "a directory reached twice"); paths around the damage stay readable.
+  **Known limitation (upstream behaviour, not patched):** one subvolume dirent whose subvolume is
+  missing makes its whole directory unreadable (exit 6, "/keep: reading a directory:
+  ENOENT_bkey_type_mismatch"): `fs/`'s `dirent::readdir` looks up the subvolume of every DT_SUBVOL
+  entry (`read_target()`, `subvolume::lookup_not_deleted()`) and ends the walk on its error. The other names in that directory are still reached by
+  path (`cat /keep/k`). As with the degraded listing (G5), listing the rest would need a change in
+  upstream's readdir; it would go upstream, not into our tree.
 - **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
   mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz

@@ -224,6 +224,10 @@ $ORACLE fsck -n images/scratch.img && $ORACLE list -b subvolumes images/scratch.
 
 Paths are absolute; a byte outside `!`..`~` (and `\`) is written `\xHH`, as `trees.py`'s `esc()`. Its image
 tests run with `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`; without the variable they say "not run".
+`bcw-fixture --damage IMAGE OPS` also takes the ops that break an image on purpose, for the corpus `DAMAGED` rows:
+`dangling-subvol PATH ID` (a subvolume dirent to a subvolume that does not exist), `subvol-loop PATH` (a dirent,
+outside subvolume 1, back to it), `drop-subvol PATH` (the subvolume key of the subvolume rooted at PATH deleted).
+Without `--damage` such a line is refused (exit 2). `bcw subvolumes IMAGE` lists what an image holds.
 
 **The corpus subset in CI.** The `port-corpus` job of `.github/workflows/ci.yml` runs
 `corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on

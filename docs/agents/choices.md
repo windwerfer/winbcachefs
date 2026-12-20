@@ -102,3 +102,9 @@ Entry shape:
 - 2026-12-20, session w6-s2b: the canary (upstream master) passes no `FIXTURE`, so its `snapshots` row is BLOCKED
   there (the canary job is left unchanged; building the fixture on master is its own step). `ci.yml`'s
   `port-corpus` builds it and passes it. Directory mtimes are not compared for any row, so the model leaves them as generated.
+- 2026-12-20, session w6-s3b: the `bcw subvolumes` golden is a corpus file per fixture row
+  (`scripts/corpus/manifests/ROW.subvolumes`), checked by `corpus.py check` under Wine and on Linux, as the
+  manifests are; there is no other golden mechanism to reuse. The `DAMAGED` rows run wherever the `snapshots` row
+  is checked (so also in CI's `--subset`), and the hostile pass runs `subvolumes` on every variant beside `list -R`
+  and `export`. `bcw subvolumes` prints the state only when not live, and the path as upstream's
+  `inum_to_path()` gives it, note included.
