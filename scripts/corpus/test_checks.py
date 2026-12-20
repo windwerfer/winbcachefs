@@ -107,6 +107,8 @@ class World:
             refused = self.locked(args, key, places)
             if refused:
                 return refused
+        if args[0] == "subvolumes":
+            return answer(0, corpus.subvolumes_golden(row))
         if args[0] == "show-super":
             return self.show_super(who, imgs)
         if who == "oracle" and args[0] == "fsck":
@@ -223,6 +225,17 @@ class CheckImages(unittest.TestCase):
         t, counts, _ = self.run_checks(rows=("snapshots",))
         self.assertEqual(counts["snapshot_rows"], 0)
         self.assertEqual(snapshot_failures(t), ["snapshots: no key in snapshots shows %r" % rb" tree 2 depth 0 "])
+
+    def test_a_snapshot_row_unlike_its_subvolumes_golden_fails(self):
+        def flaw(who, args, imgs, a):
+            return answer(0, a.stdout.replace(b"/snaps/s1", b"/snaps/s9")) if who == "windows" and \
+                args[0] == "subvolumes" else a
+        self.world.flaw = flaw
+        t, counts, _ = self.run_checks(rows=("snapshots",))
+        self.assertEqual(counts["snapshot_rows"], 0)
+        self.assertEqual(len(snapshot_failures(t)), 1, t.failures)
+        self.assertTrue(snapshot_failures(t)[0].startswith(
+            "snapshots: bcw subvolumes: exit 0 (native 0), not manifests/snapshots.subvolumes: "), t.failures)
 
     def flawed(self, flaw, **changed):
         self.world.flaw = flaw

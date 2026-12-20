@@ -1,0 +1,6 @@
+1 - 0 0 /
+2 ro,snapshot 1 1 /snaps/s1
+3 snapshot 1 1 /snaps/s2
+4 - 0 1 /vol
+5 ro,snapshot 4 4 /vol/x/nested-snap
+6 ro,snapshot 1 1 /snaps/s3

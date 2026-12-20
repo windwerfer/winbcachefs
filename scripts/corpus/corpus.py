@@ -22,8 +22,9 @@
         check on those images, with the recorded answers: EXE is the only program that runs, so
         this works on Windows. Passphrases are not typed at a terminal.
   corpus.py hostile [--subset] WORK EXE RESULTS [STATE] [--rerun ROW]...
-        truncated and bit-flipped copies of every built image:
-        each must end in a clean exit code (0 or bcw's error codes), never a crash or a hang.
+        truncated and bit-flipped copies of every built image, read by list -R, export and
+        subvolumes: each must end in a clean exit code (0 or bcw's error codes), never a crash or
+        a hang.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
         WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row; --rerun ROW
         runs that row again. RESULTS merges every shard of the current images and EXE. A hang
@@ -95,7 +96,8 @@ def R(kind, fmt=(), export=True, **kw):
     tree (the row whose seed and manifest it takes, when not its own), fmt_dev (format arguments
     before each device), extents (patterns the oracle's `list -b extents` must show, else the row
     tests nothing), locked (filled with its key in the clear, then locked with PASSPHRASE), fixture
-    (the trees.OPS crates/bcw-fixture applies after format; the oracle's `fsck -n` must pass),
+    (the trees.OPS crates/bcw-fixture applies after format; the oracle's `fsck -n` must pass, and
+    `bcw subvolumes` print manifests/ROW.subvolumes),
     btree_keys ((btree, pattern) pairs the oracle's `list -b BTREE` must show, as extents)."""
     spec = dict(kind=kind, fmt=list(fmt), export=export, writer=False, devices=1, empty=False,
                 unclean=False, aliases=False, dirents_min=0, tree=None, fmt_dev=[],
@@ -570,6 +572,21 @@ def check_fsck(t, row, imgs, p):
                    % (row, r.returncode, r.stdout[-300:] + r.stderr[-300:]))
 
 
+def subvolumes_golden(row):
+    """`bcw subvolumes` of the fixture row @row, as blessed: scripts/corpus/manifests/ROW.subvolumes."""
+    with open(os.path.join(MANIFESTS, row + ".subvolumes"), "rb") as f:
+        return f.read()
+
+
+def check_subvolumes(t, row, imgs, p):
+    """bcw.exe and bcw on Linux print the row's subvolumes golden."""
+    want = subvolumes_golden(row)
+    w, n = (program(["subvolumes", IMGS], imgs, secret(row)) for program in (p.windows, p.native))
+    return t.check(w.returncode == 0 == n.returncode and w.stdout == want == n.stdout,
+                   "%s: bcw subvolumes: exit %d (native %d), not manifests/%s.subvolumes: %s"
+                   % (row, w.returncode, n.returncode, row, (w.stdout + w.stderr)[-300:]))
+
+
 def type_passphrases(cmd, lines, timeout=120):
     """@cmd on a terminal of its own (under Wine, Wine's console on it), each of @lines typed at a
     prompt of its own once the terminal's echo is off (Wine turns it off as the read begins, after
@@ -891,7 +908,7 @@ def check_image(t, row, imgs, m, p, d, counts):
     before = [file_sha(i) for i in imgs]
     r = check_row(t, row, imgs, m, p, d)
     if spec["fixture"]:
-        r["extra"] &= held and fsck
+        r["extra"] &= held and fsck and check_subvolumes(t, row, imgs, p)
     if spec["locked"]:
         r["extra"] &= held & check_locked(t, row, imgs, p, d)
         if p.console:
@@ -998,7 +1015,7 @@ def mutate(src, dst, how):
 def hostile_one(exe, imgs, scratch, timeout, key):
     """'clean', or 'crash'/'hang' and what was seen."""
     out = os.path.join(scratch, "out")
-    for cmd in (["list", "-R", IMGS], ["export", IMGS, OUT]):
+    for cmd in (["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]):
         try:
             r = windows(exe)(cmd, imgs, key, timeout, out=out)
         except subprocess.TimeoutExpired as e:

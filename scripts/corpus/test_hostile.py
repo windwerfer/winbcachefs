@@ -219,7 +219,8 @@ class HostileOne(unittest.TestCase):
 
     def test_read_and_exported_is_clean(self):
         self.assertEqual(self.one(4096), ("clean", None))
-        self.assertEqual(self.calls, [("list", 4096, b"key\n", ()), ("export", 4096, b"key\n", ())])
+        self.assertEqual(self.calls, [("list", 4096, b"key\n", ()), ("export", 4096, b"key\n", ()),
+                                      ("subvolumes", 4096, b"key\n", ())])
 
     def test_refused_at_open_is_clean_without_an_export(self):
         self.assertEqual(self.one(0), ("clean", None))
@@ -273,8 +274,8 @@ class CmdHostile(unittest.TestCase):
         # the multi-device row: only the first member damaged, the second as built
         second = corpus.images_of("multi-2dev", os.path.join(self.work, "multi-2dev"))[1]
         self.assertEqual({c[3] for c in self.calls}, {(), (second,)})
-        # refused, crashed and hung: list alone; the 29 others: list and export
-        self.assertEqual(sum(c[3] == (second,) for c in self.calls), 3 + 29 * 2)
+        # refused, crashed and hung: list alone; the 29 others: list, export and subvolumes
+        self.assertEqual(sum(c[3] == (second,) for c in self.calls), 3 + 29 * 3)
         state = os.path.join(self.work, "hostile-state.jsonl")
         with open(state) as f:
             shards = [json.loads(line) for line in f]
@@ -288,7 +289,7 @@ class CmdHostile(unittest.TestCase):
         # --rerun: that row again, its new line read last
         code, values, out = self.hostile(healthy=True, rerun=("names",))
         self.assertEqual((values["hostile_crash"], values["hostile_clean"]), (n - 1, 30 * n + 2))
-        self.assertEqual(len(self.calls), 64)
+        self.assertEqual(len(self.calls), 96)
 
     def test_a_new_exe_runs_every_shard_again(self):
         self.hostile(healthy=True)
@@ -296,7 +297,7 @@ class CmdHostile(unittest.TestCase):
             f.write(b"!")
         self.calls.clear()
         self.assertEqual(self.hostile(healthy=True)[0], 0)
-        self.assertEqual(len(self.calls), 64 * len(self.rows))
+        self.assertEqual(len(self.calls), 96 * len(self.rows))
 
     def test_a_shard_cut_off_by_a_stop_runs_again(self):
         state = os.path.join(self.work, "s.jsonl")
@@ -307,7 +308,7 @@ class CmdHostile(unittest.TestCase):
             f.writelines(lines[:-1] + [lines[-1][:20]])
         self.calls.clear()
         self.hostile(healthy=True, state=state)
-        self.assertEqual(len(self.calls), 64)
+        self.assertEqual(len(self.calls), 96)
         self.assertEqual(corpus.load_shards(os.path.join(self.work, "none.jsonl")), {})
 
     def test_the_subset_runs_exactly_the_subset_rows(self):
@@ -319,7 +320,7 @@ class CmdHostile(unittest.TestCase):
         with open(os.path.join(self.work, "hostile-state.jsonl")) as f:
             self.assertEqual([json.loads(line)["row"] for line in f], list(corpus.SUBSET))
         self.assertNotIn("v1.0-empty", out)
-        self.assertEqual(len(self.calls), 64 * n)
+        self.assertEqual(len(self.calls), 96 * n)
 
     def test_the_subset_needs_only_its_own_images(self):
         for row in self.rows:
