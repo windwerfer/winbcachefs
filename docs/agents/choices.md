@@ -97,3 +97,8 @@ Entry shape:
 - 2026-12-19, session w6-s1: CI's `port-native` job runs `port-tests.sh fixture` with `BCW_ORACLE` set to the
   series' own Linux `bcachefs` it has just built (as `port-corpus` uses it for format), so the image tests run in
   CI; checked on the box with that build (`/var/tmp/w6-s1/tools-target/debug/bcachefs`): 3 of 3 passed.
+- 2026-12-20, session w6-s2b: `scorecard/floors.toml` gets a new floor `snapshot_rows = 2` next to the raised
+  images/list/hash/super/unchanged/passes, as each other row kind (`casefold_rows`, `encrypted_rows`) has one.
+- 2026-12-20, session w6-s2b: the canary (upstream master) passes no `FIXTURE`, so its `snapshots` row is BLOCKED
+  there (the canary job is left unchanged; building the fixture on master is its own step). `ci.yml`'s
+  `port-corpus` builds it and passes it. Directory mtimes are not compared for any row, so the model leaves them as generated.

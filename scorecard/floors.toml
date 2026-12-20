@@ -7,20 +7,22 @@
 # Raised 2026-12-06 (slice 2) to the scripts/verify.sh 1 run of that day: 15 images, the unclean
 # row's path checks counted as one so the totals do not depend on where the kill lands.
 # Raised 2026-12-13 (G11): three passphrase-locked rows and the scrypt-huge refusal.
-images = 18
-list_match = 18
-hash_match = 18
-show_super_match = 18
+# Raised 2026-12-20 (W6 S2): the snapshots and snapshots-deep rows (crates/bcw-fixture).
+images = 20
+list_match = 20
+hash_match = 20
+show_super_match = 20
 refused_correctly = 1
 compressed_rows_verified = 4
-passes = 20658
-images_unchanged = 18
+passes = 26385
+images_unchanged = 20
 old_version_rows = 6
 unclean_rows = 1
 casefold_rows = 1
 big_dir_rows = 2
 multi_device_rows = 1
 encrypted_rows = 3
+snapshot_rows = 2
 refused_future = 4
 future_compatible_read = 1
 refused_damaged = 2

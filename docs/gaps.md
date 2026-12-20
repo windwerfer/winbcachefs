@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-19 · **Change:** minor (G1: no devlog pointer; G17: the canary's `hostile` job on ubuntu-26.04) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G6: the `snapshots` and `snapshots-deep` rows pass; bcw reads subvolumes and snapshots) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -178,8 +178,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   one unreadable target ends the whole listing (exit 6), on Linux as under Wine (`dev-replicas`,
   2026-12-13). Better: list the rest and say which target could not be read.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
-  needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; snapshots
-  by path (G6 `snapshots` row); speed (G16).
+  needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; a listing of
+  the subvolumes and snapshots (W6 S3; they are read by path, G6 `snapshots` row); speed (G16).
 - **Impact:** the alpha gate's W1–W5 can now be measured.
 
 ### G6. Image corpus and the Linux oracle
@@ -212,15 +212,21 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   (lookups by other cases), `big-dir` (5000 entries, 10 dirent nodes), `multi-2dev`, and the SAFE-5
   refusal rows ([test-images](contracts/test-images.md)). Every image is hashed before and after
   the reads. Result: **15 images, 10466 checks, 10466 passes**, 6 refusal rows as expected.
-- **Blocked: `snapshots`** (W6). Subvolumes and snapshots are made only on a mounted filesystem:
-  `bcachefs subvolume create` here ends "error reading superblock: EINVAL at sb/io.rs:1445"
-  (the kernel has no bcachefs), `fusemount` serves subvolume 1 only, `format --source` makes none.
-  And bcw walks subvolume 1 only: a `DT_SUBVOL` entry is not followed yet. Way forward: a small
-  Linux-only writer over fs/'s create path (`posix` create with `CreateFlags::SUBVOL`/`SNAPSHOT`, as
-  `fs/vfs/ioctl.rs` `create_subvolume` calls it) to make the image, then subvolume traversal in bcw.
+- **Rows `snapshots` and `snapshots-deep` (W6 S2, 2026-12-20):** `format --source` makes no
+  subvolume, and upstream's `subvolume create` needs a mount, so `crates/bcw-fixture` (Linux only,
+  image files only; decisions.md 2026-12-19, D1) adds them after format with the ops of
+  `scripts/corpus/trees.py`. The expected manifest is `trees.model()`, written from bcachefs' rules,
+  not from fs/: a snapshot copies its source, and a subvolume's dirent shows only in the subvolume it
+  was made in, so a snapshot hides what was nested in its source. Each row also needs the pure
+  oracle's `list -b subvolumes`/`snapshots` keys (`btree_keys=`) and its `fsck -n` to exit 0.
+  bcw follows `DT_SUBVOL` entries as the engine resolves them; no bcw change was needed. Result:
+  both rows pass under Wine and natively (`snapshots`: 52 paths, ro and writable snapshots, a
+  snapshot of a non-root subvolume; `snapshots-deep`: 72 chained snapshots, leaf depth 72, 2991
+  paths); full run **20 images, 26385 checks, 26385 passes**. `snapshots` is in CI's `SUBSET` (D7).
+  Open: hostile subvolume images and a `subvolumes` listing (W6 S3); the contract row (D5, S4).
 - **Old versions with data** need older tools (the C bcachefs-tools of that era) or a writer that
   keeps the version; not on the box.
-- **Next rows:** `snapshots`, `csum-*`, `encrypted` (phase 3); CI running the differential test.
+- **Next rows:** `csum-*`, `encrypted` (phase 3); CI running the differential test.
 
 ### G7. Hostile images
 - **Status (2026-12-06, slice 2):** hostile corpus over every row (truncations and bit flips),
