@@ -229,14 +229,17 @@ tests run with `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`; without the v
 `corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on
 Linux and the series' Linux `bcachefs` (as format and show-super oracle: the series leaves Linux
 behaviour unchanged, so a second, pure upstream build would cost a build for nothing), on the rows
-in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`)
-plus every refusal row and the output-limit check. Left out, each for a reason: `compress-lz4` and
+in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`,
+`snapshots`) plus every refusal row and the output-limit check. `snapshots` takes its subvolumes and
+snapshots from the fixture writer, which the job builds and passes as `FIXTURE` (WRITER `""`); the
+canary passes none, so there the row is BLOCKED. Left out, each for a reason: `compress-lz4` and
 `compress-gzip` need the corpus writer (a second upstream build with a patch, G6); `unclean` kills
 the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000
 files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
-thing it adds; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
+thing it adds; `snapshots-deep` (72 chained snapshots, 2991 paths) is slow and adds only the
+skiplist path of the ancestor check; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
 its root made in memory). The full corpus and the full hostile run stay with `scripts/verify.sh 1`.
-Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS`. The canary's `hostile` job runs
+Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS "" FIXTURE`. The canary's `hostile` job runs
 the hostile run on the same rows on upstream master nightly (`corpus.py hostile --subset WORK EXE RESULTS`:
 7 rows, 224 variants; only after `check --subset` has built them in WORK).
 

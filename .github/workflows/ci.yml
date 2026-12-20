@@ -243,14 +243,20 @@ jobs:
           cache-workspaces: |
             bcachefs-tools
             crates/bcw
+            crates/bcw-fixture
       # Why the series' Linux bcachefs is the oracle: docs/development.md, Test images
       - name: Build the oracle
         working-directory: bcachefs-tools
         run: cargo build --release --locked --bin bcachefs
+      # The snapshots row's subvolumes and snapshots (decisions.md 2026-12-19, D7)
+      - name: Build the fixture writer
+        working-directory: crates/bcw-fixture
+        run: cargo build --release --locked
       - name: Differential on the corpus subset
         run: |
           scripts/port-tests.sh corpus --subset "$RUNNER_TEMP/corpus" \
-            "$PWD/bcachefs-tools/target/release/bcachefs" "$RUNNER_TEMP/corpus-results.toml"
+            "$PWD/bcachefs-tools/target/release/bcachefs" "$RUNNER_TEMP/corpus-results.toml" \
+            "" "$PWD/crates/bcw-fixture/target/release/bcw-fixture"
       - name: Bundle the images and the Linux answers for port-windows-corpus
         run: |
           scripts/port-tests.sh bundle "$RUNNER_TEMP/corpus" \

@@ -11,8 +11,9 @@
 #        scripts/port-tests.sh windows TARGET        both of these without the console test; in Git
 #                                                    Bash on Windows, or under Wine
 #        scripts/port-tests.sh rcu                   crates/rcu-model, clippy and the loom models
-#        scripts/port-tests.sh corpus [--subset] DIR ORACLE RESULTS [WRITER]
-#                                                    build bcw and bcw.exe, then corpus.py check
+#        scripts/port-tests.sh corpus [--subset] DIR ORACLE RESULTS [WRITER [FIXTURE]]
+#                                                    build bcw and bcw.exe, then corpus.py check;
+#                                                    FIXTURE is a built bcw-fixture, WRITER may be ""
 #        scripts/port-tests.sh bundle WORK ORACLE DIR      build bcw, then corpus.py bundle
 #        scripts/port-tests.sh check-bundle DIR RESULTS    build bcw.exe, then corpus.py check-bundle;
 #                                                    in Git Bash on Windows, or under Wine

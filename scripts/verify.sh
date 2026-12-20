@@ -45,7 +45,10 @@ case "$PHASE" in
     mkdir -p "$CORPUS"
     # the lz4 and gzip rows' writer: the pin plus scripts/corpus/writer-fix.patch (G6)
     WRITER=$(scripts/corpus/build-writer.sh) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"
-    scripts/port-tests.sh corpus "$CORPUS" "$ORACLE" scorecard/corpus-results.toml "$WRITER" \
+    # the snapshot rows' fixture writer (crates/bcw-fixture)
+    (cd crates/bcw-fixture && cargo build --locked --release) || fail "crates/bcw-fixture did not build"
+    FIXTURE=${CARGO_TARGET_DIR:-$PWD/crates/bcw-fixture/target}/release/bcw-fixture
+    scripts/port-tests.sh corpus "$CORPUS" "$ORACLE" scorecard/corpus-results.toml "$WRITER" "$FIXTURE" \
       || fail "differential test failed (scripts/port-tests.sh corpus)"
     python3 -I scripts/corpus/corpus.py hostile "$CORPUS" \
         "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/hostile-results.toml \
