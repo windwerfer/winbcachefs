@@ -40,7 +40,7 @@ fn format(oracle: &Path, dir: &Path) -> PathBuf {
         .unwrap();
     let source = format!("--source={}", dir.join("tree").display());
     run(Command::new(oracle)
-        .args(["format", "-q", &source])
+        .args(["format", "-q", "--force", &source])
         .arg(&img));
     img
 }
