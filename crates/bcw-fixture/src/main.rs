@@ -3,7 +3,8 @@
 //! bcachefs image file read-write and applies an ops file (ops.rs) to its
 //! namespace: subvolumes, snapshots, directories, empty files, renames and
 //! unlinks, through fs/'s own transactions. It writes no file data. Linux
-//! only, regular image files only; never a device.
+//! only, regular image files only; never a device. With `--damage` it also
+//! takes the ops that break an image on purpose, for the hostile rows.
 
 mod ops;
 
@@ -13,8 +14,9 @@ mod apply;
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: bcw-fixture IMAGE OPS\n\
-    applies the ops file OPS to the bcachefs image file IMAGE (a regular file, never a device)";
+const USAGE: &str = "usage: bcw-fixture [--damage] IMAGE OPS\n\
+    applies the ops file OPS to the bcachefs image file IMAGE (a regular file, never a device);\n\
+    --damage also takes the ops that damage it (dangling-subvol, subvol-loop, drop-subvol)";
 
 /// Exit codes: 0 done, 1 an op or the open failed, 2 usage or a refused image.
 const FAILED: u8 = 1;
@@ -43,6 +45,10 @@ pub fn check_image(image: &Path) -> Result<std::path::PathBuf, String> {
 }
 
 fn run(args: &[std::ffi::OsString]) -> Result<(), (u8, String)> {
+    let (damage, args) = match args.split_first() {
+        Some((first, rest)) if first == "--damage" => (true, rest),
+        _ => (false, args),
+    };
     let [image, ops_file] = args else {
         return Err((USAGE_EXIT, USAGE.into()));
     };
@@ -50,8 +56,8 @@ fn run(args: &[std::ffi::OsString]) -> Result<(), (u8, String)> {
     let ops_path = Path::new(ops_file);
     let text = std::fs::read_to_string(ops_path)
         .map_err(|e| (USAGE_EXIT, format!("{}: {e}", ops_path.display())))?;
-    let ops =
-        ops::parse(&text).map_err(|e| (USAGE_EXIT, format!("{}: {e}", ops_path.display())))?;
+    let ops = ops::parse(&text, damage)
+        .map_err(|e| (USAGE_EXIT, format!("{}: {e}", ops_path.display())))?;
     apply_all(&image, &ops)
 }
 
@@ -141,6 +147,12 @@ mod tests {
         std::fs::write(&ops, "frob /a\n").unwrap();
         let bad_ops = [f.clone().into_os_string(), ops.clone().into_os_string()];
         assert!(run(&bad_ops).unwrap_err().1.contains("line 1"));
+        std::fs::write(&ops, "drop-subvol /a\n").unwrap();
+        let e = run(&bad_ops).unwrap_err();
+        assert_eq!(e.0, USAGE_EXIT);
+        assert!(e.1.contains("only with --damage"), "{}", e.1);
+        let three = ["--damage".into(), f.clone().into_os_string()];
+        assert_eq!(run(&three).unwrap_err().0, USAGE_EXIT);
         std::fs::remove_file(f).unwrap();
         std::fs::remove_file(ops).unwrap();
     }

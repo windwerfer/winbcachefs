@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: GPL-2.0
 //! The ops applied to an image through fs/: each one its own transaction,
 //! as upstream's src/wrappers/fs.rs and src/commands/fusemount.rs make them.
+//! The damage ops write the keys a bug or a bad disk might leave: a subvolume
+//! dirent to nothing or back at the root, a subvolume key gone.
 
 use std::ffi::CString;
 use std::path::Path;
 use std::sync::Once;
 
-use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags, CommitFlags};
+use bcachefs_kernel::btree::bkey::pos;
+use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags, CommitFlags, UpdateTriggerFlags};
 use bcachefs_kernel::c;
 use bcachefs_kernel::errcode::BchError;
+use bcachefs_kernel::format::Btree;
 use bcachefs_kernel::fs::{Fs, OpenFs};
 use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::os::rcu::GraceDomain;
 use bcachefs_kernel::posix::dev::dev_t;
-use bcachefs_kernel::posix::dirent::{self, RenameMode};
+use bcachefs_kernel::posix::dirent::{self, DirentTarget, RenameMode};
 use bcachefs_kernel::posix::inode::{self, InodeUnpacked, Owner};
 use bcachefs_kernel::posix::inode_format::InodeFlags;
 use bcachefs_kernel::posix::inode_opts::InodeOptChange;
 use bcachefs_kernel::posix::mode::{S_IFDIR, S_IFREG, umode_t};
 use bcachefs_kernel::posix::namei::{self, CreateFlags};
 use bcachefs_kernel::posix::str_hash;
-use bcachefs_kernel::snapshots::format::Subvolume;
-use bcachefs_kernel::snapshots::subvolume::SubvolInum;
+use bcachefs_kernel::snapshots::format::{BCACHEFS_ROOT_SUBVOL, Subvolume};
+use bcachefs_kernel::snapshots::subvolume::{self, SubvolInum};
 use bcachefs_kernel::util::errno::Errno;
 use bcachefs_kernel::util::os_str::{OsStr, OsStrExt};
 
@@ -249,6 +253,77 @@ fn rename(fs: &Fs, from: &ImgPath, to: &ImgPath) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether subvolume @id has a key.
+fn subvol_exists(fs: &Fs, id: u32) -> Result<bool, String> {
+    let trans = bcachefs_kernel::btree_trans!(fs);
+    trans
+        .lockrestart_do(|t| {
+            let mut iter = BtreeIter::new(
+                t,
+                Btree::subvolumes,
+                pos(0, id.into()),
+                BtreeIterFlags::empty(),
+            );
+            Ok(iter.peek_slot(t)?.and_then(subvolume::val).is_some())
+        })
+        .map_err(|e| err(&format!("subvolume {id}"), &e))
+}
+
+/// A subvolume dirent at @path, a new name, to subvolume @child; nothing
+/// else changed, as a damaged image would have it.
+fn subvol_dirent(fs: &Fs, path: &ImgPath, child: u32) -> Result<(), String> {
+    let (dir, dir_u, name) = parent(fs, path)?;
+    let target = DirentTarget::Subvol {
+        child,
+        parent: dir.subvol,
+    };
+    fs.trans_commit_do(None, CommitFlags::empty(), |t| {
+        let mut offset = 0;
+        dirent::create(
+            t,
+            dir,
+            &dir_u,
+            OsStr::from_bytes(&name),
+            target,
+            &mut offset,
+            str_hash::SetFlags::MUST_CREATE,
+            UpdateTriggerFlags::empty(),
+        )
+    })
+    .map_err(|e| err(&path.to_string(), &e))
+}
+
+fn dangling_subvol(fs: &Fs, path: &ImgPath, id: u32) -> Result<(), String> {
+    if subvol_exists(fs, id)? {
+        return Err(format!("subvolume {id} exists: not a dangling dirent"));
+    }
+    subvol_dirent(fs, path, id)
+}
+
+fn subvol_loop(fs: &Fs, path: &ImgPath) -> Result<(), String> {
+    let (dir, ..) = parent(fs, path)?;
+    if dir.subvol == BCACHEFS_ROOT_SUBVOL {
+        return Err(format!("{path}: in the first subvolume, so not a loop"));
+    }
+    subvol_dirent(fs, path, BCACHEFS_ROOT_SUBVOL)
+}
+
+/// The subvolume key of the subvolume whose root @path is, deleted.
+fn drop_subvol(fs: &Fs, path: &ImgPath) -> Result<(), String> {
+    let (root, root_u) = resolve(fs, path)?;
+    if root_u.bi_subvol != root.subvol || root.subvol == BCACHEFS_ROOT_SUBVOL {
+        return Err(format!("{path}: not the root of a subvolume but the first"));
+    }
+    fs.trans_commit_do(None, CommitFlags::empty(), |t| {
+        t.delete(
+            Btree::subvolumes,
+            pos(0, root.subvol.into()),
+            UpdateTriggerFlags::empty(),
+        )
+    })
+    .map_err(|e| err(&format!("{path}: deleting subvolume {}", root.subvol), &e))
+}
+
 fn apply(fs: &Fs, op: &Op) -> Result<(), String> {
     let dir_mode = umode_t(S_IFDIR.0 | 0o755);
     let none = SubvolInum::default();
@@ -292,5 +367,8 @@ fn apply(fs: &Fs, op: &Op) -> Result<(), String> {
         }
         Op::Rename { from, to } => rename(fs, from, to),
         Op::Unlink(p) => unlink(fs, p),
+        Op::DanglingSubvol { path, id } => dangling_subvol(fs, path, *id),
+        Op::SubvolLoop(p) => subvol_loop(fs, p),
+        Op::DropSubvol(p) => drop_subvol(fs, p),
     }
 }

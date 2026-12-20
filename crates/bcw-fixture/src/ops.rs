@@ -3,6 +3,9 @@
 //! a comment line. Paths are absolute and `/`-separated; a byte outside
 //! `!`..=`~`, and a backslash, is written `\xHH` (and `\\` is a backslash), as
 //! scripts/corpus/trees.py's esc() writes manifest names.
+//!
+//! The damage ops break an image on purpose, for the hostile rows of
+//! scripts/corpus/corpus.py; they parse only with `--damage`.
 
 use std::fmt;
 
@@ -56,6 +59,25 @@ pub enum Op {
     },
     /// A file, or an empty directory, unlinked.
     Unlink(ImgPath),
+    /// Damage: a subvolume dirent at @path to subvolume @id, which does not
+    /// exist.
+    DanglingSubvol { path: ImgPath, id: u32 },
+    /// Damage: a subvolume dirent at @path, in a subvolume other than the
+    /// first, to the first: a loop.
+    SubvolLoop(ImgPath),
+    /// Damage: the subvolume key of the subvolume whose root @path is
+    /// deleted, its dirent left.
+    DropSubvol(ImgPath),
+}
+
+impl Op {
+    /// Whether the op breaks the image, and so needs `--damage`.
+    pub fn is_damage(&self) -> bool {
+        matches!(
+            self,
+            Op::DanglingSubvol { .. } | Op::SubvolLoop(_) | Op::DropSubvol(_)
+        )
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -129,6 +151,14 @@ fn parse_mode(s: &str) -> Result<u16, String> {
         .ok_or_else(|| format!("{s}: not permissions in octal (0..=7777)"))
 }
 
+/// A subvolume ID as a key may hold one: 1..=i32::MAX.
+fn parse_subvol_id(s: &str) -> Result<u32, String> {
+    s.parse::<u32>()
+        .ok()
+        .filter(|id| (1..=i32::MAX.cast_unsigned()).contains(id))
+        .ok_or_else(|| format!("{s}: not a subvolume ID (1..=2147483647)"))
+}
+
 fn parse_op(words: &[&str]) -> Result<Op, String> {
     let path = |i: usize| -> Result<ImgPath, String> {
         let p = parse_path(words.get(i).copied().unwrap_or_default())?;
@@ -182,19 +212,35 @@ fn parse_op(words: &[&str]) -> Result<Op, String> {
                 ro,
             })
         }
+        "dangling-subvol" => arity(3).and_then(|()| {
+            Ok(Op::DanglingSubvol {
+                path: path(1)?,
+                id: parse_subvol_id(words.get(2).copied().unwrap_or_default())?,
+            })
+        }),
+        "subvol-loop" => arity(2).and_then(|()| Ok(Op::SubvolLoop(path(1)?))),
+        "drop-subvol" => arity(2).and_then(|()| Ok(Op::DropSubvol(path(1)?))),
         other => Err(format!("{other}: an unknown operation")),
     }
 }
 
-/// The ops in @text, in order.
-pub fn parse(text: &str) -> Result<Vec<Op>, ParseError> {
+/// The ops in @text, in order; with @damage the damage ops too.
+pub fn parse(text: &str, damage: bool) -> Result<Vec<Op>, ParseError> {
     let mut ops = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let words: Vec<&str> = line.split_ascii_whitespace().collect();
         if words.first().is_none_or(|w| w.starts_with('#')) {
             continue;
         }
-        let op = parse_op(&words).map_err(|msg| ParseError { line: i + 1, msg })?;
+        let op = parse_op(&words)
+            .and_then(|op| match op.is_damage() && !damage {
+                true => Err(format!(
+                    "{}: damages the image, and is taken only with --damage",
+                    words.first().copied().unwrap_or_default()
+                )),
+                false => Ok(op),
+            })
+            .map_err(|msg| ParseError { line: i + 1, msg })?;
         ops.push(op);
     }
     Ok(ops)
@@ -243,7 +289,7 @@ mod tests {
             touch /vol/x/e 0644 1700000000123456789\n\
             rename /.stage/a.v2 /base/a\n\
             unlink /base/b\n";
-        let ops = parse(text).unwrap();
+        let ops = parse(text, false).unwrap();
         assert_eq!(
             ops,
             vec![
@@ -289,8 +335,55 @@ mod tests {
             ("touch /f 0644 soon", 1),
             ("rename /a", 1),
         ] {
-            assert_eq!(parse(text).unwrap_err().line, line, "{text}");
+            assert_eq!(parse(text, false).unwrap_err().line, line, "{text}");
         }
+    }
+
+    #[test]
+    fn damage_ops_parse_only_with_damage() {
+        let text = "mkdir /k\n\
+            dangling-subvol /k/ghost 999\n\
+            subvol-loop /vol/back\n\
+            drop-subvol /snaps/s2\n";
+        assert_eq!(
+            parse(text, true).unwrap(),
+            vec![
+                Op::Mkdir(p(&[b"k"])),
+                Op::DanglingSubvol {
+                    path: p(&[b"k", b"ghost"]),
+                    id: 999
+                },
+                Op::SubvolLoop(p(&[b"vol", b"back"])),
+                Op::DropSubvol(p(&[b"snaps", b"s2"])),
+            ]
+        );
+        let e = parse(text, false).unwrap_err();
+        assert_eq!(e.line, 2);
+        assert!(e.msg.contains("only with --damage"), "{e}");
+        assert!(!Op::Mkdir(p(&[b"k"])).is_damage());
+    }
+
+    #[test]
+    fn bad_damage_lines_name_their_line() {
+        for (text, line) in [
+            ("dangling-subvol /g", 1),
+            ("dangling-subvol /g 0", 1),
+            ("dangling-subvol /g 2147483648", 1),
+            ("dangling-subvol /g x", 1),
+            ("dangling-subvol / 5", 1),
+            ("subvol-loop", 1),
+            ("subvol-loop /a /b", 1),
+            ("drop-subvol /", 1),
+        ] {
+            assert_eq!(parse(text, true).unwrap_err().line, line, "{text}");
+        }
+        assert_eq!(
+            parse("dangling-subvol /g 2147483647", true).unwrap(),
+            vec![Op::DanglingSubvol {
+                path: p(&[b"g"]),
+                id: 2_147_483_647
+            }]
+        );
     }
 
     #[test]

@@ -108,3 +108,46 @@ fn a_device_is_refused_before_anything_is_opened() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("refused"));
 }
+
+#[test]
+fn damage_ops_break_the_image_as_named() {
+    let Some(oracle) = oracle() else {
+        eprintln!("BCW_ORACLE not set: not run");
+        return;
+    };
+    let dir = scratch_dir("damage");
+    let img = format(&oracle, &dir);
+    let ops = dir.join("ops.txt");
+    std::fs::write(&ops, "subvol /vol\nmkdir /vol/x\nsnapshot / /s1 ro\n").unwrap();
+    run(Command::new(env!("CARGO_BIN_EXE_bcw-fixture"))
+        .arg(&img)
+        .arg(&ops));
+    std::fs::write(
+        &ops,
+        "dangling-subvol /base/ghost 999\nsubvol-loop /vol/x/back\ndrop-subvol /s1\n",
+    )
+    .unwrap();
+    run(Command::new(env!("CARGO_BIN_EXE_bcw-fixture"))
+        .arg("--damage")
+        .arg(&img)
+        .arg(&ops));
+
+    let keys = run(Command::new(&oracle)
+        .args(["list", "-b", "subvolumes"])
+        .arg(&img));
+    let keys = String::from_utf8_lossy(&keys.stdout);
+    assert_eq!(
+        keys.lines()
+            .filter(|l| l.contains("type subvolume"))
+            .count(),
+        2,
+        "{keys}"
+    );
+    let fsck = Command::new(&oracle)
+        .args(["fsck", "-n"])
+        .arg(&img)
+        .output()
+        .unwrap();
+    assert!(!fsck.status.success(), "fsck -n accepted a damaged image");
+    std::fs::remove_dir_all(dir).unwrap();
+}
