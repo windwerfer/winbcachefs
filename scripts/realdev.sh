@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 # The only way to a real device (AGENTS.md 1.1): the whitelisted test partitions, named N (the SD
-# card's) or nvmeN (the NVMe drive's), their paths from .devcontainer/testdrive.sh. Formatting one
-# ERASES it. Never takes a device path.
+# card's) or nvmeN (the NVMe drive's), their paths from testdrive.sh in $BCW_DEVCONTAINER (default
+# ../.devcontainer, outside the repository). Formatting one ERASES it. Never takes a device path.
 # usage: scripts/realdev.sh run [--full-hash] [CASE]...  format, read with bcw.exe, compare (default: every case)
 #        scripts/realdev.sh run --on nvme1,nvme2,nvme3 ...  on these partitions, not the SD card's; nothing recorded
 #        scripts/realdev.sh prepare-nvme [--dry-run] OUT   the NVMe drive's 4 partitions ERASED into the 4K
@@ -11,7 +11,7 @@
 #        scripts/realdev.sh selftest                     the refusals; touches no device
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-TESTDRIVE=$ROOT/.devcontainer/testdrive.sh
+TESTDRIVE=${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh
 
 die() { echo "realdev: $*" >&2; exit 1; }
 
@@ -23,7 +23,7 @@ guard() {
       *) list=(path) ;;
     esac
     [[ $p =~ ^/dev/(bcachefs-test|bcw-hot/nvme)[0-9]+$ ]] || die "$p: not a test partition (/dev/bcachefs-testN, /dev/bcw-hot/nvmeN)"
-    grep -qxF -- "$p" <<<"$("$TESTDRIVE" "${list[@]}")" || die "$p: not listed by .devcontainer/testdrive.sh"
+    grep -qxF -- "$p" <<<"$("$TESTDRIVE" "${list[@]}")" || die "$p: not listed by $TESTDRIVE"
     [[ "$(readlink -f -- "$p")" = "$p" ]] || die "$p: a symlink to $(readlink -f -- "$p"), not the passed-in node"
     [[ -b "$p" ]] || die "$p: not a block device"
     node=$(stat -c '%Hr:%Lr' -- "$p")
@@ -73,7 +73,7 @@ selftest() {
 }
 
 [[ -e /run/.containerenv ]] || [[ -e /.dockerenv ]] || die "runs only in the dev container"
-[[ -x "$TESTDRIVE" ]] || die "no $TESTDRIVE"
+[[ -x "$TESTDRIVE" ]] || die "no $TESTDRIVE (set BCW_DEVCONTAINER)"
 
 # The Linux oracle, bcw for Linux built, and the lock every writer to a test partition holds.
 setup() {
