@@ -1,3 +1,51 @@
+# HANDOFF: session w6-s3, hostile subvolume images (stopped by the usage watchdog) (2026-12-20)
+
+## Goal
+Brief w6-s3, plan `w6-snapshots` section S3 (D3 = yes): fixture `--damage` ops, `DAMAGED` table in corpus.py,
+bcw hardening where needed, `bcw subvolumes <image>`, records.
+
+## State: stopped mid-step; code uncommitted, untested by the gates
+Worktree `/var/tmp/w6-s3/wt`, branch `w6-s3` (from main f057037); `bcachefs-tools/` cloned from the main checkout's
+clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches). Session env: `source /var/tmp/w6-s3/env.sh` (own
+`CARGO_TARGET_DIR=/var/tmp/w6-s3/target`; `$NATIVE`, `$EXE`, `$FIXTURE` built there: bcw debug, bcw.exe release,
+bcw-fixture release).
+
+Uncommitted files (not stashed; continue from them):
+- `crates/bcw-fixture/src/ops.rs`: damage ops `dangling-subvol PATH ID`, `subvol-loop PATH`, `drop-subvol PATH`,
+  `Op::is_damage()`, `parse(text, damage)`; unit tests added. Not yet run.
+- `crates/bcw-fixture/src/main.rs`: `bcw-fixture [--damage] IMAGE OPS`; a damage line without `--damage` exits 2.
+  Test lines added, not yet run.
+- `crates/bcw-fixture/src/apply.rs`: `subvol_exists`, `subvol_dirent` (dirent::create with DirentTarget::Subvol),
+  `dangling_subvol`, `subvol_loop`, `drop_subvol` (delete of the subvolumes key). The release build is OK.
+- `crates/bcw-core/src/listing.rs`: `SubvolState`, `Subvol::line()` (format `ID FLAGS CREATION_PARENT FS_PARENT
+  PATH`, e.g. `4 ro,snapshot 1 1 /snaps/s1`) and test `subvolume_lines`, for `bcw subvolumes`. Not yet compiled
+  or tested; check the escaped-string literals in the test.
+
+## What ran (Linux box, native bcw on copies in /var/tmp/w6-s3/spike, made from the corpus snapshots.img)
+All three damage ops apply (fixture exit 0); without `--damage` the fixture exits 2. Native bcw, image unchanged
+in every case, no hang:
+- dangling (`/keep/ghost` -> subvol 999): `list /keep` 6, `list -R` 6, `cat /keep/k` 0, `cat /keep/ghost` 5,
+  `list -R /base` 0. fs/ logs `missing subvolume 999`; bcw prints `reading a directory: ENOENT_bkey_type_mismatch
+  ...`, which does **not** name the directory.
+- loop (`/vol/x/back` -> subvol 1): `list -R` 6 `vol/x/back: a directory reached twice`; `cat
+  /vol/x/back/keep/k` 0.
+- drop (`/snaps/s2`, subvol 3): `list /snaps` 6, `list -R` 6, `cat /snaps/s1/keep/k` 0, `cat /snaps/s2/keep/k` 5.
+Not run: Wine (bcw.exe is built but was not tried on these images), any gate, the corpus, hostile.
+
+## Exact next step
+1. `scripts/port-tests.sh fixture` (with BCW_ORACLE) and `cd crates/bcw-core && cargo test`; fix, then commit the
+   fixture damage ops (one commit) after `cargo xtask ci && cargo xtask verify`.
+2. corpus.py `DAMAGED` table (base `snapshots`, copy + `bcw-fixture --damage`; commands, codes and regexes as
+   above, each regex also naming the directory, e.g. `/keep`), checked natively and under Wine, image unchanged.
+   New counter `damaged_subvol`. Run it once before the bcw fix to show the failure, then fix: errors from
+   `children()` in `crates/bcw/src/lib.rs` `walk()` say which directory. test_hostile.py tests.
+3. `bcw subvolumes`: cli.rs (USAGE, parse, tests), engine.rs (iterate Btree::subvolumes, `subvolume::val`,
+   `namei::inum_to_path` into a Printbuf, `as_bytes`), lib.rs; golden = expected output for the snapshots row,
+   compared under Wine and natively, blessed with a written reason.
+4. Records: hardening.md, gaps.md G7 (readdir limitation), floors (hostile 640, damaged), devlog, HANDOFF.
+
+---
+
 # HANDOFF: session w6-s2 (+ w6-s2b), corpus rows snapshots and snapshots-deep (2026-12-20)
 
 ## Goal
@@ -81,48 +129,3 @@ clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches).
 ## Exact next step
 Thomas reviews and pushes `w6-s1`. Then W6 S2 (plan section S2): `snapshots` and `snapshots-deep` rows in
 `scripts/corpus/`, with `FIXTURE` as the new corpus argument.
-
----
-
-# HANDOFF: session docs-handoff2 (+ docs-handoff2b), generated docs/unsafe.md, HANDOFF guard, decisions header, run-gated.sh (2026-12-19)
-
-## Goal
-Brief docs-handoff2 (owner decisions 2 and 5 of 2026-12-19): a) generated `docs/unsafe.md` checked by verify; b) verify
-check that guarded files do not name HANDOFF; c) decisions.md header order; d) run-gated.sh pause check and wrap-up
-text; e) records. docs-handoff2 was stopped by the usage watchdog after a); docs-handoff2b ran the gates and committed
-b) to e).
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/docs-handoff2/wt`, branch `docs-handoff2` (from main 269617f); main and other branches not moved.
-- a) `cargo xtask unsafe-report --write|--check`, `xtask/src/unsafe_doc.rs`, verify check (a note "not checked"
-  without `bcachefs-tools/`), `docs/unsafe.md` (60 sites, 50 without a comment), SAFE-6 note, development.md.
-- b) `hygiene::baton_guarded` / `baton_lines`, checked in `verify::check_tracked`, tests in `xtask/tests/hygiene.rs`
-  and `xtask/tests/verify.rs`; the one hit (os-backend.md history row 2026-12-19) reworded; choice in choices.md.
-- c) decisions.md header: new entries at the bottom; the entries down to 2026-12-05 keep their newest-first order.
-- d) `scripts/run-gated.sh`: pause check reads up to the second `# HANDOFF:` heading; wrap-up text keeps the newest
-  three sections; claude-loop.md the same; decisions.md entry "run-gated.sh reads the newest HANDOFF section to the
-  next heading" (owner approval 2026-12-19). Hand test of the awk (docs-handoff2): on the three-section file it read
-  only the top section; a pause word after a `---` in the top section is found, one in an older section is not.
-  shellcheck v0.10.0 `-S warning`: exit 0 (one SC2015 info at line 120, there before the edit).
-- e) this section; canary1 dropped (three sections kept); devlog line.
-
-## Verification (box; `bcachefs-tools/` cloned from the main checkout's clone at 66f0d49 + `scripts/apply-patches.sh`)
-- Before the commits of b-d: `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`: both exit 0
-  (logs `/var/tmp/docs-handoff2/ci-b2.log`, `verify-b2.log`): "docs/unsafe.md: current (60 sites, 50 without a
-  comment)", "floors: 19 floor(s) met by 25 recorded result(s)", "kit harness: self-test 33 of 33 ... passed",
-  "verify: ok".
-- After the records commit: `cargo xtask verify` exit 0 (see the session's final message);
-  `grep -c '^# HANDOFF:' HANDOFF.md` = 3; `git status -s` empty.
-- Not run: anything on GitHub, the port tests, devices, a live run of `scripts/run-gated.sh`.
-
-## Commits
-ea80db1 (a), 2dc5435 (stop records), e3dc942 (b), 0abc8e5 (c), 9956d44 (d), and this records commit. Uncommitted:
-nothing.
-
-## For the owner
-- The guard does not cover CONTRIBUTING.md (docs-handoff2's choice; the docs-handoff1 next step listed it, the
-  2026-12-19 decision says "the public documents"). CONTRIBUTING.md names HANDOFF nowhere today, so adding it to
-  `baton_guarded` would pass; say if you want it.
-
-## Exact next step
-Thomas reviews and pushes `docs-handoff2`. Then canary3 (after a `workflow_dispatch` run of the canary).
