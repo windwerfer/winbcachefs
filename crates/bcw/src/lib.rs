@@ -478,7 +478,11 @@ mod tests {
         let keep = [b"keep".to_vec()];
         for (at, rel, want) in [
             (&keep[..], &b""[..], "/keep: reading a directory: ENOENT"),
-            (&keep[..], b"a/b c", "/keep/a/b c: reading a directory: ENOENT"),
+            (
+                &keep[..],
+                b"a/b c",
+                "/keep/a/b c: reading a directory: ENOENT",
+            ),
             (&[], b"", "/: reading a directory: ENOENT"),
             (&[], b"x\n", "/x\\x0a: reading a directory: ENOENT"),
         ] {
