@@ -108,3 +108,7 @@ Entry shape:
   is checked (so also in CI's `--subset`), and the hostile pass runs `subvolumes` on every variant beside `list -R`
   and `export`. `bcw subvolumes` prints the state only when not live, and the path as upstream's
   `inum_to_path()` gives it, note included.
+- 2026-12-20, session w6-s4: `scripts/verify.sh` runs the NVMe drive's script tests from `$BCW_DEVCONTAINER`
+  (default `../.devcontainer`, beside the main checkout, where 88dd981 moved it) and skips them, saying so, when the
+  directory is not there (a worktree elsewhere). `scripts/realdev.sh` still looks in `$ROOT/.devcontainer/` and so
+  refuses every device until the owner says where it should look: it is the device whitelist, not ours to move.

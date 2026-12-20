@@ -142,10 +142,10 @@ These are the SD card's partitions. The hot-pluggable NVMe drive ([how it works]
 used only when named, and its results are printed, not recorded:
 
 ```sh
-.devcontainer/testdrive.sh nvme --strict               # plugged in? USB 3? TRIM on? opens no device
+../.devcontainer/testdrive.sh nvme --strict            # plugged in? USB 3? TRIM on? opens no device
 scripts/realdev.sh run --on nvme1 dev-plain            # erases nvme1
 scripts/realdev.sh run --on nvme1,nvme2,nvme3 dev-ec   # a case takes the first as many as it needs
-.devcontainer/host/test-nvme-testdrive.sh              # tests of the drive's scripts; no device, no root
+../.devcontainer/host/test-nvme-testdrive.sh           # tests of the drive's scripts; no device, no root
 ```
 
 ## The kit for a real Windows PC
