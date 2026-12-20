@@ -1,6 +1,6 @@
 # Windows semantics contract
 
-> **Last reviewed:** 2026-12-06 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft, owner review needed before freezing
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-20 · **Change:** minor (subvolumes and snapshots; decision 2026-12-20) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft, owner review needed before freezing
 
 How a bcachefs file tree is presented to Windows. It applies to the image reader's export and to the
 WinFsp mount (phase 2); the engine underneath never changes. This is the part of the project most
@@ -54,7 +54,7 @@ against `fs/` and the `casefold` image).
 | hardlink | same file, same file id | the file id derives from the inode number and subvolume |
 | fifo, socket, device node | hidden, reported in the manifest | not representable |
 | xattrs | alternate data streams are **not** used | exposed through the manifest first |
-| subvolumes and snapshots | open question | a hidden folder per snapshot is the likely start |
+| subvolumes and snapshots | a directory at its dirent | a subvolume or snapshot appears as a directory at its dirent; a snapshot hides the subvolumes nested in its source (`list -R` and `export` today; the mount, G9, keeps plain directories per D8) |
 
 ## Tests
 
@@ -69,3 +69,4 @@ written reason. Until those images exist, MNT-2 and MNT-5 stay `missing` in the 
 | 2026-12-05 | major | First draft: name, case and metadata mapping, with the open questions listed |
 | 2026-12-06 | minor | Export: holes written sparse where the host can, an output limit with exit 8 (decision 2026-12-06) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
+| 2026-12-20 | minor | Subvolumes and snapshots: a directory at its dirent; a snapshot hides its source's nested subvolumes (decision 2026-12-20) |

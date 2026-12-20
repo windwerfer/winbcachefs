@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-14 · **Last updated:** 2026-12-18 · **Change:** minor (Target: pin 66f0d49) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-20 · **Change:** minor (snapshots rows, damaged subvolume rows, bundle; decision 2026-12-20) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -56,7 +56,7 @@ repository (default `/var/tmp/bcw/images/corpus`). Images are rebuilt on every r
 committed; the seed makes them reproducible. Run it through `scripts/verify.sh 1`, or:
 
 ```sh
-scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml [WRITER]
+scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml [WRITER [FIXTURE]]
 scripts/corpus/corpus.py hostile WORK BCW_EXE scorecard/hostile-results.toml
 ```
 
@@ -80,7 +80,8 @@ fails the run.
 | `big-dir` | default | 5000 entries in one directory | equal; the oracle lists them in 2 or more dirent btree nodes (10 at the pin) |
 | `multi-2dev` | two 64 MiB member files | the `v1.40-plain` tree | equal; both members given as one argument (`a.img;b.img` under Windows, `a.img:b.img` on Linux); show-super equal member by member; one member alone is refused (exit 4) |
 | `encrypted`, `encrypted-zstd`, `encrypted-big-dir` | `--encrypted --no_passphrase`, then the oracle's `set-passphrase` (decision 2026-12-13) | the trees of `v1.40-plain`, `compress-zstd` and `big-dir` | equal, the passphrase on stdin; `chacha20_poly1305` extents present; opens with `--passphrase-file`; typed at a terminal (Wine's console) it is not shown, and a wrong one is asked again; without one, with a wrong one and with a wrong file every command exits 4, and the oracle refuses too; no output holds the passphrase |
-| `snapshots` | — | — | **blocked**: subvolumes and snapshots are made only on a mounted filesystem (`bcachefs subvolume create` on the box: "error reading superblock: EINVAL at sb/io.rs:1445"); the kernel has no bcachefs, `fusemount` serves subvolume 1 only, and `format --source` makes none. A small writer over fs/'s create path is the way ([G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)) |
+| `snapshots`, `snapshots-deep` | default, then `crates/bcw-fixture` (FIXTURE) with the ops of `scripts/corpus/trees.py` | subvolumes, rw and ro snapshots with divergent content, a snapshot of a non-root subvolume; `snapshots-deep`: 72 chained ro snapshots | `list -R`, `cat` and `export` equal to `trees.model()` and to bcw on Linux; `bcw subvolumes` equal to `manifests/ROW.subvolumes`; the oracle's subvolume and snapshot keys present and its `fsck -n` exit 0; image unchanged. Without FIXTURE the rows are BLOCKED, never passes |
+| `dangling-subvol`, `subvol-loop`, `drop-subvol` | copies of `snapshots` broken by FIXTURE `--damage` | a subvolume dirent to a missing subvolume; a subvolume reached twice; a dropped snapshot | each command's exit code and message as in `corpus.py`'s `DAMAGED` (a read error, exit 6, naming the directory or the loop; exit 5 for the missing name; the files beside it still read), the same for Wine and Linux; image unchanged; a failed `export` writes nothing |
 
 Refusal rows (SAFE-5) are copies of `v1.40-plain` with the superblock changed in every copy and its
 crc32c made again (`scripts/corpus/superblock.py`); `list -R`, `cat` and `export` must each exit as
@@ -108,10 +109,11 @@ floor lowered from the previous commit, fails).
 
 ## The bundle
 
-The oracles run on Linux only. `corpus.py bundle WORK ORACLE NATIVE DIR` takes them along: it runs `check`'s
+The oracles run on Linux only. `corpus.py bundle WORK ORACLE NATIVE DIR FIXTURE` takes them along: it runs `check`'s
 comparisons with bcw on Linux in the place of `bcw.exe`, records every answer it gets, and writes DIR only if
 all of them pass. `corpus.py check-bundle DIR EXE RESULTS` runs the same comparisons with `bcw.exe` and the
-recorded answers. Rows: the CI subset, `unclean`, every refusal row and the output limit. Passphrases typed at a
+recorded answers. Rows: the CI subset (with `snapshots`), `unclean`, `snapshots`' damaged copies, every refusal row and the output
+limit. Passphrases typed at a
 terminal are left out. Not in git: CI hands the bundle from job to job as an artifact.
 
 | File | Holds |
@@ -129,7 +131,7 @@ disks, not a mount.
 ## Real devices (2026-12-13)
 
 **Safety rule.** Only `scripts/realdev.sh` touches a device. It takes partition *names* (`N`, `nvmeN`), never paths,
-resolves them through `.devcontainer/testdrive.sh`, and refuses anything that is not a whitelisted
+resolves them through `testdrive.sh` (in `${BCW_DEVCONTAINER:-../.devcontainer}`, outside the repository), and refuses anything that is not a whitelisted
 `/dev/bcachefs-testN` or `/dev/bcw-hot/nvmeN` partition on USB, or a run outside the dev container (`realdev.sh selftest` shows
 the refusals). The only writer is the Linux oracle's (for lz4 the corpus writer's) `bcachefs format`,
 which **erases** the partition, and for `dev-encrypted` its `set-passphrase`. Never `dd`, `wipefs`, `mkfs` or discard.
@@ -213,3 +215,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-14 | minor | Real devices: the NVMe test drive, only when named, never recorded (decision 2026-12-14) |
 | 2026-12-14 | minor | The bundle: the images with the Linux programs' recorded answers, for a run on Windows (decision 2026-12-14) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
+| 2026-12-20 | minor | `snapshots` and `snapshots-deep` through the fixture writer, the damaged subvolume rows, FIXTURE in `check` and `bundle`, `testdrive.sh` outside the repository (decision 2026-12-20) |

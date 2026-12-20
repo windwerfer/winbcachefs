@@ -552,3 +552,24 @@ the plan `w6-snapshots` (planning session w6-plan, the same day):
    evidence, as the other W rows, with the real-PC bundle when G10 allows; (D7) the `snapshots` row joins the CI
    `SUBSET` after S2, `snapshots-deep` does not; (D8) in the later WinFsp mount (G9) subvolumes and snapshots are
    plain directories where they live, to be revisited in G9.
+
+## 2026-12-20 (adopted, owner): D5 contract text for subvolumes and snapshots; W6 stays partial; realdev.sh's testdrive.sh
+
+On the owner's decisions (Thomas, 2026-12-20, on NEED_MANAGER 1 to 3 of session w6-s4, recorded in brief w6-s5):
+
+1. **D5, the contract text** (point D5 of the 2026-12-19 W6 entry). The
+   [test-images](../contracts/test-images.md) contract's blocked `snapshots` row becomes the rows `snapshots` and
+   `snapshots-deep`: default format, then `crates/bcw-fixture` with the ops of `scripts/corpus/trees.py`; they hold
+   subvolumes, rw and ro snapshots, a snapshot of a non-root subvolume, and 72 chained ro snapshots; expected:
+   `list -R`, `cat` and `export` equal to `trees.model()` and to bcw on Linux, `bcw subvolumes` equal to
+   `manifests/ROW.subvolumes`, the oracle's subvolume and snapshot keys present and its `fsck -n` exit 0, the image
+   unchanged. Plus the damaged rows `dangling-subvol`, `subvol-loop` and `drop-subvol`, with the exit codes and
+   messages of `corpus.py`'s `DAMAGED`. The command lines become `check … [WRITER [FIXTURE]]` and
+   `bundle WORK ORACLE NATIVE DIR FIXTURE`, and the bundle's rows include `snapshots` and its damaged copies. The
+   [windows-semantics](../contracts/windows-semantics.md) row "subvolumes and snapshots" reads: a subvolume or
+   snapshot appears as a directory at its dirent; a snapshot hides the subvolumes nested in its source (replaces
+   "open question"; D8 still holds for the mount).
+2. **W6 stays `partial`** (gap G10) until the bundle has run on a real Windows PC, as the stage-gate rule of
+   2026-12-16 says for every W row. This supersedes D6's "`done` at alpha on Wine plus Linux evidence".
+3. **`scripts/realdev.sh`** takes the whitelist from `${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh`, as
+   `scripts/verify.sh` does, since `.devcontainer/` left the repository (88dd981). Nothing else in the guard changes.
