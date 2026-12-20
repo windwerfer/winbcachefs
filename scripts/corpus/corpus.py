@@ -7,8 +7,9 @@
         build every row in WORK, read each image with EXE (bcw.exe, under Wine) and compare
         with (a) the generator's manifest, (b) NATIVE (bcw on Linux, upstream's linux_user port)
         and ORACLE's show-super; then the refusal rows (future version, unknown feature): each
-        must be refused with a clean exit code and a message. Every image must be unchanged by
-        the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
+        must be refused with a clean exit code and a message; with the snapshots row, the damaged
+        rows (DAMAGED: copies of it broken by FIXTURE --damage), each command with its exit code
+        and message. Every image must be unchanged by the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (scripts/corpus/build-writer.sh) builds the rows the pure oracle cannot write;
         without it they are BLOCKED, never passes. FIXTURE (crates/bcw-fixture) adds the subvolumes
         and snapshots of the fixture rows; without it they are BLOCKED. An empty WRITER is none.
@@ -692,6 +693,61 @@ def check_refusal(t, name, img, p):
     return good
 
 
+# Damaged subvolume rows (docs/hardening.md): a copy of the snapshots image, broken by `bcw-fixture
+# --damage` with the ops line @ops. Each (command, code, want) must hold for bcw.exe under Wine and bcw
+# on Linux alike, with the same stdout; nothing may hang or crash, the image must not change, and a
+# failed export writes nothing. @want: a failure's message (a regex on stderr); a list's line (a regex
+# on stdout); for cat, the manifest path of the file it must print. One dangling subvolume dirent
+# makes its whole directory unreadable: the error comes from fs/'s readdir (docs/gaps.md G7).
+DAMAGED = {
+    "dangling-subvol": ("dangling-subvol /keep/ghost 999", [
+        (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
+        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
+        (["export", IMGS, OUT], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
+        (["cat", IMGS, "/keep/k"], 0, b"keep/k"),
+        (["cat", IMGS, "/keep/ghost"], Exit.NOT_FOUND, rb"(?m)^bcw: /keep/ghost: no such file or directory"),
+    ]),
+    "subvol-loop": ("subvol-loop /vol/x/back", [
+        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: vol/x/back: a directory reached twice: the image is damaged"),
+        (["export", IMGS, OUT], Exit.READ, rb"(?m)^bcw: vol/x/back: a directory reached twice"),
+        (["list", IMGS, "/vol/x"], 0, rb"(?m)^d 0755 \d+ [\d.]+ back$"),
+        (["cat", IMGS, "/vol/x/back/keep/k"], 0, b"keep/k"),
+    ]),
+    "drop-subvol": ("drop-subvol /snaps/s2", [
+        (["list", IMGS, "/snaps"], Exit.READ, rb"(?m)^bcw: /snaps: reading a directory: "),
+        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: /snaps: reading a directory: "),
+        (["cat", IMGS, "/snaps/s1/keep/k"], 0, b"snaps/s1/keep/k"),
+        (["cat", IMGS, "/snaps/s2/keep/k"], Exit.NOT_FOUND, rb"(?m)^bcw: /snaps/s2: no such file or directory"),
+    ]),
+}
+
+
+def damaged_wanted(args, code, want, w, n, m):
+    """Whether bcw.exe's answer @w and bcw's @n are what DAMAGED wants of @args."""
+    if w.returncode != code or n.returncode != code or w.stdout != n.stdout:
+        return False
+    if code:
+        return all(re.search(want, a.stderr) is not None for a in (w, n))
+    if args[0] == "cat":
+        return want in m and w.sha == m[want]["sha256"]
+    return re.search(want, w.stdout) is not None
+
+
+def check_damaged(t, name, img, p, m):
+    """The DAMAGED row @name on its image @img; @m is the snapshots row's manifest."""
+    before = file_sha(img)
+    good = True
+    for args, code, want in DAMAGED[name][1]:
+        w, n, out = run_both(args, [img], img, p)
+        asked = " ".join(a for a in args if a not in (IMGS, OUT))
+        good &= t.check(damaged_wanted(args, code, want, w, n, m) and (code == 0 or not os.path.exists(out)),
+                        "%s: %s: exit %d (native %d), want %d and %r: %s"
+                        % (name, asked, w.returncode, n.returncode, code, want, w.stderr[-300:]))
+    good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
+    print("%-14s damaged %s" % (name, ok(good)))
+    return good
+
+
 def check_limits(t, work, p, counts):
     """The output cap (bcw --max-output): over it, cat and export exit 8 and write nothing."""
     imgs = images_of("v1.40-plain", os.path.join(work, "v1.40-plain"))
@@ -728,6 +784,16 @@ class Built:
         img = refusal_image(name, self.work)
         shutil.copyfile(images_of(base, os.path.join(self.work, base))[0], img)
         change(img)
+        return img
+
+    def damaged(self, name):
+        """A copy of the snapshots image, broken by the fixture with DAMAGED[name]'s ops."""
+        d = os.path.join(self.work, "snapshots")
+        img, ops = (os.path.join(d, name + ext) for ext in (".img", ".ops"))
+        shutil.copyfile(images_of("snapshots", d)[0], img)
+        with open(ops, "w") as f:
+            f.write(DAMAGED[name][0] + "\n")
+        checked([self.fixture, "--damage", img, ops])
         return img
 
 
@@ -784,16 +850,19 @@ STOPS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
 
 
 def check_images(t, rows, source, p, work):
-    """Every check of @rows, the refusals and the output limit on @source's images: the counts."""
+    """Every check of @rows, the refusals, the damaged rows (with snapshots among @rows) and the output
+    limit on @source's images: the counts."""
     counts = {"images": 0, "list_match": 0, "hash_match": 0, "show_super_match": 0, "refused_correctly": 0,
               "compressed_rows_verified": 0, "blocked_rows": 0, "images_unchanged": 0, "old_version_rows": 0,
               "unclean_rows": 0, "casefold_rows": 0, "big_dir_rows": 0, "multi_device_rows": 0, "encrypted_rows": 0,
-              "snapshot_rows": 0,
+              "snapshot_rows": 0, "damaged_subvol": 0,
               "refused_future": 0, "future_compatible_read": 0,
               "refused_damaged": 0, "output_limited": 0}
+    manifests = {}
     for row in rows:
         try:
             imgs, m = source.row(row)
+            manifests[row] = m
             counts["images"] += 1
             check_image(t, row, imgs, m, p, os.path.join(work, row), counts)
         except STOPS as e:
@@ -801,6 +870,11 @@ def check_images(t, rows, source, p, work):
     for name, spec in REFUSALS.items():
         try:
             counts[spec[-1]] += check_refusal(t, name, source.refusal(name), p)
+        except STOPS as e:
+            t.check(False, "%s: %s: %s" % (name, type(e).__name__, e))
+    for name in DAMAGED if "snapshots" in manifests else ():
+        try:
+            counts["damaged_subvol"] += check_damaged(t, name, source.damaged(name), p, manifests["snapshots"])
         except STOPS as e:
             t.check(False, "%s: %s: %s" % (name, type(e).__name__, e))
     check_limits(t, work, p, counts)

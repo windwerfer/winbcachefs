@@ -21,14 +21,15 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+from test_hostile import damaged_reply  # noqa: E402
 from corpus import IMGS, PASSPHRASE, SPECS, Answer, Exit, esc, unesc  # noqa: E402
 
 ROWS = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted")
 GOOD = {"images": 7, "list_match": 7, "hash_match": 7, "show_super_match": 7, "refused_correctly": 1,
         "compressed_rows_verified": 1, "blocked_rows": 0, "images_unchanged": 7, "old_version_rows": 1,
         "unclean_rows": 0, "casefold_rows": 1, "big_dir_rows": 0, "multi_device_rows": 1, "encrypted_rows": 1,
-        "snapshot_rows": 0, "refused_future": 4, "future_compatible_read": 1, "refused_damaged": 2,
-        "output_limited": 1}
+        "snapshot_rows": 0, "damaged_subvol": 0, "refused_future": 4, "future_compatible_read": 1,
+        "refused_damaged": 2, "output_limited": 1}
 # The oracle's `list -b` lines of a built snapshots and snapshots-deep row (the series at 66f0d49)
 ORACLE_KEYS = {
     "subvolumes": b"""\
@@ -78,6 +79,13 @@ class World:
         self.images[img] = name
         return img
 
+    def damaged(self, name):
+        img = os.path.join(self.work, "snapshots", name + ".img")
+        with open(img, "wb") as f:
+            f.write(name.encode())
+        self.images[img] = ("damaged", name)
+        return img
+
     def programs(self, console=False):
         return corpus.Programs(*(Prog(self, who) for who in ("oracle", "native", "windows")), console)
 
@@ -90,6 +98,8 @@ class World:
         if isinstance(what, str):
             _, _, code, msg, _ = corpus.REFUSALS[what]
             return answer(code, b"" if code else b"read", msg.replace(b"\\", b""))
+        if what[0] == "damaged":
+            return damaged_reply(what[1], args)
         row, m = what
         if "--max-output" in args:
             return answer(Exit.TOO_BIG, err=b"over the output limit")
@@ -189,6 +199,13 @@ class CheckImages(unittest.TestCase):
         self.assertEqual(snapshot_failures(t), [])
         self.assertEqual((counts["images"], counts["snapshot_rows"], counts["list_match"]), (2, 2, 2))
         self.assertIn("snapshots      list ok  data ok  show-super ok  unchanged ok\n", out)
+        self.assertEqual(counts["damaged_subvol"], len(corpus.DAMAGED))
+        self.assertIn("dangling-subvol damaged ok\n", out)
+
+    def test_no_damaged_rows_without_the_snapshots_row(self):
+        _, counts, out = self.run_checks(rows=("snapshots-deep",))
+        self.assertEqual(counts["damaged_subvol"], 0)
+        self.assertNotIn("damaged", out)
 
     def test_a_snapshot_row_fsck_rejects_fails(self):
         def flaw(who, args, imgs, a):

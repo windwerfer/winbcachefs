@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
 """Unit tests of corpus.py's hostile run and its command line: a stand-in bcw.exe that crashes, hangs
-or refuses on chosen variants; no Wine, no format.
+or refuses on chosen variants; and of the damaged subvolume rows (DAMAGED), with stand-in readers that
+answer as the fixed bcw does. No Wine, no format.
 
 usage: python3 -I scripts/corpus/test_hostile.py
 """
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
 import random
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,6 +56,115 @@ class FakeBcw:
         elif not self.healthy and size == 8191:
             raise subprocess.TimeoutExpired(args, timeout, stderr=b"\n".join(b"step %d" % i for i in range(10)))
         return corpus.Answer(code, b"", err, corpus.sha(b""), {})
+
+
+KEEP_SHA = "50c6dc519122ee28540c3fa12b7203aa7546108e9ce254fed5611b9a4a871f46"
+MANIFEST = {p: {"kind": "f", "sha256": KEEP_SHA} for p in (b"keep/k", b"snaps/s1/keep/k")}
+
+
+def damaged_reply(name, args):
+    """What bcw answers to @args on the DAMAGED row @name's image: stderr as the fs/ log and bcw's line."""
+    for want_args, code, want in corpus.DAMAGED[name][1]:
+        if want_args == args:
+            break
+    else:
+        raise AssertionError("%s: %r is not asked" % (name, args))
+    if code:
+        line = re.sub(rb"\(\?m\)\^|\\", b"", want)
+        return corpus.Answer(code, b"", b"missing subvolume 999\n" + line + b"ENOENT\n", corpus.sha(b""), {})
+    if args[0] == "cat":
+        return corpus.Answer(0, b"<k>", b"", MANIFEST[want]["sha256"], {})
+    return corpus.Answer(0, b"d 0755 0 1.5 back\n", b"", corpus.sha(b"d 0755 0 1.5 back\n"), {})
+
+
+class FakeReader:
+    """A reader of DAMAGED images by their file name; @flaw(args, answer) may change its answer. OUT is
+    removed first, as corpus.Program does."""
+    def __init__(self, flaw=None):
+        self.flaw = flaw
+
+    def __call__(self, args, imgs, key=b"", timeout=600, **places):
+        shutil.rmtree(places["out"], ignore_errors=True)
+        a = damaged_reply(os.path.basename(imgs[0])[:-4], args)
+        return self.flaw(args, a) if self.flaw else a
+
+
+class Damaged(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def check(self, name, windows_flaw=None):
+        img = os.path.join(self.dir.name, name + ".img")
+        with open(img, "wb") as f:
+            f.write(name.encode())
+        t = corpus.Tally()
+        p = corpus.Programs(None, FakeReader(), FakeReader(windows_flaw), False)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            good = corpus.check_damaged(t, name, img, p, MANIFEST)
+        return good, t, out.getvalue()
+
+    def test_every_row_passes_as_the_fixed_bcw_answers(self):
+        for name, (ops, cmds) in corpus.DAMAGED.items():
+            good, t, out = self.check(name)
+            self.assertTrue(good, t.failures)
+            self.assertEqual((t.checks, t.passes), (len(cmds) + 1, len(cmds) + 1))
+            self.assertEqual(out, "%-14s damaged ok\n" % name)
+            self.assertEqual(ops.split()[0], name)
+
+    def test_a_message_that_does_not_name_the_directory_fails(self):
+        def unfixed(args, a):  # bcw before the fix
+            return dataclasses.replace(a, stderr=a.stderr.replace(b"/keep: reading", b"reading")) if a.returncode else a
+        good, t, out = self.check("dangling-subvol", unfixed)
+        self.assertFalse(good)
+        self.assertEqual(len(t.failures), 3, t.failures)
+        self.assertTrue(t.failures[0].startswith("dangling-subvol: list /keep: exit 6 (native 6), want 6"), t.failures)
+        self.assertEqual(out, "dangling-subvol damaged FAIL\n")
+
+    def test_a_crash_a_wrong_file_or_other_stdout_fails(self):
+        for flaw in (lambda args, a: dataclasses.replace(a, returncode=0xC0000005),
+                     lambda args, a: dataclasses.replace(a, sha=corpus.sha(b"other")) if args[0] == "cat" else a,
+                     lambda args, a: dataclasses.replace(a, stdout=a.stdout + b"x")):
+            good, t, _ = self.check("drop-subvol", flaw)
+            self.assertFalse(good)
+
+    def test_a_list_without_the_loop_dirent_fails(self):
+        def empty(args, a):
+            return dataclasses.replace(a, stdout=b"", sha=corpus.sha(b"")) if args[0] == "list" else a
+        good, t, _ = self.check("subvol-loop", empty)
+        self.assertFalse(good)
+        self.assertEqual(len(t.failures), 1, t.failures)
+
+    def test_a_failed_export_that_wrote_something_fails(self):
+        def writes(args, a):
+            if args[0] == "export":
+                os.makedirs(os.path.join(self.dir.name, "dangling-subvol.img.wine.out"))
+            return a
+        good, t, _ = self.check("dangling-subvol", writes)
+        self.assertFalse(good)
+        self.assertEqual(len(t.failures), 1, t.failures)
+
+    def test_a_read_that_changes_the_image_fails(self):
+        def writes(args, a):
+            with open(os.path.join(self.dir.name, "subvol-loop.img"), "ab") as f:
+                f.write(b"!")
+            return a
+        good, t, _ = self.check("subvol-loop", writes)
+        self.assertFalse(good)
+        self.assertEqual(t.failures, ["subvol-loop: the image changed"])
+
+    def test_built_copies_the_snapshots_image_and_damages_it_with_the_fixture(self):
+        d = os.path.join(self.dir.name, "snapshots")
+        os.makedirs(d)
+        image(os.path.join(d, "snapshots.img"))
+        with mock.patch.object(corpus, "checked") as checked:
+            img = corpus.Built(self.dir.name, "oracle", fixture="bcw-fixture").damaged("drop-subvol")
+        self.assertEqual(img, os.path.join(d, "drop-subvol.img"))
+        ops = os.path.join(d, "drop-subvol.ops")
+        checked.assert_called_once_with(["bcw-fixture", "--damage", img, ops])
+        with open(ops) as f:
+            self.assertEqual(f.read(), "drop-subvol /snaps/s2\n")
+        self.assertEqual(corpus.file_sha(img), corpus.file_sha(os.path.join(d, "snapshots.img")))
 
 
 class Variants(unittest.TestCase):
