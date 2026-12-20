@@ -8,6 +8,11 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    # init and analyze must move to the same release together.
+    groups:
+      codeql-action:
+        patterns:
+          - github/codeql-action*
   - package-ecosystem: cargo
     directory: /
     schedule:
