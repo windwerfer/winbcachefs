@@ -14,21 +14,21 @@ are for everybody.
 
 ## Set-up
 
-Development happens on Linux, in the dev container (`.devcontainer/`, kept outside this repository since
-2026-12-20): Debian with MinGW, Wine and the libraries upstream needs. Its `devcontainer.json` is made for the
-maintainer's machine. On another one, take out what that machine lacks, above all the lines between the
+Development happens on Linux, in the dev container (kept outside this repository since 2026-12-20, in
+`${BCW_DEVCONTAINER:-../.devcontainer}`): Debian with MinGW, Wine and the libraries upstream needs. Its
+`devcontainer.json` is made for the maintainer's machine. On another one, take out what that machine lacks, above all the lines between the
 `testdrive-devices` and the `nvme-hotplug` marks: the container does not start without those devices and
 directories. No test drive is needed for anything but the real-device tests.
 
 In the container, once:
 
 ```sh
-bash .devcontainer/post-setup.sh         # rustup, the windows-gnu target, a clone of upstream at the pin, a Wine prefix
+bash ../.devcontainer/post-setup.sh      # rustup, the windows-gnu target, a clone of upstream at the pin, a Wine prefix
 scripts/apply-patches.sh                 # the port, on the branch windows-user of the clone
 ```
 
 `rust-toolchain.toml` pins the Rust version. Builds take several GB; set `CARGO_TARGET_DIR` to a directory outside the
-repository. Without the dev container: the Debian packages are in `.devcontainer/Dockerfile`, and
+repository. Without the dev container: the Debian packages are in the dev container's `Dockerfile`, and
 `scripts/apply-patches.sh` makes the clone itself when there is none.
 
 ## Build and test
@@ -110,7 +110,7 @@ Please do not raise this port with upstream; the maintainer does that when there
 
 Tests use image files. **Never run a formatting or writing command on a real disk for this project.** The only
 exception is `scripts/realdev.sh`, which formats the whitelisted partitions of two dedicated test drives of the
-maintainer, and takes them from `.devcontainer/testdrive.sh path`, never from a device name typed by hand. The
+maintainer, and takes them from the dev container's `testdrive.sh path`, never from a device name typed by hand. The
 reader never writes to any device. The full rule is [AGENTS.md](AGENTS.md#1-never-break-these), point 1.
 
 Security problems: see [SECURITY.md](SECURITY.md), not a public issue.

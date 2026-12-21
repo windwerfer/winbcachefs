@@ -61,7 +61,8 @@ There is **no** clean-room rule: reading and following upstream bcachefs-tools
    The one exception is the owner's approval of 2026-12-13
    ([decisions.md](docs/agents/decisions.md)): the whitelisted test
    partitions `/dev/bcachefs-testN` of the dedicated test drive, taken
-   only from `.devcontainer/testdrive.sh path` (never a hand-typed
+   only from `testdrive.sh path` of the dev container, kept outside the
+   repository in `${BCW_DEVCONTAINER:-../.devcontainer}` (never a hand-typed
    device) and only through `scripts/realdev.sh`. Formatting them is
    allowed; no other device is, and our own reader never writes to one.
    Since 2026-12-14 this covers the partitions `/dev/bcw-hot/nvmeN` of

@@ -9,7 +9,7 @@ Contents
   test-real.ps1        the test: run it in PowerShell as administrator
   selftest\            five small bcachefs filesystems and their Linux manifests: one on two image
                        files, an old on-disk version (1.37), one left unclean (a format killed midway):
-                       .\test-real.ps1 -SelfTest
+                       .\test-real.ps1 -SelfTest   (it ends with: RESULT: PASS (33 checks))
   linux\manifest.sh    on Linux, before: the manifest of your filesystem (read-only)
   nvme\                only if this kit is for the NVMe 4K test: the manifests of the prepared drive
                        and nvme\README.txt with the commands to run

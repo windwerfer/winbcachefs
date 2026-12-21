@@ -13,8 +13,8 @@ the commands. It is not a progress document: it carries no status line.
 | WinFsp mount, real devices | a real Windows machine or VM | not available yet (G10) |
 
 The box today lacks the `x86_64-pc-windows-gnu` target, MinGW and Wine (see the last section of
-[claude-loop](agents/claude-loop.md)). `.devcontainer/` installs them (the dev container of the Fedora host; it also passes in
-the test partitions, see its README).
+[claude-loop](agents/claude-loop.md)). The dev container (`${BCW_DEVCONTAINER:-../.devcontainer}`, outside this
+repository) installs them (the one of the Fedora host; it also passes in the test partitions, see its README).
 
 ## Environment
 

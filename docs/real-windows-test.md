@@ -127,7 +127,8 @@ scripts/realdev.sh prepare-nvme /var/tmp/bcw/nvme-kit             # asks you to 
 scripts/real/kit.sh --manifests /var/tmp/bcw/nvme-kit /var/tmp/bcw/kit   # the kit, with the manifests in nvme\
 ```
 
-It takes the partitions only by name through `.devcontainer/testdrive.sh path nvme`, and refuses unless they
+It takes the partitions only by name through `testdrive.sh path nvme` of the dev container
+(`${BCW_DEVCONTAINER:-../.devcontainer}`), and refuses unless they
 are partitions of one disk of model MZVLB256HAHQ on USB, of the drive's exact size, with 4096-byte physical
 blocks and nothing on it mounted or held. It **erases all four partitions**, then formats them with the Linux
 oracle: `dev-plain` (nvme1, one device), `dev-replicas` (nvme2 and nvme3, `--replicas=2`) and
@@ -164,7 +165,7 @@ so nothing in the kit needs it.
 ## How the kit is tested here
 
 `scripts/real/harness/check.sh` runs on every `cargo xtask verify` (a failure fails it; a skip is a note with
-its reason). It needs PowerShell for Linux, pinned to 7.4.22 with its sha256 in `.devcontainer/install-pwsh.sh`
+its reason). It needs PowerShell for Linux, pinned to 7.4.22 with its sha256 in the dev container's `install-pwsh.sh`
 (on the PATH after a container rebuild; until then `/var/tmp/bcw/pwsh-7.4.22/pwsh`), Wine, and a corpus bundle
 (`BCW_BUNDLE`, default `/var/tmp/bcw/bundle`). Without pwsh it skips; without Wine or a bundle it runs only the
 units, then skips. `BCW_SKIP_KIT=1` skips it, saying so. A full run takes about four minutes (2026-12-17, this

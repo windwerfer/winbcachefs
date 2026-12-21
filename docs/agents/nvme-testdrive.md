@@ -2,7 +2,8 @@
 
 A Samsung PM981 (MZVLB256HAHQ, 256 GB) in a JMicron JMS583 USB enclosure (152d:a583, `uas`), for speed
 comparisons and TRIM tests (decision 2026-12-14). The SD card stays the correctness drive and keeps its own
-script, rules and paths. Commands: `.devcontainer/README.md`, kept outside this repository.
+script, rules and paths. Commands: the dev container's `README.md`, kept outside this repository in
+`${BCW_DEVCONTAINER:-../.devcontainer}`.
 
 ## Mechanism
 
@@ -13,7 +14,7 @@ script, rules and paths. Commands: `.devcontainer/README.md`, kept outside this 
 3. On plug-in udev (serial, size, WWN) turns TRIM on, gives the partitions to the user (0600) and asks systemd
    for `bcw-hot@sdXN.service`. That copies the partition's device node to `/var/lib/bcw-hot/nvmeN`.
 4. The unit is bound to the device (`BindsTo=`): on unplug systemd stops it and it removes the node.
-5. In the container `.devcontainer/testdrive.sh path nvme` lists a node only if sysfs says its number is
+5. In the container `testdrive.sh path nvme` (of the dev container) lists a node only if sysfs says its number is
    partition N, named `bcw-nvmeN`, of that model on USB; `scripts/realdev.sh` adds its own checks.
 
 The whole disk stays root's and is never in the directory.
@@ -66,7 +67,7 @@ Sources read 2026-12-14 on their main branches, not at the host's versions.
 
 Proved in the container on 2026-12-14: the refusals (`realdev.sh selftest`); the check command on the real sysfs
 of the drive, not yet partitioned; the scripts' logic on made-up sysfs trees
-(`.devcontainer/host/test-nvme-testdrive.sh`); that `systemd-analyze verify` accepts the unit (with
+(the dev container's `host/test-nvme-testdrive.sh`); that `systemd-analyze verify` accepts the unit (with
 `/bin/true` as the helper).
 
 **Not proved, it needs the host:** the installer itself, the udev rules (no `udevadm` here), copying a node,

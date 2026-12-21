@@ -76,7 +76,6 @@ winbcachefs/                  # our repo (this project)
   LICENSE                          # GPL-2.0
   README.md
   .claude/settings.json            # Claude Code's own attribution off (AGENTS.md 4)
-  .devcontainer/                   # the dev container: toolchains, Wine, QEMU, the test partitions
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
   UPSTREAM                         # pinned upstream SHA and URL
   patches/                         # git format-patch series: the port (tracked)
@@ -106,6 +105,8 @@ winbcachefs/                  # our repo (this project)
     os/linux_kernel/               # kernel port; out of scope
     os/windows_user/               # OUR PORT lives here, from patches/
     src/                           # CLI; Windows may cfg-out Linux-only commands
+../.devcontainer/                  # the dev container, outside the repo (${BCW_DEVCONTAINER}):
+                                   # toolchains, Wine, QEMU, the test partitions
 ```
 
 ## The rebasable hook

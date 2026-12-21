@@ -25,8 +25,10 @@ filesystem it reads.
 
 ## Status
 
-**Tested only under Wine on Linux, against the Linux tools: 18 test images, and
-partitions of one SD card. Not tested on real Windows.**
+**Tested mostly under Wine on Linux, against the Linux tools: 20 test images
+(`scripts/verify.sh 1`), and partitions of one SD card. On one real Windows 11 PC
+(2026-12-21, commit ff671ea): the kit's self-test passed 33 of 33 checks and the
+bundle of 9 test images 561 of 561 ([results](docs/real-windows-results.md)).**
 
 Works under Wine, each with its evidence in the [scorecard](docs/scorecard.md):
 
@@ -37,22 +39,27 @@ Works under Wine, each with its evidence in the [scorecard](docs/scorecard.md):
 | Encrypted filesystems, with the passphrase (the prompt of a real Windows console is untested) | [FEAT-8](docs/scorecard.md#bcachefs-feature-parity) |
 | Filesystems on several devices, erasure coding | [FEAT-9, FEAT-11](docs/scorecard.md#bcachefs-feature-parity) |
 | Images that were not cleanly unmounted | [READ-7](docs/scorecard.md#read-path-and-image-reader-phase-1) |
+| Subvolumes and snapshots | [FEAT-5](docs/scorecard.md#bcachefs-feature-parity) |
 
-Not there yet: a read-only mount (a drive letter in Explorer), disks on real
-Windows (`\\.\` paths are refused), snapshots and subvolumes, hardlinks and
-extended attributes. The plan, with the gates that must pass before this project
+Not there yet: a read-only mount (a drive letter in Explorer), hardlinks and
+extended attributes. Disks on real Windows (`\\.\` paths) are read, but on a
+real PC only one SD card in a USB reader so far
+([W13](docs/scorecard.md#stage-gates-roadmapmd)). The plan, with the gates that must pass before this project
 may call itself alpha or beta, is [ROADMAP.md](ROADMAP.md); the ranked list of what
 is missing is [docs/gaps.md](docs/gaps.md).
 
 ## Is it safe for my data?
 
-The reader opens everything read-only. The evidence, all of it from Linux:
+The reader opens everything read-only. The evidence, almost all of it from Linux:
 
 - the Windows backend refuses every write ([SAFE-1](docs/scorecard.md#safety-and-hardening));
 - every test image has the same hash before and after the reads
   ([results](scorecard/corpus-results.toml));
 - on the SD card, the kernel's write counters and the hashes of the first and last
-  GiB of each partition did not change ([results](scorecard/realdev-results.toml)).
+  GiB of each partition did not change ([results](scorecard/realdev-results.toml));
+- on the real Windows PC, the 9 bundle images had the same hash after the reads, and
+  the SD card read there on 2026-12-16 had the same hashes of its first and last GiB
+  afterwards ([results](docs/real-windows-results.md)).
 
 **A warning about Windows itself:** Windows does not know bcachefs and may offer to
 format such a disk when you plug it in. Say no. We have not tested what real
@@ -119,8 +126,9 @@ Every push to `main` runs these checks, and anyone can read the results in the
   `x86_64-pc-windows-gnu` cross build, the Windows build's tests under Wine, and
   `bcw.exe` under Wine against the Linux tools on a subset of the test images (the
   full set runs locally, `scripts/verify.sh 1`). Two jobs run the
-  tests and read the test images on `windows-latest`; they are new and do not gate:
-  **nothing has passed on Windows yet**.
+  tests and read the test images on `windows-latest`; they are new, do not gate and
+  have no result yet. What ran on a real Windows PC is in
+  [docs/real-windows-results.md](docs/real-windows-results.md).
 - **Real disks.** Agents work on image files, and on the whitelisted partitions of two dedicated
   test drives, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from
   the owner.
@@ -142,8 +150,8 @@ cargo xtask scorecard # regenerate docs/scorecard.md from scorecard/*.toml
 scripts/verify.sh 0   # both, plus the phase checks
 ```
 
-The devcontainer for development on Linux (`.devcontainer/`) is kept
-outside this repository.
+The devcontainer for development on Linux is kept outside this repository, in
+`${BCW_DEVCONTAINER:-../.devcontainer}`.
 
 ## License
 
