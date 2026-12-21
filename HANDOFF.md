@@ -1,3 +1,36 @@
+# HANDOFF: session w6-s6, the 2026-12-21 real-Windows run recorded; W6 and W8 done (2026-12-21)
+
+## Goal
+Brief w6-s6: record the owner's real Windows 11 Pro run of `bcw.exe` at ff671ea (LENOVO 20JTS0CV01, build 26100):
+`test-real.ps1 -SelfTest` and `corpus.py check-bundle`; W6 and W8 to `done`; real-PC evidence on W1/W5/W7/W12;
+G10. Records only, no code.
+
+## Result: done, gates passed, committed
+- `docs/real-windows-results.md`: section "2026-12-21, kit ff671ea" (self-test 33 of 33 per row, 0 manifest
+  differences; check-bundle 561 of 561 on 9 images, every counter); "What was not covered" rewritten.
+- `scorecard/stage-gates.toml`: W6 `done` (gap G10 dropped; D1 kernel cross-check named as follow-up), W8 `done`;
+  W1, W5, W7, W12 stay `partial` with the new evidence (W12: `multi-2dev` has no replicas, so replicas=2 with all
+  members is still open). `docs/scorecard.md` and ROADMAP's table regenerated; ROADMAP's stage line, phase rows,
+  focus item 2 and progress log updated.
+- `docs/gaps.md`: G6's W6 line (open: D1 only), G10 real-PC bullet and its new "Missing" list. G10 stays open.
+- The kit SHA-256 (`789bbf08…40f1`) is quoted from the brief; the report file itself does not print it.
+
+## Verification (box)
+`source /var/tmp/bcw/env.sh; scripts/apply-patches.sh` (16 patches on 66f0d49, needed by verify's kit harness),
+then `cargo clean -p xtask && cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check &&
+cargo xtask roadmap --check`: all exit 0. Nothing new ran on Windows or a device in this session; the inputs were
+`/home/vscode/rw-results-2026-12-21/{selftest-report,check-bundle}.txt` (owner's run).
+
+## Commits
+ea7c857 (results, scorecard, gaps, ROADMAP) and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes `w6-s6`. Next real-PC work (G10): the NVMe 4K test with replicas=2 and every member (W12, W13),
+lz4/gzip and the older milestones in the kit (W1, W5), the hostile corpus on the real PC (W7). The D1 kernel
+cross-check of `snapshots.img` needs a Linux host with kernel bcachefs.
+
+---
+
 # HANDOFF: session ci-deps-fix, oracle test on libblkid 2.39.3 and Actions bumps (2026-12-20)
 
 ## Goal
@@ -71,74 +104,3 @@ Thomas pushes `w6-s5`. Then the real-PC bundle run (G10): `scripts/port-tests.sh
 on Windows `scripts/port-tests.sh check-bundle DIR RESULTS` in Git Bash; that run is what moves W6 to `done`.
 
 ---
-
-# HANDOFF: session w6-s4, W6 proof and records, the bundle with snapshots (2026-12-20)
-
-## NEED_MANAGER
-1. **D5 contract text (blocks the `snapshots` row of `docs/contracts/test-images.md`).** Decision 2026-12-19 says
-   "one later dated entry here will carry the contract text"; there is none yet, and AGENTS.md §5 keeps
-   decisions.md for the owner, so both contracts are unchanged. A draft for the entry:
-   (a) `test-images.md`: the blocked `snapshots` row becomes `snapshots`, `snapshots-deep` | default format, then
-   `crates/bcw-fixture` with `scripts/corpus/trees.py`'s ops | subvolumes, rw and ro snapshots, a snapshot of a
-   non-root subvolume; 72 chained ro snapshots | `list -R`, `cat`, `export` equal to `trees.model()` and to bcw on
-   Linux; `bcw subvolumes` equal to `manifests/ROW.subvolumes`; the oracle's subvolume and snapshot keys and
-   `fsck -n` exit 0; image unchanged; plus the damaged rows `dangling-subvol`, `subvol-loop`, `drop-subvol` with
-   the codes and messages of `corpus.py`'s `DAMAGED`. The command lines become `check … [WRITER [FIXTURE]]` and
-   `bundle WORK ORACLE NATIVE DIR FIXTURE` (this session), and the bundle's rows include the damaged copies.
-   (b) `windows-semantics.md`, row "subvolumes and snapshots": "a subvolume or snapshot appears as a directory at
-   its dirent; a snapshot hides the subvolumes nested in its source" (replaces "open question").
-   Options: add the entry (then a short session updates both contracts) / leave them. Recommendation: add it.
-2. **W6's bar.** D6 says W6 is `done` "on Wine plus Linux evidence, as the other W rows"; the stage-gate rule of
-   2026-12-16 (`scorecard/stage-gates.toml`, ROADMAP) says a W row is `done` only on a real Windows PC, and the
-   other W rows with Wine evidence (W1, W5, W7, W8) are `partial`. This session set W6 to **`partial`** (gap G10).
-   Options: keep `partial` until the real-PC bundle run / flip to `done` now per D6's first words.
-   Recommendation: keep `partial`.
-3. **`scripts/realdev.sh`** still takes `$ROOT/.devcontainer/testdrive.sh`, gone since 88dd981, so it refuses
-   every device (fails closed). It is the device whitelist, so it was not touched: say where it should look
-   (e.g. `../.devcontainer`, as `verify.sh` now does). Many docs still name `.devcontainer/…` paths (AGENTS.md,
-   decisions.md, test-images.md, real-windows-test.md): reworded only where they were links.
-
-## Goal
-Brief w6-s4, plan `w6-snapshots` section S4: fix the three links into `.devcontainer/`, then W6's records:
-stage gate W6, FEAT-5, PORT-1-8/TEST-2 notes, scorecard and ROADMAP regenerated, parity, the contract row (if D5
-allows), `snapshots` in `BUNDLE_ROWS`, records.
-
-## Result: done but for the contract row (NEED_MANAGER 1); gates passed; committed
-Worktree `/var/tmp/w6-s4/wt`, branch `w6-s4` (from main ceed582); `bcachefs-tools/` by `scripts/apply-patches.sh`
-(16 patches on 66f0d49).
-- The links in CONTRIBUTING.md, README.md, nvme-testdrive.md name `.devcontainer/` in plain text.
-- `BUNDLE_ROWS` has `snapshots`; the bundle also packs its three damaged copies (`Bundle.damaged()`);
-  `corpus.py bundle` takes FIXTURE, which `port-tests.sh bundle` builds and passes (CI, kit.sh unchanged).
-  Bug found by the first check-bundle (558 of 561): `damaged_wanted` compared stdout, which a recorded `cat` does
-  not keep; it compares the sha now (regression test `test_a_recorded_cat_keeps_only_its_sha`).
-- `verify.sh` ran `.devcontainer/host/test-nvme-testdrive.sh`, gone since 88dd981, so it failed at once: it now
-  looks in `$BCW_DEVCONTAINER` (default `../.devcontainer`) and skips them, saying so, when absent (choices.md).
-- Scorecard: W6 `missing` → `partial` (G10), FEAT-5 `missing` → `done` (reading; mount: G9), PORT-1-8 and TEST-2
-  notes; `docs/scorecard.md`, ROADMAP gate table regenerated; ROADMAP phase 1 line and focus 2, parity FEAT-5,
-  gaps G6.
-
-## Verification (box)
-- `python3 -I -m unittest discover -s scripts/corpus`: 127 tests OK.
-- `scripts/port-tests.sh bundle /var/tmp/w6-s4/corpus "$ORACLE" /var/tmp/w6-s4/bundle`: images 9, checks 561,
-  passes 561. `scripts/port-tests.sh check-bundle /var/tmp/w6-s4/bundle RESULTS` (bcw.exe under Wine): 561 of 561,
-  `snapshot_rows = 1`, `damaged_subvol = 3`.
-- `BCW_DEVCONTAINER=/workspaces/winbcachefs/.devcontainer scripts/verify.sh 1`: exit 0; images 20,
-  checks 26403, passes 26403 (damaged rows ok); hostile 20 rows, 640 variants, 640 clean, 0 crash, 0 hang (all redone:
-  bcw.exe was rebuilt).
-- `source /var/tmp/bcw/env.sh && cargo xtask ci && cargo xtask verify`: exit 0 before each commit.
-- Not run: GitHub CI, real Windows, devices, kernel bcachefs.
-
-## Commits
-2e5a75c (links), 3393eba (bundle with snapshots), cd9096c (verify.sh and .devcontainer), a34ec98 (W6, FEAT-5
-records), and this records commit. Uncommitted: nothing.
-
-## For the owner
-- Run the bundle on the real PC (G10): `scripts/port-tests.sh bundle WORK ORACLE DIR` here, then on Windows
-  `scripts/port-tests.sh check-bundle DIR RESULTS` in Git Bash (or `scripts/winvm/corpus.sh` for the VM).
-  That run is what moves W6 to `done`.
-- Once a box with kernel bcachefs exists: one cross-check of the fixture's images against it (decision
-  2026-12-19, D1): mount `snapshots.img` read-only and compare its tree with `scripts/corpus/manifests/snapshots.tsv`.
-
-## Exact next step
-Thomas answers NEED_MANAGER 1–3 and pushes `w6-s4`. Then, with a D5 entry, a short session writes the two
-contract rows; then the real-PC bundle run.
