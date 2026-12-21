@@ -1,0 +1,8 @@
+# Pinned bcachefs-test-images: the test-image generator, its committed manifests and the fixture
+# (decision 2026-12-21, docs/contracts/test-images.md "Storing and pinning"). scripts/corpus-fetch.sh
+# clones this commit to ${BCW_CORPUS:-../bcachefs-test-images} if it is missing, and refuses a checkout
+# that is at another commit or dirty.
+sha=0a6779098bf9483d2858290e3c52a7bc35d19928
+short=0a67790
+date=2026-12-21
+url=https://github.com/windwerfer/bcachefs-test-images.git

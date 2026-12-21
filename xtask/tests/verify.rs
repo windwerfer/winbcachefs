@@ -346,3 +346,29 @@ fn a_guarded_file_naming_the_baton_fails() {
         "{f:?}"
     );
 }
+
+#[test]
+fn a_missing_or_malformed_corpus_pin_fails() {
+    let t = common::good_repo("corpus");
+    let report = run(t.path(), &Opts::default()).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("CORPUS: bcachefs-test-images at 0a67790")),
+        "{:?}",
+        report.notes
+    );
+    common::write(t.path(), "CORPUS", "sha=0a67790\nurl=u\n");
+    assert!(
+        failures(&t)
+            .iter()
+            .any(|m| m.contains("CORPUS sha= must be 40 hex"))
+    );
+    std::fs::remove_file(t.path().join("CORPUS")).unwrap();
+    assert!(
+        failures(&t)
+            .iter()
+            .any(|m| m.contains("cannot read CORPUS"))
+    );
+}

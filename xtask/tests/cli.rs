@@ -277,3 +277,38 @@ fn upstream_pin_is_validated() {
             .contains("empty")
     );
 }
+
+#[test]
+fn corpus_pin_is_validated() {
+    let sha = "0a6779098bf9483d2858290e3c52a7bc35d19928";
+    let ok = format!("# c\nsha={sha}\nshort=0a67790\ndate=2026-12-21\nurl=https://x/y.git\n");
+    assert_eq!(port::parse_pin("CORPUS", &ok).unwrap().sha, sha);
+    for (text, want) in [
+        ("url=u\n".to_owned(), "CORPUS has no sha"),
+        (format!("sha={sha}\n"), "CORPUS has no url"),
+        (format!("sha={sha}\nurl=u\nshort=0a6779\n"), "short=0a6779"),
+        (
+            format!("sha={sha}\nurl=u\nshort=1a67790\n"),
+            "short=1a67790",
+        ),
+        (
+            format!("sha={sha}\nurl=u\ndate=2026-12-1\n"),
+            "date=2026-12-1",
+        ),
+        (
+            format!("sha={sha}\nurl=u\ndate=2026/12/21\n"),
+            "date=2026/12/21",
+        ),
+    ] {
+        let e = port::parse_pin("CORPUS", &text).unwrap_err();
+        assert!(e.contains(want), "{e}");
+    }
+    let t = common::TempDir::new("corpus-pin");
+    assert!(
+        port::corpus_pin(t.path())
+            .unwrap_err()
+            .contains("cannot read CORPUS")
+    );
+    common::write(t.path(), "CORPUS", &ok);
+    assert_eq!(port::corpus_pin(t.path()).unwrap().url, "https://x/y.git");
+}

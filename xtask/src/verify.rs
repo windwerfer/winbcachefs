@@ -215,6 +215,14 @@ pub fn run(root: &Path, opts: &Opts) -> Result<Report, String> {
     check_commits(root, opts.range.as_deref(), &mut report);
     check_floors(root, opts.range.as_deref(), &mut report);
     check_kit(root, &mut report);
+    match port::corpus_pin(root) {
+        Ok(pin) => report.note(format!(
+            "{}: bcachefs-test-images at {}",
+            port::CORPUS_FILE,
+            &pin.sha[..7]
+        )),
+        Err(e) => report.fail(e),
+    }
     let (present, reason) = port::status(root);
     report.note(format!(
         "phase {}: port present = {present} ({reason})",
