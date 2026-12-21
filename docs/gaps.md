@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-20 · **Change:** minor (G6: the bundle carries snapshots; what W6 still needs) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-21 · **Change:** minor (G6, G10: the bundle ran on a real PC; W6 and W8 done) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -226,9 +226,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   snapshot of a non-root subvolume; `snapshots-deep`: 72 chained snapshots, leaf depth 72, 2991
   paths); full run **20 images, 26385 checks, 26385 passes**. `snapshots` is in CI's `SUBSET` (D7).
   Hostile subvolume images and `bcw subvolumes`: W6 S3. The bundle carries `snapshots` and its damaged copies
-  (W6 S4: check-bundle under Wine 561 of 561). Open: the contract row (D5, NEED_MANAGER), the bundle on a real PC
-  (G10), and a cross-check of the fixture's images against kernel bcachefs once such a box exists (decision
-  2026-12-19, D1).
+  (W6 S4: check-bundle under Wine 561 of 561). The contract rows: decision 2026-12-20 (D5). The bundle on a real PC:
+  561 of 561 (2026-12-21, [results](real-windows-results.md)), so W6 is done. Open: a one-time cross-check of
+  the fixture's `snapshots.img` against kernel bcachefs on a Linux host that has it (decision 2026-12-19, D1).
 - **Old versions with data** need older tools (the C bcachefs-tools of that era) or a writer that
   keeps the version; not on the box.
 - **Next rows:** `csum-*`, `encrypted` (phase 3); CI running the differential test.
@@ -311,7 +311,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   self-test 14 of 14, and raw reads of two read-only USB disks (a whole disk, a GPT partition) equal to
   their Linux manifests. The VM is no evidence for alpha (owner, 2026-12-16): the run on a real PC is the
   owner's, with this kit.
-- **Missing:** WinFsp; the run on a real PC; real devices on it.
+- **Real PC (the owner's Lenovo, Windows 11 Pro 26100; [results](real-windows-results.md)):** kit 2f200a4
+  (2026-12-16): self-test 14 of 14, the SD card through a USB reader (W2-W4, W11 done; W12, W13 partly).
+  Kit ff671ea (2026-12-21): self-test 33 of 33 and `corpus.py check-bundle` **561 of 561** on 9 images, every
+  image unchanged (W6, W8 done; W1, W5, W7, W12 partly).
+- **Missing:** WinFsp and the mount (G9); on the real PC: lz4 and gzip, the milestones before 1.37, the hostile
+  corpus, 4096-byte sectors (the NVMe drive), replicas=2 with every member, bcw.exe's own console prompt
+  (G11), Windows 10.
 - **Evidence:** Wine runs a Windows `.exe` and proves nothing about WinFsp, raw disks or Explorer.
 - **Human:** the machine, a Windows licence for the VM, and explicit approval of any scratch device.
 - **Impact:** phases 2 and 3 cannot be claimed without it.

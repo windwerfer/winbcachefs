@@ -1,7 +1,7 @@
 # Results on a real Windows PC
 
 What the owner ran with the kit ([how](real-windows-test.md)) and what came back. Facts only; the statuses
-they move are in the [scorecard](scorecard.md) (W1-W4, W11-W13).
+they move are in the [scorecard](scorecard.md) (W1-W8, W11-W13).
 
 ## 2026-12-16, kit 2f200a4
 
@@ -51,14 +51,41 @@ they changed nothing elsewhere on the partitions: only the first and last GiB we
 
 ([decisions](agents/decisions.md))
 
+## 2026-12-21, kit ff671ea
+
+**Machine:** the same Lenovo 20JTS0CV01, Windows 11 Pro 10.0.26100 (build 26100, 64-bit), Windows PowerShell
+5.1.26100.9711, not as administrator, WinFsp not installed. `bcw 0.1.0 (winbcachefs ff671ea, bcachefs-tools
+66f0d49 with the winbcachefs patches)`. Kit zip `winbcachefs-real-kit-ff671ea`, sha256
+`789bbf0808d61d9988f36e4aae67891230abab9b8f7afb15fdc14e5db6d940f1`. Image files only; no device was read.
+
+**Runs:**
+
+| What | Command | Result |
+|---|---|---|
+| Self-test | `test-real.ps1 -SelfTest` | PASS, 33 of 33; every row's manifest against Linux with 0 differences |
+| `multi-2dev`, both members given (`a.img;b.img`) | (self-test) | 7 of 7: show-super (`members: 2, given: 2`), list, `list -R` 37 paths, 2 `cat` hashes, manifest by export 37 = 37 |
+| `names` | (self-test) | 7 of 7, manifest by `cat` 65 = 65 |
+| `unclean` | (self-test) | 8 of 8: opened as unclean, read-only, its journal read in memory; `list -R` 182 paths, 3 `cat` hashes, manifest by export 182 = 182 |
+| `v1.37-empty` (on-disk version 1.37) | (self-test) | 4 of 4: show-super `erasure_coding (1.37)`, list, `list -R` 0 paths, manifest 0 = 0 |
+| `v1.40-plain` | (self-test) | 7 of 7, manifest by export 37 = 37 |
+| The bundle | `corpus.py check-bundle` on `Windows-11-10.0.26100-SP0` | **561 of 561** checks; 9 images (the rows `v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`, `unclean`, `snapshots`), list, hashes and show-super equal on all 9, `images_unchanged = 9`; `compressed_rows_verified = 1`, `old_version_rows = 1`, `unclean_rows = 1`, `multi_device_rows = 1`, `encrypted_rows = 1`, `casefold_rows = 1`, `snapshot_rows = 1`; refusal copies: `refused_future = 4`, `future_compatible_read = 1`, `refused_damaged = 2`; `damaged_subvol = 3` (`dangling-subvol`, `subvol-loop`, `drop-subvol`); `output_limited = 1` |
+
+The mount check of each self-test row was skipped: there is no mount yet (G9).
+
 ## What was not covered
 
-- Compression (W5), an unclean filesystem (W8), hostile or future-version images (W7), old on-disk versions
-  (W1 beyond the current version).
+Covered since 2026-12-16 (run of 2026-12-21): zstd (W5), an unclean filesystem (W8), the future-version and
+damaged refusal copies (W7), on-disk version 1.37 (W1), subvolumes and snapshots with their damaged copies (W6),
+and a multi-device filesystem with both members present (W12, `multi-2dev`). Still not covered on a real PC:
+
+- lz4 and gzip (W5).
+- The older milestones 1.0 to 1.33 (W1).
+- The hostile corpus (truncations and bit flips, W7).
 - 4096-byte sectors: the NVMe drive held no bcachefs ([the next test](real-windows-test.md#the-nvme-4k-test)).
-- A multi-device filesystem with every member present, and replicas=2 (W12).
+- replicas=2 with every member present (W12): `multi-2dev` has no replicas; the SD card's replicas=2
+  filesystem was read degraded.
 - Symlinks and special files on export.
 - bcw.exe's own passphrase prompt at a console: the script asks with PowerShell and passes the passphrase on
   stdin.
-- A mount (none exists yet, G9).
+- A mount (none exists yet, G9; WinFsp not installed).
 - Windows 10.

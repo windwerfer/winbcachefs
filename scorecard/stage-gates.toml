@@ -10,7 +10,7 @@ id = "W1"
 target = "Show the superblock of an image of any milestone version"
 status = "partial"
 phase = 1
-note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): `bcw show-super` of the current version (1.40) on SD-card partitions and the self-test images; the older milestones not yet there. Wine: equal to the oracle's on images of 1.0, 1.1, 1.9, 1.24, 1.33, 1.37 (empty) and 1.40 (corpus check, 2026-12-06)"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): self-test row v1.37-empty (show-super `erasure_coding (1.37)`, list, manifest 0 differences) and the bundle's old_version_rows = 1. Kit 2f200a4 (2026-12-16): `bcw show-super` of 1.40 on SD-card partitions and the self-test images. The older milestones 1.0 to 1.33 not yet on a real PC. Wine: equal to the oracle's on images of 1.0, 1.1, 1.9, 1.24, 1.33, 1.37 (empty) and 1.40 (corpus check, 2026-12-06)"
 
 [[item]]
 id = "W2"
@@ -38,15 +38,14 @@ id = "W5"
 target = "Read compressed files (lz4, gzip, zstd)"
 status = "partial"
 phase = 1
-note = "Wine: compress-lz4/gzip/zstd rows: extents of each codec present, every file equal; lz4 and gzip written by the corpus writer, as upstream's format panics on them (G6); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): check-bundle row compress-zstd, compressed_rows_verified = 1, 561 of 561; lz4 and gzip not yet on a real PC. Wine: compress-lz4/gzip/zstd rows: extents of each codec present, every file equal; lz4 and gzip written by the corpus writer, as upstream's format panics on them (G6)"
 
 [[item]]
 id = "W6"
 target = "Read subvolumes and snapshots"
-status = "partial"
+status = "done"
 phase = 1
-gap = "G10"
-note = "Wine and Linux (decision 2026-12-19, D6): scripts/verify.sh 1, rows snapshots and snapshots-deep made by crates/bcw-fixture: list -R, cat, export and bcw subvolumes of every subvolume and snapshot equal to the model, bcw on Linux and the oracle's fsck -n, the damaged rows refused cleanly (2026-12-20); the bundle with snapshots: check-bundle under Wine 561 of 561 (session w6-s4); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): check-bundle 561 of 561 on Windows-11-10.0.26100-SP0, snapshot_rows = 1 (row snapshots) and damaged_subvol = 3 (dangling-subvol, subvol-loop, drop-subvol), images unchanged (decision 2026-12-20: done once the bundle ran on a real PC). Follow-up: the one-time cross-check of the fixture's snapshots.img against kernel bcachefs on a Linux host that has it (D1). Wine and Linux: scripts/verify.sh 1, rows snapshots and snapshots-deep made by crates/bcw-fixture: list -R, cat, export and bcw subvolumes of every subvolume and snapshot equal to the model, bcw on Linux and the oracle's fsck -n, the damaged rows refused cleanly (2026-12-20); the bundle with snapshots: check-bundle under Wine 561 of 561 (session w6-s4)"
 
 [[item]]
 id = "W7"
@@ -54,14 +53,14 @@ target = "Refuse a future-version or hostile image cleanly"
 status = "partial"
 phase = 1
 gap = "G7"
-note = "Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 576 variants over 18 rows: 576 clean (2026-12-13); one hang under load in the first run of 2026-12-06, unreproduced (SAFE-2, G7); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): check-bundle refusal copies refused_future = 4, future_compatible_read = 1, refused_damaged = 2, damaged_subvol = 3, all as on Linux, 561 of 561; the hostile corpus not yet on a real PC. Wine: refusal rows (future versions, unknown features) refused with exit 4; hostile run of 576 variants over 18 rows: 576 clean (2026-12-13); one hang under load in the first run of 2026-12-06, unreproduced (SAFE-2, G7)"
 
 [[item]]
 id = "W8"
 target = "Open an unclean image read-only"
-status = "partial"
+status = "done"
 phase = 1
-note = "Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06); not yet on a real Windows PC"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): `test-real.ps1 -SelfTest` row unclean, 8 of 8: opened as unclean, read-only, journal read in memory, manifest 182 of 182 paths, 0 differences; check-bundle unclean_rows = 1 and images_unchanged = 9, 561 of 561. Wine: unclean row (oracle killed mid-format): opened with its journal keys overlaid in memory, equal to bcw on Linux, image bytes unchanged (2026-12-06)"
 
 [[item]]
 id = "W9"
@@ -89,7 +88,7 @@ id = "W12"
 target = "Read a multi-device filesystem"
 status = "partial"
 phase = 3
-note = "real Windows PC (docs/real-windows-results.md, kit 2f200a4, 2026-12-16): the SD card's erasure-coded filesystem (3 members, replicas 2) read from 2 of its members, degraded: `list -R` and all 36 exported files equal to dev-bulk.tsv; all members present and replicas=2 not yet there (the NVMe test is next). Wine, SD card: replicas=2 and erasure coded, also with any one member missing (2026-12-13)"
+note = "real Windows PC (docs/real-windows-results.md, kit ff671ea, 2026-12-21): self-test row multi-2dev with both members given (`members: 2, given: 2`), manifest 37 of 37, and check-bundle multi_device_rows = 1; multi-2dev has no replicas. Kit 2f200a4 (2026-12-16): the SD card's erasure-coded filesystem (3 members, replicas 2) read from 2 of its members, degraded: `list -R` and all 36 exported files equal to dev-bulk.tsv; replicas=2 with all members present not yet there (the NVMe test is next). Wine, SD card: replicas=2 and erasure coded, also with any one member missing (2026-12-13)"
 
 [[item]]
 id = "W13"
