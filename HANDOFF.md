@@ -1,3 +1,39 @@
+# HANDOFF: session docs-readmes, READMEs and dev docs brought up to date (2026-12-21)
+
+## Goal
+Brief docs-readmes: (1) the test state in `README.md`, `docs/contracts/README.md`, `scripts/real/README.txt`;
+(2) current-state docs that still put `.devcontainer/` in the repo (moved out in 88dd981). Docs only.
+
+## Result: done, gates passed, committed
+- `README.md`: status now 20 test images (`scripts/verify.sh 1`) plus the real-PC run of 2026-12-21 at ff671ea
+  (self-test 33/33, bundle 9 images 561/561, linked to `docs/real-windows-results.md`); FEAT-5 row added;
+  "snapshots and subvolumes" and "`\\.\` paths are refused" dropped from "Not there yet" (W13 linked);
+  real-PC hash evidence in "Is it safe"; the `windows-latest` jobs "have no result yet" instead of "nothing has
+  passed on Windows"; dev container at `${BCW_DEVCONTAINER:-../.devcontainer}`.
+- `docs/contracts/README.md` (index, no contract changed; status line and history row): enforcement column of
+  test-images (20 rows, the bundle, floors) and windows-semantics (manifests, `bcw subvolumes` goldens).
+- `scripts/real/README.txt`: the self-test's expected `RESULT: PASS (33 checks)`.
+- `.devcontainer/` paths: AGENTS.md (§1.1), CONTRIBUTING.md, docs/development.md, docs/real-windows-test.md,
+  docs/agents/nvme-testdrive.md, docs/agents/layout.md (tree), docs/agents/choices.md (the w6-s4 line now says
+  w6-s5 moved realdev.sh). History records untouched.
+
+## Open
+- `docs/contracts/windows-semantics.md` "Tests" still says the `names`, `casefold`, `big-dir` images do not exist
+  yet; they do. A contract, so it needs a dated decisions.md entry: left for the owner.
+
+## Verification (box)
+`source /var/tmp/bcw/env.sh; scripts/apply-patches.sh`, then `cargo clean -p xtask && cargo xtask ci &&
+cargo xtask verify && cargo xtask scorecard --check && cargo xtask roadmap --check`: all exit 0 (verify: kit harness self-test 33 of 33).
+Nothing ran on Windows or a device.
+
+## Commits
+See `git log docs-readmes`: one docs commit and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes `docs-readmes`.
+
+---
+
 # HANDOFF: session w6-s6, the 2026-12-21 real-Windows run recorded; W6 and W8 done (2026-12-21)
 
 ## Goal
@@ -63,44 +99,3 @@ Worktree `/var/tmp/ci-deps-fix/wt`, branch `ci-deps-fix` (from main 2c95d49); `b
 ## Exact next step
 Thomas pushes `ci-deps-fix`; check that the ubuntu-24.04 fixture job and the SonarCloud job are green, and close
 the four Dependabot PRs they replace.
-
----
-
-# HANDOFF: session w6-s5, D5 contract text and realdev.sh's testdrive.sh (2026-12-20)
-
-## Goal
-Brief w6-s5: carry out the owner's answers (Thomas, 2026-12-20) to the three owner questions of w6-s4: the dated D5 entry in
-`docs/agents/decisions.md`, the two contracts, `scripts/realdev.sh`'s path to `testdrive.sh`. W6 stays `partial`
-(G10), so the scorecard is unchanged.
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/w6-s5/wt`, branch `w6-s5` (from main 4484bec); `bcachefs-tools/` cloned from the main checkout's
-clone at 66f0d49 + `scripts/apply-patches.sh` (16 patches), needed by `cargo xtask verify`'s kit harness.
-- decisions.md: entry 2026-12-20 (D5 contract text; W6 stays `partial`, superseding D6's first words; realdev.sh's
-  `testdrive.sh` location).
-- test-images.md: rows `snapshots`, `snapshots-deep` and the damaged rows `dangling-subvol`, `subvol-loop`,
-  `drop-subvol`; `check … [WRITER [FIXTURE]]`, `bundle WORK ORACLE NATIVE DIR FIXTURE`, the bundle's rows; the
-  real-device rule names `testdrive.sh` outside the repository. windows-semantics.md: row "subvolumes and snapshots".
-  Both with status line and revision history row.
-- realdev.sh: `TESTDRIVE=${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh`; header comment and two messages.
-- Not changed (outside the brief): AGENTS.md, CONTRIBUTING.md, nvme-testdrive.md, real-windows-test.md and
-  development.md still say `.devcontainer/testdrive.sh` for the file in general.
-
-## Verification (box)
-- `source /var/tmp/bcw/env.sh && cargo clean -p xtask && cargo xtask ci && cargo xtask verify`: exit 0.
-- `python3 -I -m unittest discover -s scripts/corpus`: 127 tests OK.
-- `BCW_DEVCONTAINER=/workspaces/bcachefs/.devcontainer scripts/realdev.sh selftest`: `realdev: selftest ok`, exit 0.
-  Without it, in this worktree (`../.devcontainer` absent), it exits 1 with "no …/../.devcontainer/testdrive.sh
-  (set BCW_DEVCONTAINER)": fails closed. From the main checkout `../.devcontainer` is
-  `/workspaces/bcachefs/.devcontainer`.
-- shellcheck v0.10.0 `-S warning scripts/realdev.sh`: exit 0.
-- Not run: `scripts/verify.sh 1` (no Rust or corpus change), GitHub CI, real Windows, devices.
-
-## Commits
-05f5f9b (decision entry, contracts), 9e93b08 (realdev.sh), and this records commit. Uncommitted: nothing.
-
-## Exact next step
-Thomas pushes `w6-s5`. Then the real-PC bundle run (G10): `scripts/port-tests.sh bundle WORK ORACLE DIR` here, then
-on Windows `scripts/port-tests.sh check-bundle DIR RESULTS` in Git Bash; that run is what moves W6 to `done`.
-
----
