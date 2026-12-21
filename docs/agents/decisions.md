@@ -573,3 +573,25 @@ On the owner's decisions (Thomas, 2026-12-20, on NEED_MANAGER 1 to 3 of session 
    2026-12-16 says for every W row. This supersedes D6's "`done` at alpha on Wine plus Linux evidence".
 3. **`scripts/realdev.sh`** takes the whitelist from `${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh`, as
    `scripts/verify.sh` does, since `.devcontainer/` left the repository (88dd981). Nothing else in the guard changes.
+
+## 2026-12-21 (adopted, owner): the generator moves to `bcachefs-test-images`, pinned by `CORPUS`
+
+On the owner's answers (Thomas, 2026-12-21, to Q1 to Q3 and Q7 of
+[plan-shared-corpus.md](plan-shared-corpus.md), recorded by the manager in brief bti-s3):
+
+1. **Q1: amends "two oracles, corpus outside the repository, floors only rise" (2026-12-05).** What lives in the
+   separate repository `bcachefs-test-images` is the **generator** (trees, rows, image makers, the fixture, the
+   writer's build) and the **committed manifests**, not images. Images are still built on each run, outside every
+   repository. This repository pins it by commit in a `CORPUS` file at its root (the shape of `UPSTREAM`), and uses
+   the checkout at `${BCW_CORPUS:-../bcachefs-test-images}`, cloned at the pin by `scripts/corpus-fetch.sh` where it
+   is missing (CI). The committed manifest (or its sha256) takes the place of the image sha256:
+   `xtask/src/corpus_pins.rs` and `xtask/images.sha256` are not written. The two oracles and "floors only rise" are
+   unchanged. The [test-images](../contracts/test-images.md) contract follows ("Making images", "The corpus today",
+   "Storing and pinning", the goldens' place).
+2. **Q2: `bcachefs-test-images` is public, `GPL-2.0-only`.** CI fetches it without a secret.
+3. **Q3: naming.** androidbcachefs is named in `docs/agents/` and `docs/future_ideas_testing_*.md` only; the
+   contracts say "another consumer".
+4. **Q7: the fixture crate is `bc-fixture`** (binary `bc-fixture`), in `bcachefs-test-images/fixture/`; it replaces
+   `crates/bcw-fixture` (decision 2026-12-19, D1: the same tool, the same limits, now built by that repository's
+   `fixture/build.sh` against this repository's patched `bcachefs-tools/`).
+5. The stray `scripts/corpus/manifests/dev-encrypted.tsv` (no row's tree) is deleted with the other moved manifests.
