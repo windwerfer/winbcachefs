@@ -1,3 +1,47 @@
+# HANDOFF: session corpus-plan, shared test-image repository planned; testing notes split (2026-12-21)
+
+## Goal
+Brief corpus-plan: (1) `docs/agents/plan-shared-corpus.md`, the plan to move the test-image generator to
+`bcachefs-test-images` for winbcachefs and androidbcachefs (`andi`); (2) split `docs/future_ideas_testing.md`
+into `_ro.md` and `_rw.md`. Plan and docs only: no code, script, patch or `bcachefs-test-images` change.
+
+## Result: done, gates passed, committed
+- `docs/agents/plan-shared-corpus.md`: the split (what makes an image moves; what judges a reader stays), the
+  repository layout, the `bti` CLI (`--bcachefs-bin`, `--writer-bin`, `--fixture-bin`; BLOCKED, not skipped),
+  rows and profiles for both users (`smoke` default), `index.json`, manifest schema v1 (= `trees.py` today,
+  frozen) and the byte-exact projection to Android's TSV, Android's next kinds (GPT/MBR, `damaged-dirent`,
+  `symlinks`), the four-way table, pinning by a `CORPUS` file + `${BCW_CORPUS:-../bcachefs-test-images}`
+  (not a submodule), sessions S1-S5 with gates, open questions Q1-Q7 (owner) and A1-A7 (`andi`).
+- `docs/future_ideas_testing_ro.md` (raw `\\.\` paths open read-only for W13; reserved names refused by
+  `export`, exit 7) and `docs/future_ideas_testing_rw.md` (marked not planned, SAFE-1 / G14);
+  `docs/future_ideas_testing.md` removed (nothing linked to it).
+- Inspected read-only: androidbcachefs at e3d6809 (`make-test-image.sh`, `tree-manifest.py`,
+  `smoke-walk/src/manifest.rs`, its test-images contract). `bcachefs-test-images` is empty (no commit).
+
+## NEED_MANAGER
+Before S3 (S1 and S2 work only in `bcachefs-test-images` and could start once the owner opens it for them):
+1. Q1: amend the 2026-12-05 decision and `test-images.md` "Storing and pinning": generator + manifests in the
+   corpus repository and a `CORPUS` pin, instead of stored images and `xtask/images.sha256`. Recommended: yes.
+2. Q2: is `windwerfer/bcachefs-test-images` public (CI checkout without a secret)? Recommended: public, GPL-2.0.
+3. Q3: this plan names androidbcachefs (the brief asked for it), against the 2026-12-13 practice of leaving
+   other projects unnamed. Recommended: allowed in `docs/agents/` and the testing notes only.
+4. May S1 commit in `/workspaces/bcachefs/bcachefs-test-images` (branch, no push)?
+Q4-Q7 and A1-A7 (for `andi`): the plan's "Open questions".
+
+## Verification (box)
+`source /var/tmp/bcw/env.sh; scripts/apply-patches.sh` (16 patches on 66f0d49), then `cargo clean -p xtask &&
+cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check && cargo xtask roadmap --check`: all exit 0
+(verify: kit harness self-test 33 of 33). Nothing ran on Windows or a device; no image was built.
+
+## Commits
+54fab2c (plan, notes split) and this records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes `corpus-plan`, answers the NEED_MANAGER points, and passes A1-A7 to `andi`. Then session S1 of
+the plan (bootstrap `bcachefs-test-images`, no engine).
+
+---
+
 # HANDOFF: session docs-readmes, READMEs and dev docs brought up to date (2026-12-21)
 
 ## Goal
@@ -64,38 +108,3 @@ ea7c857 (results, scorecard, gaps, ROADMAP) and this records commit. Uncommitted
 Thomas pushes `w6-s6`. Next real-PC work (G10): the NVMe 4K test with replicas=2 and every member (W12, W13),
 lz4/gzip and the older milestones in the kit (W1, W5), the hostile corpus on the real PC (W7). The D1 kernel
 cross-check of `snapshots.img` needs a Linux host with kernel bcachefs.
-
----
-
-# HANDOFF: session ci-deps-fix, oracle test on libblkid 2.39.3 and Actions bumps (2026-12-20)
-
-## Goal
-Brief ci-deps-fix: (1) GitHub CI job `Fixture writer (crates/bcw-fixture), clippy and tests` failed on ubuntu-24.04:
-the oracle's `format` refuses libblkid 2.39.3 (< 2.40.1) without `-f/--force`; (2) the four open Dependabot
-GitHub Actions bumps plus a Dependabot group for `github/codeql-action*` (approved by Thomas).
-
-## Result: done, gates passed, committed
-Worktree `/var/tmp/ci-deps-fix/wt`, branch `ci-deps-fix` (from main 2c95d49); `bcachefs-tools/` built with
-`scripts/apply-patches.sh` (16 patches on 66f0d49).
-- `crates/bcw-fixture/tests/oracle.rs`: `format -q --force`. Upstream's `blkid_check` (src/wrappers/bdev.rs)
-  continues on an old libblkid only with `--force`; `--force` also skips the existing-filesystem prompt and the
-  multipath refusal, neither of which applies to the fresh file the test creates. `prepare_nvme.py` and
-  `realdev.py` pass `--force` the same way; `corpus.py` runs on ubuntu-26.04 (G17) and needs none.
-- Actions: codeql-action init/analyze v4.39.6 → v4.39.7, taiki-e/install-action v2.91.1 → v2.91.3 (audit.yml ×2,
-  sonarcloud.yml), SonarSource/sonarqube-scan-action v8.5.1 → v9.0.0 (SHAs as in the brief);
-  `.github/dependabot.yml` group `codeql-action` (pattern `github/codeql-action*`).
-
-## Verification (box)
-- `source /var/tmp/bcw/env.sh && cargo clean -p xtask && cargo xtask ci && cargo xtask verify`: exit 0.
-- `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`: 11 unit + 4 oracle tests passed. The box has libblkid
-  2.41.5, so this proves `--force` is accepted, not the 2.39.3 path; that only ubuntu-24.04 CI can show.
-- `/var/tmp/bcw/tools/actionlint`: exit 0, no output.
-- Not run: GitHub CI (the sonarqube-scan-action major bump v9 included: its first run is the test), real
-  Windows, devices.
-
-## Commits
-7a24265 (oracle test), 4848ea4 (Actions, Dependabot group), and this records commit. Uncommitted: nothing.
-
-## Exact next step
-Thomas pushes `ci-deps-fix`; check that the ubuntu-24.04 fixture job and the SonarCloud job are green, and close
-the four Dependabot PRs they replace.
