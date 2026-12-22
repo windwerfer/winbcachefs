@@ -23,6 +23,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import fakebti  # noqa: E402
 import prepare_nvme  # noqa: E402
 import realdev  # noqa: E402
 
@@ -31,7 +32,6 @@ import console  # noqa: E402
 
 sys.path.insert(0, os.path.join(corpus.HERE, "..", "real"))
 import manifest  # noqa: E402
-import trees  # noqa: E402
 
 
 def entry(kind="f", perm=0o644):
@@ -51,6 +51,11 @@ class ExitCodes(unittest.TestCase):
 
 
 class CompareGenerator(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.dict(corpus.SPECS, {"unclean": corpus.spec(unclean=True), "v1.40-plain": corpus.spec()})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def compare(self, listing, row="unclean"):
         t = corpus.Tally()
         return corpus.compare_generator(t, row, MANIFEST, listing), t
@@ -79,54 +84,6 @@ class CompareGenerator(unittest.TestCase):
     def test_a_cleanly_written_row_must_be_whole(self):
         self.assertTrue(self.compare(MANIFEST, "v1.40-plain")[0])
         self.assertFalse(self.compare({b"d0": MANIFEST[b"d0"]}, "v1.40-plain")[0])
-
-
-ORACLE = """#!/bin/sh
-# stand-in for `bcachefs list -b dirents`: files appear from the call number in $0.from on
-n=$(($(cat "$0.calls") + 1))
-echo $n > "$0.calls"
-echo 'u64s 8 type dirent 4096:1:U32_MAX len 0 ver 0  : lost+found -> 5 type dir'
-[ $n -lt "$(cat "$0.from")" ] || echo 'u64s 7 type dirent 4096:2:U32_MAX len 0 ver 0  : d0 -> 6 type dir'
-"""
-
-
-class FormatKilled(unittest.TestCase):
-    def format_killed(self, files_from, clean=0):
-        """The delays slept and the oracle's calls; @files_from is the build that has files."""
-        with tempfile.TemporaryDirectory() as d:
-            oracle = os.path.join(d, "oracle")
-            for name, text in ((oracle, ORACLE), (oracle + ".calls", "0"), (oracle + ".from", str(files_from))):
-                with open(name, "w") as f:
-                    f.write(text)
-            os.chmod(oracle, 0o755)
-            img = os.path.join(d, "x.img")
-            try:
-                # corpus's name only: subprocess sleeps too while it waits
-                with mock.patch.object(corpus, "time") as time, \
-                        mock.patch.object(corpus.superblock, "fields", return_value={"clean": clean}):
-                    corpus.format_killed(["true"], oracle, [img])
-            finally:
-                self.delays = [c.args[0] for c in time.sleep.call_args_list]
-                with open(oracle + ".calls") as f:
-                    self.calls = int(f.read())
-
-    def test_files_at_once_need_no_second_build(self):
-        self.format_killed(1)
-        self.assertEqual((self.delays, self.calls), ([corpus.KILL_AFTER], 1))
-
-    def test_an_empty_image_is_built_again_with_twice_the_delay(self):
-        self.format_killed(3)
-        self.assertEqual(self.delays, [corpus.KILL_AFTER * f for f in (1, 2, 4)])
-
-    def test_it_gives_up_after_the_last_retry(self):
-        with self.assertRaisesRegex(RuntimeError, "before it wrote a file"):
-            self.format_killed(100)
-        self.assertEqual(self.calls, corpus.KILL_RETRIES + 1)
-
-    def test_a_finished_format_is_an_error_not_a_retry(self):
-        with self.assertRaisesRegex(RuntimeError, "finished before it was killed"):
-            self.format_killed(1, clean=1)
-        self.assertEqual((len(self.delays), self.calls), (1, 0))
 
 
 STDIN = "import os, sys; sys.stdout.write('%d ' % os.fstat(0).st_mode); sys.stdout.write(sys.stdin.read())"
@@ -164,79 +121,6 @@ class WineHeap(unittest.TestCase):
         self.assertIn("WINEDEBUG=-all,warn+heap", corpus.windows("bcw.exe").cmd)
 
 
-class Manifest(unittest.TestCase):
-    def test_it_is_read_as_it_was_generated(self):
-        for kind in ("plain", "names", "empty"):
-            with tempfile.TemporaryDirectory() as d:
-                _, m = corpus.trees.gen(kind, kind, d)
-                self.assertEqual(corpus.trees.read_manifest(os.path.join(d, "manifest.tsv")), m)
-
-
-def f(data, mtime="1.000000000"):
-    """A file entry of a generated manifest."""
-    return {"kind": "f", "perm": 0o644, "size": len(data), "mtime": mtime,
-            "sha256": corpus.trees.hashlib.sha256(data).hexdigest(), "target": None}
-
-
-class Model(unittest.TestCase):
-    """trees.model: what a reader sees after the fixture ops (plan w6-snapshots section 1.3)."""
-    TREE = {b"a": f(b"A"), b"b": f(b"B"), b"d": corpus.trees.dir_entry(0o755, "2.000000000"),
-            b"d/new": f(b"N", "3.000000000")}
-
-    def model(self, *ops):
-        return corpus.trees.model(dict(self.TREE), [tuple(w.encode() for w in op.split()) for op in ops])
-
-    def test_a_snapshot_copies_its_source_as_it_was(self):
-        m = self.model("mkdir /snaps", "snapshot / /snaps/s ro", "rename /d/new /a", "unlink /b")
-        self.assertEqual((m[b"a"], m[b"snaps/s/a"], m[b"snaps/s/b"]), (self.TREE[b"d/new"], f(b"A"), f(b"B")))
-        self.assertNotIn(b"b", m)  # deleted in live, still in the snapshot
-        self.assertEqual(m[b"snaps/s/lost+found"]["perm"], 0o700)
-        self.assertNotIn(b"lost+found", m)
-
-    def test_a_change_in_a_writable_snapshot_stays_there(self):
-        m = self.model("mkdir /snaps", "snapshot / /snaps/s", "unlink /snaps/s/b", "rename /snaps/s/d/new /snaps/s/a")
-        self.assertNotIn(b"snaps/s/b", m)  # deleted in the snapshot only
-        self.assertEqual((m[b"b"], m[b"a"], m[b"snaps/s/a"]), (f(b"B"), f(b"A"), self.TREE[b"d/new"]))
-
-    def test_a_ro_snapshot_refuses_writes(self):
-        for op in ("unlink /s/a", "mkdir /s/x", "touch /s/x 644 1", "rename /s/a /s/b", "snapshot / /s/t"):
-            with self.subTest(op=op), self.assertRaisesRegex(corpus.trees.ModelError, "read-only snapshot"):
-                self.model("snapshot / /s ro", op)
-
-    def test_a_snapshot_hides_the_subvolumes_nested_in_its_source(self):
-        m = self.model("subvol /vol", "touch /vol/e 640 1500000000", "snapshot /vol /vol/snap ro",
-                       "mkdir /snaps", "snapshot / /snaps/s")
-        self.assertEqual(m[b"vol/e"]["mtime"], "1.500000000")
-        self.assertEqual(m[b"vol/snap/e"], m[b"vol/e"])
-        self.assertEqual((m[b"vol"]["kind"], m[b"vol/snap"]["perm"]), ("d", 0o755))
-        self.assertIn(b"snaps/s/d/new", m)
-        self.assertFalse([p for p in m if p.startswith(b"snaps/s/vol")], "vol is hidden in s")
-        with self.assertRaisesRegex(corpus.trees.ModelError, "no such file"):
-            self.model("subvol /vol", "snapshot / /s", "mkdir /s/vol/x")
-
-    def test_what_the_fixture_refuses_the_model_refuses(self):
-        for ops, why in ((("unlink /d",), "not a file or an empty directory"),
-                         (("subvol /v", "unlink /v"), "not a file or an empty directory"),
-                         (("mkdir /a",), "exists"),
-                         (("rename /a /d",), "not a file over a file"),
-                         (("subvol /v", "touch /v/f 644 1", "rename /a /v/f"), "not a file over a file"),
-                         (("snapshot /d /s",), "not a subvolume's root"),
-                         (("mkdir /a/x",), "not a directory"),
-                         (("frob /a",), "an unknown op")):
-            with self.subTest(ops=ops), self.assertRaisesRegex(corpus.trees.ModelError, why):
-                self.model(*ops)
-
-    def test_the_rows_hold_what_their_ops_promise(self):
-        with tempfile.TemporaryDirectory() as d:
-            _, m = corpus.generate("snapshots", d)
-        self.assertEqual([p for p in m if p.endswith(b"/b") or p.startswith(b".stage")], [b"snaps/s1/base/b"])
-        self.assertNotIn(b"snaps/s2/snaps/s1", m)
-        self.assertNotIn(b"snaps/s3/vol", m)
-        self.assertIn(b"vol/x/nested-snap/x/empty", m)
-        self.assertNotIn(b"vol/x/nested-snap/x/nested-snap", m)
-        self.assertNotEqual(m[b"base/sub/d"], m[b"snaps/s2/base/sub/d"])
-
-
 # A reader of any image: cat prints the image, export writes it to a file.
 READER = """
 import os, shutil, sys
@@ -252,6 +136,7 @@ sys.exit(int(sys.stdin.read() or 0))
 
 
 class BundleFormat(unittest.TestCase):
+    """corpus.py bundle's DIR: `bti pack` of a build (fakebti, the real bti) and bundle.json, read back."""
     ROW = "v1.40-plain"
     ASKED = ((["cat", corpus.IMGS, "x"], b""), (["list", corpus.IMGS], b"4"), (["export", corpus.IMGS, corpus.OUT], b""))
 
@@ -259,34 +144,35 @@ class BundleFormat(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.dir = d.name
-        for name, value in (("BUNDLE_ROWS", (self.ROW,)), ("REFUSALS", {"future-major": corpus.REFUSALS["future-major"]})):
-            patch = mock.patch.object(corpus, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
         self.made, self.unpacked, self.path = (os.path.join(d.name, n) for n in ("made", "unpacked", "bundle"))
-        self.row = os.path.join(self.made, self.ROW)
-        _, self.manifest = corpus.generate(self.ROW, self.row)
-        for name in (self.ROW, "future-major"):
-            with open(os.path.join(self.row, name + ".img"), "wb") as f:
-                f.write(b"image \xff " + name.encode())
+        os.makedirs(self.made)
+        fakebti.build(self.made, (self.ROW, "snapshots"))
+        self.built = corpus.Built(self.made, [self.ROW])
+        self.manifest = self.built.row(self.ROW)[1]
         self.program, answers = corpus.Program([sys.executable, "-I", "-c", READER], ":"), {}
         recorder = corpus.Recorder("native", self.program, answers)
         self.live = [self.ask(recorder, self.made, *q) for q in self.ASKED]
-        corpus.write_bundle(self.path, self.made, answers)
+        corpus.write_bundle(self.path, self.made, self.built, answers, [self.ROW, "snapshots"])
 
     def ask(self, program, work, args, key):
-        return program(args, corpus.images_of(self.ROW, os.path.join(work, self.ROW)), key, out=os.path.join(work, "out"))
+        return program(args, [os.path.join(work, self.ROW, self.ROW + ".img")], key, out=os.path.join(work, "out"))
 
     def bundle(self):
         return corpus.Bundle(self.path, self.unpacked)
 
     def test_round_trip(self):
         bundle = self.bundle()
+        self.assertEqual(bundle.rows, [self.ROW, "snapshots"])
         imgs, m = bundle.row(self.ROW)
         self.assertEqual(m, self.manifest)
-        self.assertTrue(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW)))
-        for img in (*imgs, bundle.refusal("future-major")):
-            self.assertEqual(corpus.file_sha(img), corpus.file_sha(os.path.join(self.row, os.path.basename(img))))
+        self.assertTrue(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW, "manifest.tsv")))
+        for name in ("future-major", "scrypt-huge", *corpus.DAMAGED):
+            imgs.append(bundle.changed(name))
+        for img in imgs:
+            name = os.path.basename(img)
+            self.assertEqual(corpus.file_sha(img), corpus.file_sha(os.path.join(self.made, name[:-4], name)
+                                                                   if name != self.ROW + ".img" else
+                                                                   os.path.join(self.made, self.ROW, name)))
 
     def test_the_answers_are_the_program_s(self):
         recorded = corpus.Recorded("native", self.bundle().answers)
@@ -309,7 +195,7 @@ class BundleFormat(unittest.TestCase):
             f.write(text.replace(b"0644", b"0645", 1))
         _, m = self.bundle().row(self.ROW)
         self.assertNotEqual(m, self.manifest)
-        self.assertFalse(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW)))
+        self.assertFalse(corpus.manifest_matches(self.ROW, os.path.join(self.unpacked, self.ROW, "manifest.tsv")))
 
     def test_a_changed_or_cut_image_is_refused(self):
         img = os.path.join(self.path, "future-major.img.gz")
@@ -318,9 +204,8 @@ class BundleFormat(unittest.TestCase):
         for bad in (gzip.compress(b"another image"), packed[:-9], b"no gzip"):
             with open(img, "wb") as f:
                 f.write(bad)
-            os.makedirs(os.path.join(self.unpacked, self.ROW), exist_ok=True)
             with self.assertRaises(corpus.STOPS):
-                self.bundle().refusal("future-major")
+                self.bundle().changed("future-major")
 
     def check(self):
         """corpus.py check-bundle's exit code and what it printed, with the stand-in for bcw.exe."""
@@ -337,26 +222,18 @@ class BundleFormat(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertRegex(out, "FAIL: %s: FileNotFoundError.*%s" % (re.escape(self.ROW), re.escape(name)))
 
-
-class BundleDamaged(unittest.TestCase):
-    """The snapshots row takes its damaged copies into the bundle, and check-bundle finds them there."""
-
-    def test_the_damaged_images_round_trip(self):
-        self.assertIn("snapshots", corpus.BUNDLE_ROWS)
-        with tempfile.TemporaryDirectory() as d, \
-                mock.patch.object(corpus, "BUNDLE_ROWS", ("snapshots",)), mock.patch.object(corpus, "REFUSALS", {}):
-            made, path = os.path.join(d, "made"), os.path.join(d, "bundle")
-            corpus.generate("snapshots", os.path.join(made, "snapshots"))
-            for img in corpus.images_of("snapshots", os.path.join(made, "snapshots")) + \
-                    [corpus.damaged_image(name, made) for name in corpus.DAMAGED]:
-                with open(img, "wb") as f:
-                    f.write(b"image " + os.path.basename(img).encode())
-            corpus.write_bundle(path, made, {})
-            bundle = corpus.Bundle(path, os.path.join(d, "unpacked"))
-            bundle.row("snapshots")
-            for name in corpus.DAMAGED:
-                img = bundle.damaged(name)
-                self.assertEqual(corpus.file_sha(img), corpus.file_sha(corpus.damaged_image(name, made)))
+    def test_a_bundle_is_written_only_after_every_check_passed(self):
+        with mock.patch.object(corpus, "build_images") as build, \
+                mock.patch.object(corpus, "profile_rows", lambda p: [(self.ROW, "image")]), \
+                mock.patch.object(corpus, "check_images", return_value={"images": 1}), \
+                mock.patch.object(corpus, "write_bundle") as write, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(corpus.cmd_bundle(self.made, "oracle", "native", "DIR", "fixture"), 0)
+            build.assert_called_once_with(self.made, corpus.BUNDLE, "oracle", fixture="fixture", reuse=True)
+            write.assert_called_once()
+            write.reset_mock()
+            with mock.patch.object(corpus, "report", return_value=1):
+                self.assertEqual(corpus.cmd_bundle(self.made, "oracle", "native", "DIR", "fixture"), 1)
+            write.assert_not_called()
 
 
 WITHOUT_UNIX = """
@@ -403,6 +280,72 @@ class RealdevPartitions(unittest.TestCase):
     def test_wrong_arguments(self):
         for args in (["--on"], ["--on", ""], ["--on", "nvme1,nvme1"], ["--on", "nvme1,"], ["nvme1"], ["--nvme"]):
             self.assertIsNone(realdev.options(args), args)
+
+
+class RealdevFormats(unittest.TestCase):
+    """How realdev.py formats a case's partitions, against bti's device rows (`bti list`)."""
+
+    def test_the_cases_are_bti_s_device_rows(self):
+        listed = {}
+        for line in corpus.bti_out("list", "--profile", "device-trees").decode().splitlines():
+            name, kind, rest = line.split(None, 2)
+            self.assertEqual(kind, "device")
+            listed[name] = rest
+        self.assertEqual(sorted(listed), sorted(realdev.DEVICE_ROWS))
+        for row, f in realdev.DEVICE_ROWS.items():
+            with self.subTest(row=row):
+                rest = listed[row]
+                tree = re.search(r"tree of (\S+?),? ", rest + " ")
+                self.assertEqual(tree.group(1) if tree else row, f["tree"])
+                fmt = re.search(r"format (.*?)(?:, \d+ devices)?(?: \[|  needs|$)", rest)
+                self.assertEqual(fmt.group(1).split() if fmt else [], f["fmt"])
+                devices = re.search(r", (\d+) devices", rest)
+                self.assertEqual(int(devices.group(1)) if devices else 1, f["devices"])
+                self.assertEqual("locked" in rest, f["locked"])
+                self.assertEqual("writer" in rest, f["writer"])
+
+    def test_format_cmd_puts_the_member_options_before_each_member(self):
+        self.assertEqual(realdev.format_cmd("dev-replicas-small", "bcachefs", "T", ["--force", "a", "b"]),
+                         ["bcachefs", "format", "--source=T", "--replicas=2", "--fs_size=128M", "--force",
+                          "--fs_size=128M", "a", "--fs_size=128M", "b"])
+        self.assertEqual(realdev.format_cmd("encrypted-zstd", "bcachefs", "T", ["a"]),
+                         ["bcachefs", "format", "--source=T", "--encrypted", "--no_passphrase", "--compression=zstd",
+                          "a"])
+
+    def test_checked_and_lock(self):
+        ok = subprocess.CompletedProcess([], 0, b"out", b"")
+        with mock.patch.object(realdev, "run", return_value=ok) as run:
+            realdev.lock("oracle", ["a", "b"])
+        run.assert_called_once_with(["oracle", "set-passphrase", "a", "b"], timeout=None, secret=corpus.PASSPHRASE)
+        bad = subprocess.CompletedProcess([], 3, b"said", b"why")
+        with mock.patch.object(realdev, "run", return_value=bad), \
+                self.assertRaisesRegex(RuntimeError, "(?s)oracle format exited 3.*said.*why"):
+            realdev.checked(["oracle", "format"])
+
+    def test_generate_makes_the_tree_of_bti_and_knows_the_committed_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree, m, committed = realdev.generate("encrypted-zstd", d)
+            self.assertTrue(os.path.isdir(tree))
+            self.assertTrue(committed)
+            self.assertTrue(any(e["kind"] == "f" for e in m.values()))
+            with open(os.path.join(d, "manifest.tsv"), "ab") as f:
+                f.write(b"x\tf\t0644\t0\t1.0\t-\t-\n")
+            self.assertFalse(corpus.manifest_matches("compress-zstd", os.path.join(d, "manifest.tsv")))
+
+    def test_check_extents_wants_every_pattern(self):
+        listing = subprocess.CompletedProcess([], 0, b"csum chacha20_poly1305 compress zstd", b"")
+        p = corpus.Programs(mock.Mock(return_value=listing), None, None, False)
+        with mock.patch.dict(corpus.SPECS, {"encrypted-zstd": corpus.spec(locked=True)}):
+            t = corpus.Tally()
+            self.assertTrue(realdev.check_extents(t, "encrypted-zstd", ["a"], p))
+            p.oracle.assert_called_once_with(["list", "-b", "extents", corpus.IMGS], ["a"], corpus.PASSPHRASE)
+            listing.stdout = b"csum chacha20_poly1305"
+            t = corpus.Tally()
+            self.assertFalse(realdev.check_extents(t, "encrypted-zstd", ["a"], p))
+            self.assertEqual(t.failures, ["encrypted-zstd: no key in extents shows %r" % realdev.ZSTD])
+            p.oracle.reset_mock()
+            self.assertTrue(realdev.check_extents(corpus.Tally(), "dev-plain", ["a"], p))
+            p.oracle.assert_not_called()
 
 
 class Part:
@@ -599,7 +542,7 @@ class RealManifest(unittest.TestCase):
 
     def test_a_tree_s_manifest_is_the_generator_s(self):
         with tempfile.TemporaryDirectory() as d:
-            tree, m = trees.gen("v1.40-plain", "plain", d)
+            tree, m = corpus.bti_gen("v1.40-plain", d)
             os.mkdir(os.path.join(tree, "lost+found"))
             got = manifest.of_tree(tree)
             self.assertEqual(got.keys(), m.keys())
@@ -624,7 +567,7 @@ class RealManifest(unittest.TestCase):
             out = os.path.join(d, "m.tsv")
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(manifest.main(["--bcw", bcw, "img", out]), 0)
-            m = trees.read_manifest(out)
+            m = manifest.v1.read_manifest(out)
         self.assertEqual(sorted(m), [b"d\x01 x", b"d\x01 x/f\\g", b"d\x01 x/l"])
         self.assertEqual(m[b"d\x01 x/f\\g"]["sha256"], corpus.sha(b"hello"))
         self.assertEqual((m[b"d\x01 x/l"]["target"], m[b"d\x01 x/l"]["size"]), (b"f\\g", 1))
@@ -670,11 +613,11 @@ class RealManifest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a, b = os.path.join(d, "a.tsv"), os.path.join(d, "b.tsv")
             f = manifest.entry("f", 0o644, 5, "1.0", "aa")
-            trees.write_manifest({b"x": f, b"lost+found": manifest.entry("d", 0o700, 0, "1.0")}, a)
-            trees.write_manifest({b"x": f}, b)
+            manifest.v1.write_manifest({b"x": f, b"lost+found": manifest.entry("d", 0o700, 0, "1.0")}, a)
+            manifest.v1.write_manifest({b"x": f}, b)
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 self.assertEqual(manifest.main(["compare", a, b]), 0)
-                trees.write_manifest({b"x": dict(f, size=6)}, b)
+                manifest.v1.write_manifest({b"x": dict(f, size=6)}, b)
                 self.assertEqual(manifest.main(["compare", a, b]), 1)
             self.assertIn("1 differences", out.getvalue())
 

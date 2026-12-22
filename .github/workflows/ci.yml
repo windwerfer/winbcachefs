@@ -37,6 +37,9 @@ jobs:
           components: rustfmt, clippy
       - name: fmt, clippy -D warnings, tests
         run: cargo xtask ci
+      # The pinned test-image generator (CORPUS), cloned beside the checkout: the corpus scripts' default
+      - name: The pinned bcachefs-test-images (CORPUS)
+        run: scripts/corpus-fetch.sh
       - name: Python script tests (every tracked test_*.py)
         run: python3 -I scripts/pycover.py "$RUNNER_TEMP/coverage-python.xml"
       - name: Hygiene gates
@@ -144,7 +147,6 @@ jobs:
           cache-workspaces: |
             bcachefs-tools
             crates/bcw
-            crates/bcw-fixture
             crates/rcu-model
       - name: Build
         working-directory: bcachefs-tools
@@ -155,11 +157,13 @@ jobs:
       # the Linux build is the oracle the Windows build is compared with.
       - name: Front end (crates/bcw), clippy and tests
         run: scripts/port-tests.sh bcw
-      # The fixture writer (crates/bcw-fixture), which makes subvolume and
-      # snapshot images; its image tests use the bcachefs just built.
-      - name: Fixture writer (crates/bcw-fixture), clippy and tests
+      # The fixture writer, bc-fixture of the pinned bcachefs-test-images (fixture/, CORPUS), built
+      # against our bcachefs-tools/; it makes subvolume and snapshot images, and its image tests use
+      # the bcachefs just built.
+      - name: Fixture writer (bc-fixture), build and tests
         env:
           BCW_ORACLE: ${{ github.workspace }}/bcachefs-tools/target/debug/bcachefs
+          BCW_FIXTURE_TARGET: ${{ github.workspace }}/../fixture-target
         run: scripts/port-tests.sh fixture
       # docs/development.md, The RCU
       - name: Loom models of the port's RCU (crates/rcu-model)
@@ -217,7 +221,7 @@ jobs:
       - name: Front end (crates/bcw), tests under Wine
         run: scripts/port-tests.sh bcw-wine
 
-  # The corpus differential on a deterministic subset of rows (scripts/corpus/corpus.py SUBSET,
+  # The corpus differential on a deterministic subset of rows (bcachefs-test-images' profile windi-subset,
   # docs/development.md): bcw.exe under Wine against the seeded generator, bcw on Linux and the
   # Linux build of the series. The full corpus and the hostile run stay on the box (verify.sh 1).
   port-corpus:
@@ -243,20 +247,21 @@ jobs:
           cache-workspaces: |
             bcachefs-tools
             crates/bcw
-            crates/bcw-fixture
       # Why the series' Linux bcachefs is the oracle: docs/development.md, Test images
       - name: Build the oracle
         working-directory: bcachefs-tools
         run: cargo build --release --locked --bin bcachefs
-      # The snapshots row's subvolumes and snapshots (decisions.md 2026-12-19, D7)
+      # The snapshots row's subvolumes and snapshots, and the damaged rows (decisions.md 2026-12-19, D7):
+      # bc-fixture of the pinned bcachefs-test-images (CORPUS), against our bcachefs-tools/
       - name: Build the fixture writer
-        working-directory: crates/bcw-fixture
-        run: cargo build --release --locked
+        env:
+          BCW_FIXTURE_TARGET: ${{ github.workspace }}/../fixture-target
+        run: echo "BCW_FIXTURE=$(scripts/port-tests.sh fixture)" >> "$GITHUB_ENV"
       - name: Differential on the corpus subset
         run: |
           scripts/port-tests.sh corpus --subset "$RUNNER_TEMP/corpus" \
             "$PWD/bcachefs-tools/target/release/bcachefs" "$RUNNER_TEMP/corpus-results.toml" \
-            "" "$PWD/crates/bcw-fixture/target/release/bcw-fixture"
+            "" "$BCW_FIXTURE"
       - name: Bundle the images and the Linux answers for port-windows-corpus
         run: |
           scripts/port-tests.sh bundle "$RUNNER_TEMP/corpus" \

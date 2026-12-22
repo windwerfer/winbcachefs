@@ -36,9 +36,11 @@ jobs:
             fuzz
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
-      # Why the series' Linux bcachefs formats the seeds: docs/development.md, Test images
+      # Why the series' Linux bcachefs formats the seeds: docs/development.md, Test images. seed.py takes
+      # the trees and the image maker of the pinned bcachefs-test-images (CORPUS), cloned beside the checkout.
       - name: Seed images
         run: |
+          scripts/corpus-fetch.sh
           (cd bcachefs-tools && cargo build --locked --release --bin bcachefs)
           python3 -I fuzz/seed.py bcachefs-tools/target/release/bcachefs "$RUNNER_TEMP/seeds"
       - name: Fuzz

@@ -11,6 +11,8 @@
 #        scripts/realdev.sh selftest                     the refusals; touches no device
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 TESTDRIVE=${BCW_DEVCONTAINER:-$ROOT/../.devcontainer}/testdrive.sh
 
 die() { echo "realdev: $*" >&2; exit 1; }
@@ -81,6 +83,7 @@ setup() {
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
     [[ -x "$ORACLE" ]] || die "no Linux oracle at $ORACLE (docs/development.md)"
     (cd "$ROOT/crates/bcw" && cargo build --locked)
+    use_corpus || die "no bcachefs-test-images checkout at the CORPUS pin: its bti makes the cases' trees"
     mkdir -p /var/tmp/bcw/realdev
     exec 9>/var/tmp/bcw/realdev/lock
     flock -n 9 || die "another run is using the test partitions"
@@ -99,7 +102,7 @@ case "${1:-}" in
     shift
     setup
     export WINEDEBUG=${WINEDEBUG:--all} WINEPREFIX=${WINEPREFIX:-/var/tmp/bcw/wineprefix}
-    WRITER=$("$ROOT/scripts/corpus/build-writer.sh")
+    WRITER=$(build_writer "$BCW_CORPUS")
     (cd "$ROOT/crates/bcw" && cargo build --locked --release --target x86_64-pc-windows-gnu)
     exec python3 -I "$ROOT/scripts/corpus/realdev.py" /var/tmp/bcw/realdev "$ORACLE" "$WRITER" \
         "$CARGO_TARGET_DIR/debug/bcw" "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" \

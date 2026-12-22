@@ -16,6 +16,16 @@ upstream_field() { pin_field UPSTREAM "$1"; }
 # corpus_field sha|url: that field of the bcachefs-test-images pin in CORPUS.
 corpus_field() { pin_field CORPUS "$1"; }
 
+# corpus_short: the CORPUS pin's short sha, as the reports print it.
+corpus_short() { pin_field CORPUS short; }
+
+# use_corpus: BCW_CORPUS set to the pinned bcachefs-test-images checkout (scripts/corpus-fetch.sh) and exported,
+# for the corpus scripts and their tests. Not in $(...): the export would be lost.
+use_corpus() {
+  BCW_CORPUS=$("$ROOT/scripts/corpus-fetch.sh") || return 1
+  export BCW_CORPUS
+}
+
 # build_writer CORPUS_DIR: the writer of the lz4 and gzip rows (docs/gaps.md G6), bcachefs-test-images'
 # writer/build-writer.sh at our UPSTREAM pin with our toolchain; prints the binary's path.
 build_writer() {

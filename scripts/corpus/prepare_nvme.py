@@ -25,13 +25,13 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "real")]
 import corpus  # noqa: E402
 import manifest  # noqa: E402
 import realdev  # noqa: E402
-import trees  # noqa: E402
+from bti.manifest import write_manifest  # noqa: E402
 
 MODEL = "MZVLB256HAHQ"  # as .devcontainer/testdrive.sh knows the drive
 DISK_SECTORS = 500118192  # its size in 512-byte sectors (256 GB)
 PHYSICAL_BLOCK = 4096
 SECTOR = 512
-# Each case: a corpus row, the partitions it takes, what it is for. Four partitions for the four
+# Each case: a corpus row (realdev.FORMATS), the partitions it takes, what it is for. Four partitions for the four
 # kinds the test needs, so zstd shares the encrypted one, as the corpus's encrypted-zstd row does.
 PLAN = (
     ("dev-plain", ("nvme1",), "one device, the dev-bulk tree"),
@@ -113,16 +113,16 @@ def block_size(native, devs, key):
 
 def prepare(row, devices, drive, work, oracle, native, out):
     """@row formatted on @devices and read back: its results and what failed."""
-    spec, t = corpus.SPECS[row], corpus.Tally()
+    spec, t = realdev.FORMATS[row], corpus.Tally()
     devs = [d.path for d in devices]
     d = os.path.join(work, row)
     os.makedirs(d, exist_ok=True)
-    tree, generated = corpus.generate(row, d)
-    t.check(corpus.manifest_matches(row, d), "%s: the manifest is not the committed one" % row)
-    corpus.checked(corpus.format_cmd(row, oracle, tree, ["--force"] + devs))
+    tree, generated, committed = realdev.generate(row, d)
+    t.check(committed, "%s: the manifest is not the committed one" % row)
+    realdev.checked(realdev.format_cmd(row, oracle, tree, ["--force"] + devs))
     opts = []
     if spec["locked"]:
-        corpus.lock(oracle, devs)
+        realdev.lock(oracle, devs)
         opts = ["--passphrase-file", os.path.join(d, "passphrase")]
         with open(opts[1], "wb") as f:
             f.write(corpus.PASSPHRASE)
@@ -139,7 +139,7 @@ def prepare(row, devices, drive, work, oracle, native, out):
     diffs = manifest.differences(manifest.without_lost_found(generated), got)
     t.check(not diffs, "%s: %d differences from the generator: %s" % (row, len(diffs), diffs[:5]))
     unchanged = t.check(before == after, "%s: reading changed a partition: %s, then %s" % (row, before, after))
-    trees.write_manifest(got, os.path.join(out, row + ".tsv"))
+    write_manifest(got, os.path.join(out, row + ".tsv"))
 
     res = {"partitions": [os.path.basename(p) for p in devs], "block_size": size,
            "files": sum(e["kind"] == "f" for e in got.values()), "paths": len(got), "unchanged": unchanged,
@@ -156,7 +156,7 @@ def readme(drive, results):
         "that test-real.ps1 lists as the Samsung MZVLB256 (%.1f GiB):" % (drive["bytes"] / GIB), ""]
     for row, names, what in PLAN:
         parts = ",".join(n[len("nvme"):] for n in names)
-        locked = " -Encrypted" if corpus.SPECS[row]["locked"] else ""
+        locked = " -Encrypted" if realdev.FORMATS[row]["locked"] else ""
         lines.append("  .\\test-real.ps1 -Disk N -Partition %s%s -Manifest .\\nvme\\%s.tsv" % (parts, locked, row))
         lines.append("      %s; %d paths, block size %d" % (what, results[row]["paths"], results[row]["block_size"]))
     lines += ["", "The encrypted one's passphrase is the whole string:  test-only passphrase", ""]
@@ -188,7 +188,7 @@ def main(argv, partitions=realdev.partitions, ask=input, mounts=mounted):
     print(plan_text(drive, cases))
     for (row, _, _), devices in zip(PLAN, cases):
         tree = os.path.join(work, row, "tree")
-        print("  format: " + subprocess.list2cmdline(corpus.format_cmd(row, oracle, tree, ["--force"] + [d.path for d in devices])))
+        print("  format: " + subprocess.list2cmdline(realdev.format_cmd(row, oracle, tree, ["--force"] + [d.path for d in devices])))
     if dry:
         print("dry run: nothing written")
         return 0

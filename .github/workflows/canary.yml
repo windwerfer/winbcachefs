@@ -317,7 +317,7 @@ jobs:
         timeout-minutes: 30
         working-directory: bcachefs-tools
         run: cargo build --release --locked --bin bcachefs 2>&1 | tee "$RUNNER_TEMP/oracle.log"
-      # Builds bcw and bcw.exe on master's fs/ and the SUBSET images; a difference here is a
+      # Builds bcw and bcw.exe on master's fs/ and the windi-subset images (bti, CORPUS); a difference here is a
       # read regression of its own, and the images are there for the hostile run all the same.
       - name: Differential on the corpus subset
         id: corpus

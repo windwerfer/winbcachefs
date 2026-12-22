@@ -13,11 +13,16 @@ PHASE=${1:-0}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-/var/tmp/bcachefs-windows-target}
 export GIT_PAGER=cat GIT_EDITOR=true
 cd "$ROOT"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 
 fail() { echo "verify: $*" >&2; exit 1; }
 
 cargo xtask verify --phase "$PHASE"
 cargo xtask ci
+# the pinned bcachefs-test-images checkout (CORPUS): the corpus scripts and their tests take it from BCW_CORPUS
+use_corpus || fail "no bcachefs-test-images checkout at the CORPUS pin (scripts/corpus-fetch.sh)"
+echo "verify: bcachefs-test-images $(corpus_short) at $BCW_CORPUS"
 python3 -I scripts/pycover.py "$(mktemp -t coverage-python.XXXXXX.xml)" \
   || fail "the Python script tests failed"
 # .devcontainer/ is kept outside the repository (88dd981), beside the main checkout
@@ -41,22 +46,21 @@ case "$PHASE" in
   1)
     [[ -f bcachefs-tools/Cargo.toml ]] || fail "phase 1 needs bcachefs-tools/ (scripts/apply-patches.sh)"
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
-    CORPUS=${BCW_CORPUS:-/var/tmp/bcw/images/corpus}
+    IMAGES=${BCW_IMAGES:-/var/tmp/bcw/images/corpus}
     [[ -x "$ORACLE" ]] || fail "no Linux oracle at $ORACLE (docs/development.md: build pure upstream at the pin)"
     scripts/port-tests.sh native -p bcachefs-kernel || fail "native engine tests failed"
     scripts/port-tests.sh wine || fail "engine tests or the console test under Wine failed"
     scripts/port-tests.sh bcw || fail "front end (crates/bcw) failed"
     scripts/port-tests.sh bcw-wine || fail "front end (crates/bcw) under Wine failed"
     scripts/port-tests.sh rcu || fail "the loom models of the RCU (crates/rcu-model) failed"
-    mkdir -p "$CORPUS"
-    # the lz4 and gzip rows' writer: the pin plus scripts/corpus/writer-fix.patch (G6)
-    WRITER=$(scripts/corpus/build-writer.sh) || fail "corpus writer did not build (scripts/corpus/build-writer.sh)"
-    # the snapshot rows' fixture writer (crates/bcw-fixture)
-    (cd crates/bcw-fixture && cargo build --locked --release) || fail "crates/bcw-fixture did not build"
-    FIXTURE=${CARGO_TARGET_DIR:-$PWD/crates/bcw-fixture/target}/release/bcw-fixture
-    scripts/port-tests.sh corpus "$CORPUS" "$ORACLE" scorecard/corpus-results.toml "$WRITER" "$FIXTURE" \
+    mkdir -p "$IMAGES"
+    # the lz4 and gzip rows' writer: the pin plus bcachefs-test-images' writer/writer-fix.patch (G6)
+    WRITER=$(build_writer "$BCW_CORPUS") || fail "corpus writer did not build (bcachefs-test-images writer/build-writer.sh)"
+    # the snapshot and damaged rows' fixture writer, bc-fixture, against our bcachefs-tools/
+    FIXTURE=$(build_fixture "$BCW_CORPUS" "$ORACLE") || fail "bc-fixture did not build (bcachefs-test-images fixture/build.sh)"
+    scripts/port-tests.sh corpus "$IMAGES" "$ORACLE" scorecard/corpus-results.toml "$WRITER" "$FIXTURE" \
       || fail "differential test failed (scripts/port-tests.sh corpus)"
-    python3 -I scripts/corpus/corpus.py hostile "$CORPUS" \
+    python3 -I scripts/corpus/corpus.py hostile "$IMAGES" \
         "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/hostile-results.toml \
       || fail "hostile corpus: a crash or a hang (scripts/corpus/corpus.py hostile)"
     # the floors, against the results just written

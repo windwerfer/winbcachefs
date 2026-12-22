@@ -7,7 +7,7 @@ import pty
 import sys
 import time
 
-PASSPHRASE = b"test-only passphrase"  # scripts/corpus/corpus.py PASSPHRASE, without its newline
+PASSPHRASE = b"test-only passphrase"  # bcachefs-test-images' locked rows (corpus.py PASSPHRASE), no newline
 
 
 def main(argv):

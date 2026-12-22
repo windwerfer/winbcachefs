@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-20 · **Change:** minor (snapshots rows, damaged subvolume rows, bundle; decision 2026-12-20) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-21 · **Change:** major (the generator and the manifests in bcachefs-test-images, pinned by `CORPUS`; decision 2026-12-21) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -27,9 +27,11 @@ A test passes only when the Windows output equals **both**.
   storage. Block size and bucket size follow `bcachefs format` defaults unless the row says otherwise.
 - Old versions use `bcachefs format --version=<major.minor>` (verified in the help text), for the
   milestones in [on-disk-format](on-disk-format.md).
-- The generator, the format commands and the expected-tree manifests live in this repository
-  (`scripts/corpus/corpus.py`, since 2026-12-06). Images do **not** (the hygiene gate refuses `*.img`,
-  `qcow2` and similar, and any tracked file over 5 MB).
+- The generator, the format commands, the fixture and writer builds and the expected-tree manifests live
+  in the separate repository **bcachefs-test-images**, pinned by `CORPUS` ([Storing and
+  pinning](#storing-and-pinning); in this repository from 2026-12-06 to 2026-12-21). What bcw must make of
+  each image (exit codes, messages, goldens) stays here, in `scripts/corpus/`. Images live in no
+  repository (the hygiene gate refuses `*.img`, `qcow2` and similar, and any tracked file over 5 MB).
 
 | Row | Variation |
 |---|---|
@@ -45,33 +47,39 @@ A test passes only when the Windows output equals **both**.
 | `unclean` | image captured mid-write (a copy taken while a writer runs under fault injection) |
 | `hostile-*` | truncated, bit-flipped, oversized-count and future-version variants of the rows above |
 
-## The corpus today (2026-12-06)
+## The corpus today (2026-12-21)
 
-The corpus repository is still the owner's decision, so for now **the generator and the recipe are
-the corpus**: `scripts/corpus/corpus.py` (stdlib Python 3) makes each row's tree from a fixed seed,
-writes its manifest (`manifest.tsv`: path, type, permissions, size, mtime, sha256, symlink target;
-committed as `scripts/corpus/manifests/<row>.tsv`, and `check` fails if the seed no longer makes it),
-and builds the image with the oracle's `format --source` under a work directory outside the
-repository (default `/var/tmp/bcw/images/corpus`). Images are rebuilt on every run and never
-committed; the seed makes them reproducible. Run it through `scripts/verify.sh 1`, or:
+**The generator and the recipe are the corpus.** `bti`, the stdlib Python 3 tool of the pinned
+bcachefs-test-images checkout, makes each row's tree from a fixed seed, writes its manifest
+(`manifest.tsv`, schema v1: path, type, permissions, size, mtime, sha256, symlink target; committed in
+that repository as `manifests/<tree>.tsv`, and `check` fails if the seed no longer makes it), and
+builds the image with the oracle's `format --source` (`bti build --bcachefs-bin ORACLE`) under a work
+directory outside every repository (default `/var/tmp/bcw/images/corpus`), with `WORK/index.json` saying
+what it made with which engine. Images are rebuilt on every run and never committed; the seed makes
+them reproducible. `scripts/corpus/corpus.py` runs `bti` as a program (of its library it imports only
+the manifest reader) and judges bcw. Run it through `scripts/verify.sh 1`, or:
 
 ```sh
 scripts/corpus/corpus.py check   WORK ORACLE NATIVE_BCW BCW_EXE scorecard/corpus-results.toml [WRITER [FIXTURE]]
 scripts/corpus/corpus.py hostile WORK BCW_EXE scorecard/hostile-results.toml
 ```
 
+`check` builds bti's profile `windi-full` (`--subset`: `windi-subset`) and the damaged rows. A row
+bti cannot build for want of an engine is BLOCKED, never a pass.
+
 `check` compares `bcw.exe` under Wine with (a) the generator's manifest (every path, type,
 permission, symlink target, file size and mtime, every file's sha256 through `export` and a sample
 through `cat`) and (b) the Linux oracles: `bcw` built natively on upstream's unchanged
 `os/linux_user` (its `list -R` output must be byte-identical, its `cat` hashes equal) and the pure
-upstream `bcachefs show-super` (every line above the member list identical). A `compress-*` row
-also proves the image holds extents of its algorithm (`bcachefs list -b extents`). Any difference
-fails the run.
+upstream `bcachefs show-super` (every line above the member list identical). bti's self-checks of each
+image (its `index.json`: a `compress-*` row holds extents of its algorithm in `bcachefs list -b
+extents`, `big-dir` its dirent btree nodes, `unclean` its clean bit 0, a fixture row the oracle's
+`fsck -n`) count as checks of the row. Any difference fails the run.
 
 | Row | Format | What it holds | Expected |
 |---|---|---|---|
 | `v1.40-plain` | default (1.40) | 11 files of 0 B to 1.5 MiB around block edges, nested dirs, modes 0444-0755, an empty dir, relative, absolute and dangling symlinks, a FIFO | list, data, show-super equal; export writes every file, skips the symlinks and the FIFO, each said |
-| `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip`, written by the corpus writer | text, zeros, an incompressible file | equal; lz4 (gzip) and incompressible extents present. The pure oracle's `format` panics with these codecs at 11c35f7 (`fs/data/compress.rs:506`, [G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)), so `scripts/corpus/build-writer.sh` builds the pin plus `writer-fix.patch` and `check` takes it as `WRITER`; without one the rows are BLOCKED, never passes. The pure oracle still reads and checks them |
+| `compress-lz4`, `compress-gzip` | `--compression=lz4` / `gzip`, written by the corpus writer | text, zeros, an incompressible file | equal; lz4 (gzip) and incompressible extents present. The pure oracle's `format` panics with these codecs at 11c35f7 (`fs/data/compress.rs:506`, [G6](../gaps.md#g6-image-corpus-and-the-linux-oracle)), so bcachefs-test-images' `writer/build-writer.sh` builds our pin plus its `writer-fix.patch` and `check` takes it as `WRITER`; without one the rows are BLOCKED, never passes. The pure oracle still reads and checks them |
 | `compress-zstd` | `--compression=zstd` | the same | equal; zstd and incompressible extents present |
 | `names` | default | non-UTF-8 and truncated UTF-8, `<>:"\|?*`, trailing dot and space, `CON`, `nul.txt`, `com1`, `Readme`/`README`, tab, newline, a control byte, 255 bytes, a 40-level path | list shows every name escaped and equal; `cat` by escaped name equal; `export` refuses with exit 7 and writes nothing |
 | `v1.0-empty` … `v1.37-empty` | `--version=` 1.0, 1.1, 1.9, 1.24, 1.33, 1.37, no tree | nothing: upstream's `format` refuses `--version` with `--source` ("populating … upgrades it to the current version"), and no older tools are on the box | opens read-only (root and `lost+found` made in memory, never written); list equal to Linux except `lost+found`'s mtime (the time of each open); show-super equal; image unchanged |
@@ -80,11 +88,11 @@ fails the run.
 | `big-dir` | default | 5000 entries in one directory | equal; the oracle lists them in 2 or more dirent btree nodes (10 at the pin) |
 | `multi-2dev` | two 64 MiB member files | the `v1.40-plain` tree | equal; both members given as one argument (`a.img;b.img` under Windows, `a.img:b.img` on Linux); show-super equal member by member; one member alone is refused (exit 4) |
 | `encrypted`, `encrypted-zstd`, `encrypted-big-dir` | `--encrypted --no_passphrase`, then the oracle's `set-passphrase` (decision 2026-12-13) | the trees of `v1.40-plain`, `compress-zstd` and `big-dir` | equal, the passphrase on stdin; `chacha20_poly1305` extents present; opens with `--passphrase-file`; typed at a terminal (Wine's console) it is not shown, and a wrong one is asked again; without one, with a wrong one and with a wrong file every command exits 4, and the oracle refuses too; no output holds the passphrase |
-| `snapshots`, `snapshots-deep` | default, then `crates/bcw-fixture` (FIXTURE) with the ops of `scripts/corpus/trees.py` | subvolumes, rw and ro snapshots with divergent content, a snapshot of a non-root subvolume; `snapshots-deep`: 72 chained ro snapshots | `list -R`, `cat` and `export` equal to `trees.model()` and to bcw on Linux; `bcw subvolumes` equal to `manifests/ROW.subvolumes`; the oracle's subvolume and snapshot keys present and its `fsck -n` exit 0; image unchanged. Without FIXTURE the rows are BLOCKED, never passes |
+| `snapshots`, `snapshots-deep` | default, then `bc-fixture` (FIXTURE, bcachefs-test-images `fixture/`, built against our `bcachefs-tools/`) with the ops of its `lib/bti/trees.py` | subvolumes, rw and ro snapshots with divergent content, a snapshot of a non-root subvolume; `snapshots-deep`: 72 chained ro snapshots | `list -R`, `cat` and `export` equal to `trees.model()` and to bcw on Linux; `bcw subvolumes` equal to `scripts/corpus/expect/ROW.subvolumes`; the oracle's subvolume and snapshot keys present and its `fsck -n` exit 0; image unchanged. Without FIXTURE the rows are BLOCKED, never passes |
 | `dangling-subvol`, `subvol-loop`, `drop-subvol` | copies of `snapshots` broken by FIXTURE `--damage` | a subvolume dirent to a missing subvolume; a subvolume reached twice; a dropped snapshot | each command's exit code and message as in `corpus.py`'s `DAMAGED` (a read error, exit 6, naming the directory or the loop; exit 5 for the missing name; the files beside it still read), the same for Wine and Linux; image unchanged; a failed `export` writes nothing |
 
 Refusal rows (SAFE-5) are copies of `v1.40-plain` with the superblock changed in every copy and its
-crc32c made again (`scripts/corpus/superblock.py`); `list -R`, `cat` and `export` must each exit as
+crc32c made again (bcachefs-test-images' `lib/bti/superblock.py`); `list -R`, `cat` and `export` must each exit as
 shown, Wine and Linux alike, and leave the image unchanged:
 
 | Row | Change | Expected |
@@ -100,7 +108,7 @@ Every row's image files are hashed before and after the reads: any change fails 
 SAFE-1). Manifests of more than 500 entries are committed as their sha256 (`<row>.sha256`).
 
 `hostile` copies every built image (the first member, for a multi-device row) and truncates it (8 lengths) or flips bits in blocks that hold
-data (24 seeded variants of 1, 4 or 32 bits), then runs `list -R` and `export`: each must exit 0
+data (24 seeded variants of 1, 4 or 32 bits, listed by `bti mutate --list`), then runs `list -R` and `export`: each must exit 0
 or with one of bcw's error codes, within 120 s.
 
 Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
@@ -112,15 +120,17 @@ floor lowered from the previous commit, fails).
 The oracles run on Linux only. `corpus.py bundle WORK ORACLE NATIVE DIR FIXTURE` takes them along: it runs `check`'s
 comparisons with bcw on Linux in the place of `bcw.exe`, records every answer it gets, and writes DIR only if
 all of them pass. `corpus.py check-bundle DIR EXE RESULTS` runs the same comparisons with `bcw.exe` and the
-recorded answers. Rows: the CI subset (with `snapshots`), `unclean`, `snapshots`' damaged copies, every refusal row and the output
-limit. Passphrases typed at a
+recorded answers. Rows: bti's profile `windi-bundle` (the CI subset with `snapshots`, `unclean`, `snapshots`' damaged
+copies, every refusal row) and the output limit. The image half of DIR is `bti pack`'s; `bundle.json` is ours. Passphrases typed at a
 terminal are left out. Not in git: CI hands the bundle from job to job as an artifact.
 
 | File | Holds |
 |---|---|
-| `<image>.img.gz` | each member image, and each refusal image as changed, gzipped |
+| `<image>.img.gz` | each member image, and each refusal and damaged image as changed, gzipped |
 | `<row>.tsv` | the row's manifest |
+| `index.json` | `bti pack`'s index: each row's images, flags, base row and self-checks |
 | `bundle.json`, `images` | image file name -> sha256 of the unpacked image |
+| `bundle.json`, `order` | the rows in bti's list order |
 | `bundle.json`, `answers` | question -> answer. The question is a JSON list: `oracle` or `native`, the arguments (`{imgs}` and `{out}` for paths), the image file names, the passphrase line. The answer: `returncode`, `stdout` and `stderr` (latin-1), `sha` (stdout's sha256), `files` (what `export` wrote: escaped path -> sha256). `stdout` is null for a file that `cat` wrote |
 
 A row fails if an image is not the recorded one, before or after the reads, if its manifest is not the committed one, if a
@@ -140,9 +150,10 @@ The SD card is the correctness drive: every case runs on it, and only its result
 drive (decision 2026-12-14, [how it works](../agents/nvme-testdrive.md)) is for speed and TRIM tests; a case
 runs there only with `--on nvme1,...`. Its trimmed blocks need not read as zeros: no test may assume zeros.
 
-`scripts/realdev.sh run` formats each case of `corpus.py`'s `DEVICE_ROWS` on real partitions and then
+`scripts/realdev.sh run` formats each case of `realdev.py`'s `DEVICE_ROWS` on real partitions and then
 compares `bcw.exe` under Wine, reading the device, exactly as `check` does for an image. The trees are
-`dev-bulk` (the plain shapes plus 44 MiB in larger files) and the corpus' own compression trees.
+`dev-bulk` (the plain shapes plus 44 MiB in larger files) and the corpus' own compression trees, made by
+`bti gen` (bcachefs-test-images' device rows: trees only, bti never touches a device).
 
 | Case | Partitions | Proves it is what it says |
 |---|---|---|
@@ -180,14 +191,23 @@ the same three functions.
 
 ## Storing and pinning
 
-- Images and manifests live in a **separate corpus repository** (name to be chosen by the
-  owner), never in this one. This repository pins it by commit in
-  `xtask/src/corpus_pins.rs` (to be written) and verifies every file against a committed
-  `xtask/images.sha256`.
-- `cargo xtask corpus` fetches into `images/` (gitignored). Tests that need images are behind a
-  cargo feature, and with the feature on a missing corpus **fails** with the fetch command; it does
-  not skip silently.
-- Moving a pin: change the commit, regenerate the manifest, review its diff, re-run, raise floors.
+Decision 2026-12-21 (amends 2026-12-05):
+
+- The **generator** (trees, rows, image makers, hostile variants, the fixture, the writer's build) and the
+  **committed manifests** live in the separate public repository **bcachefs-test-images**
+  (`GPL-2.0-only`), which another consumer shares. Images live in no repository: each run builds them.
+- `CORPUS` at the root pins it by commit (`sha`, `short`, `date`, `url`, the shape of `UPSTREAM`); `cargo
+  xtask verify` fails on a missing or malformed pin. The checkout is `${BCW_CORPUS:-../bcachefs-test-images}`.
+  `scripts/corpus-fetch.sh` clones it at the pin where it is missing (CI) and **fails** on a checkout at
+  another commit or with changes (`BCW_CORPUS_UNPINNED=1` takes it anyway and says so); nothing skips
+  silently.
+- The committed manifest (or its sha256) takes the place of an image sha256: an image is right when its
+  tree's manifest is the committed one and its reads are right. Image bytes are not reproducible
+  (times, UUIDs), so no image hash is pinned.
+- What bcw must make of an image stays here: `corpus.py`'s exit codes, messages and reader
+  expectations, and the goldens in `scripts/corpus/expect/`.
+- Moving a pin: change `CORPUS`, run `scripts/verify.sh 1`, review the manifests' diff in that
+  repository, raise floors if counts grew.
 
 ## Floors
 
@@ -216,3 +236,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-14 | minor | The bundle: the images with the Linux programs' recorded answers, for a run on Windows (decision 2026-12-14) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
 | 2026-12-20 | minor | `snapshots` and `snapshots-deep` through the fixture writer, the damaged subvolume rows, FIXTURE in `check` and `bundle`, `testdrive.sh` outside the repository (decision 2026-12-20) |
+| 2026-12-21 | major | Generator, manifests, fixture and writer build move to bcachefs-test-images, pinned by `CORPUS`; goldens to `scripts/corpus/expect/`; manifest in place of an image hash (decision 2026-12-21) |

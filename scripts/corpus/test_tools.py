@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-"""Unit tests of superblock.py, scripts/winvm/qmp.py, scripts/real/harness/pty.py, fuzz/seed.py and
-trees.py's ops files: synthetic superblocks, a stand-in QMP server and oracle; no device, no
-format, no VM.
+"""Unit tests of scripts/winvm/qmp.py, scripts/real/harness/pty.py and fuzz/seed.py: synthetic superblocks
+(bcachefs-test-images' superblock.py, whose own tests are there), a stand-in QMP server and oracle; no device,
+no format, no VM.
 
 usage: python3 -I scripts/corpus/test_tools.py
 """
@@ -25,8 +25,6 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # python3 -I leaves it out
 
-import superblock as sb  # noqa: E402
-import trees  # noqa: E402
 
 sys.path.insert(0, os.path.join(HERE, "..", "winvm"))
 import qmp  # noqa: E402
@@ -41,6 +39,7 @@ def load(rel, name):
 
 harness_pty = load("../real/harness/pty.py", "harness_pty")  # not "pty": that is the standard module
 seed = load("../../fuzz/seed.py", "fuzz_seed")
+sb = seed.superblock  # bcachefs-test-images' superblock.py, as seed.py takes it
 
 COPIES = [8, 2048]  # sectors: the copies at 4 KiB and at 1 MiB
 SB_SIZE = (1 << 20) + 4096
@@ -62,106 +61,6 @@ def sb_bytes(crypt=True, csum=sb.CSUM_CRC32C_NONZERO, nr=2):
         struct.pack_into("<II", d, o + sb.SB_FIELDS + 16, 2, sb.SB_FIELD_CRYPT if crypt else 3)
         struct.pack_into("<I", d, o, sb.checksum(d, o))
     return d
-
-
-class SuperblockFile(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.img = os.path.join(self.dir.name, "sb.img")
-
-    def write(self, d):
-        with open(self.img, "wb") as f:
-            f.write(d)
-
-    def read(self):
-        with open(self.img, "rb") as f:
-            return f.read()
-
-    def assert_each_copy(self, check):
-        d = self.read()
-        for o in (s * 512 for s in COPIES):
-            self.assertEqual(struct.unpack_from("<I", d, o)[0], sb.checksum(d, o))
-            self.assertEqual(d[o + 4:o + sb.SB_VERSION], bytes(12))
-            check(d, o)
-
-    def test_crc32c_is_castagnoli(self):
-        self.assertEqual(sb.crc32c(b"123456789"), 0xE3069283)
-        self.assertEqual(sb.crc32c(b""), 0)
-
-    def test_the_layout_and_the_fields(self):
-        d = sb_bytes()
-        self.assertEqual(sb.offsets(d), [4096, 1 << 20])
-        self.assertEqual(sb.length(d, 4096), sb.SB_FIELDS + 32)
-        self.assertEqual(sb.csum_type(d, 4096), sb.CSUM_CRC32C_NONZERO)
-        self.write(d)
-        self.assertEqual(sb.fields(self.img), {"version": 1044, "version_min": 1044, "clean": 1,
-                                               "features": 0, "features_hi": 0})
-
-    def test_a_layout_of_no_copies_is_refused(self):
-        for nr in (0, 62):
-            with self.assertRaisesRegex(ValueError, "lists %d copies" % nr):
-                sb.offsets(sb_bytes(nr=nr))
-
-    def test_set_version_rewrites_every_copy(self):
-        self.write(sb_bytes())
-        sb.set_version(self.img, 1, 40)
-        self.assert_each_copy(lambda d, o: self.assertEqual(
-            struct.unpack_from("<HH", d, o + sb.SB_VERSION), (1 << 10 | 40,) * 2))
-
-    def test_set_version_incompat_keeps_the_low_flags(self):
-        self.write(sb_bytes())
-        sb.set_version_incompat(self.img, 1, 33)
-        v = 1 << 10 | 33
-        self.assert_each_copy(lambda d, o: self.assertEqual(
-            struct.unpack_from("<Q", d, o + sb.SB_FLAGS5)[0], 0x1234 | v << 32 | v << 48))
-        self.assertEqual(sb.fields(self.img)["version"], v)
-
-    def test_clear_clean_leaves_the_checksum_type(self):
-        self.write(sb_bytes())
-        sb.clear_clean(self.img)
-        self.assert_each_copy(lambda d, o: self.assertEqual(
-            struct.unpack_from("<Q", d, o + sb.SB_FLAGS0)[0], sb.CSUM_CRC32C_NONZERO << 2))
-        self.assertEqual(sb.fields(self.img)["clean"], 0)
-
-    def test_set_feature_in_either_word(self):
-        self.write(sb_bytes())
-        sb.set_feature(self.img, 3)
-        sb.set_feature(self.img, 70)
-        f = sb.fields(self.img)
-        self.assertEqual((f["features"], f["features_hi"]), (1 << 3, 1 << 6))
-        self.assert_each_copy(lambda d, o: None)
-
-    def test_set_scrypt_n_finds_the_crypt_field(self):
-        self.write(sb_bytes())
-        sb.set_scrypt_n(self.img, 14)
-        self.assert_each_copy(lambda d, o: self.assertEqual(
-            struct.unpack_from("<H", d, o + sb.SB_FIELDS + 16 + sb.CRYPT_KDF_FLAGS)[0], 14))
-
-    def test_no_crypt_field_is_refused_and_nothing_is_written(self):
-        d = sb_bytes(crypt=False)
-        self.write(d)
-        with self.assertRaisesRegex(ValueError, "no crypt field in the superblock at 4096"):
-            sb.set_scrypt_n(self.img, 14)
-        self.assertEqual(self.read(), d)
-
-    def test_a_field_of_length_zero_ends_the_search(self):
-        d = sb_bytes(crypt=False)
-        for o in (s * 512 for s in COPIES):
-            struct.pack_into("<I", d, o + sb.SB_FIELDS, 0)
-            struct.pack_into("<I", d, o, sb.checksum(d, o))
-        self.write(d)
-        with self.assertRaisesRegex(ValueError, "no crypt field"):
-            sb.set_scrypt_n(self.img, 14)
-
-    def test_a_bad_checksum_or_another_type_is_refused(self):
-        bad = sb_bytes()
-        bad[(1 << 20) + 600] ^= 1  # inside the second copy
-        for d in (bad, sb_bytes(csum=2)):
-            self.write(d)
-            with self.assertRaisesRegex(ValueError, "not a crc32c one this can rewrite"):
-                sb.clear_clean(self.img)
-            self.assertEqual(self.read(), d)
 
 
 class FakeQemu:
@@ -338,38 +237,6 @@ class Seed(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(seed.main([]), 2)
         self.assertIn("Seed images for the fuzz targets", out.getvalue())
-
-
-# crates/bcw-fixture's ops (crates/bcw-fixture/src/ops.rs): verb -> argument counts
-FIXTURE_ARITY = {"subvol": (1,), "mkdir": (1,), "unlink": (1,), "rename": (2,), "touch": (3,), "snapshot": (2, 3)}
-
-
-class OpsFile(unittest.TestCase):
-    def ops(self, row):
-        with tempfile.TemporaryDirectory() as d:
-            trees.gen(row, row, d, row)
-            with open(os.path.join(d, "ops.txt")) as f:
-                return [line.split(" ") for line in f.read().splitlines()]
-
-    def test_every_line_is_an_op_the_fixture_takes(self):
-        for row in trees.OPS:
-            for words in self.ops(row):
-                with self.subTest(row=row, op=words):
-                    self.assertIn(len(words) - 1, FIXTURE_ARITY[words[0]])
-                    paths = words[1:2] if words[0] == "touch" else [w for w in words[1:] if w != "ro"]
-                    self.assertTrue(all(w.startswith("/") for w in paths))
-                    self.assertTrue(all(c.isprintable() and not c.isspace() for w in words for c in w))
-                    if words[0] == "snapshot" and len(words) == 4:
-                        self.assertEqual(words[3], "ro")
-
-    def test_the_deep_row_chains_its_snapshots(self):
-        snaps = [w for w in self.ops("snapshots-deep") if w[0] == "snapshot"]
-        self.assertEqual(len(snaps), trees.DEEP_SNAPSHOTS)
-        self.assertGreaterEqual(trees.DEEP_SNAPSHOTS, 70)  # 2 IDs each: past the 128-ID bitmap
-        self.assertEqual(snaps[-1], ["snapshot", "/", "/snaps/g%02d" % trees.DEEP_SNAPSHOTS, "ro"])
-
-    def test_a_name_with_a_space_or_a_backslash_is_escaped(self):
-        self.assertEqual(trees.ops_text([(b"mkdir", b"/a b\\c")]), "mkdir /a\\x20b\\x5cc\n")
 
 
 if __name__ == "__main__":

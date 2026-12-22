@@ -6,19 +6,22 @@
 #        scripts/port-tests.sh wine                  the engine's tests and the console test under Wine
 #        scripts/port-tests.sh bcw                   crates/bcw on Linux, clippy and tests
 #        scripts/port-tests.sh bcw-wine              crates/bcw's tests under Wine
-#        scripts/port-tests.sh fixture               crates/bcw-fixture on Linux, clippy and tests; its
-#                                                    image tests run with BCW_ORACLE (a bcachefs binary)
+#        scripts/port-tests.sh fixture               bc-fixture (bcachefs-test-images fixture/) built against
+#                                                    our bcachefs-tools/, its path printed; with BCW_ORACLE
+#                                                    (a bcachefs binary) its tests run too
 #        scripts/port-tests.sh windows TARGET        both of these without the console test; in Git
 #                                                    Bash on Windows, or under Wine
 #        scripts/port-tests.sh rcu                   crates/rcu-model, clippy and the loom models
 #        scripts/port-tests.sh corpus [--subset] DIR ORACLE RESULTS [WRITER [FIXTURE]]
 #                                                    build bcw and bcw.exe, then corpus.py check;
-#                                                    FIXTURE is a built bcw-fixture, WRITER may be ""
-#        scripts/port-tests.sh bundle WORK ORACLE DIR      build bcw and bcw-fixture, then corpus.py bundle
+#                                                    FIXTURE is a built bc-fixture, WRITER may be ""
+#        scripts/port-tests.sh bundle WORK ORACLE DIR      build bcw and bc-fixture, then corpus.py bundle
 #        scripts/port-tests.sh check-bundle DIR RESULTS    build bcw.exe, then corpus.py check-bundle;
 #                                                    in Git Bash on Windows, or under Wine
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 WINDOWS=x86_64-pc-windows-gnu
 CORPUS=$ROOT/scripts/corpus/corpus.py
 BCW_TARGET=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}
@@ -65,7 +68,10 @@ case "$mode" in
     ;;
   bcw) lint_and_test bcw ;;
   bcw-wine) bcw_tests "$WINDOWS" ;;
-  fixture) lint_and_test bcw-fixture ;;
+  fixture)
+    use_corpus
+    build_fixture "$BCW_CORPUS" "${BCW_ORACLE:-}"
+    ;;
   windows)
     [[ $# -eq 1 ]] || usage
     engine_tests "$1"
@@ -79,19 +85,21 @@ case "$mode" in
     dir=$1 oracle=$2 results=$3
     shift 3
     (cd "$ROOT/crates/bcw" && cargo build --locked && cargo build --locked --release --target "$WINDOWS")
+    use_corpus
     "$PYTHON" -I "$CORPUS" check "${subset[@]}" "$dir" "$oracle" \
       "$BCW_TARGET/debug/bcw" "$BCW_TARGET/$WINDOWS/release/bcw.exe" "$results" "$@"
     ;;
   bundle)
     [[ $# -eq 3 ]] || usage
     (cd "$ROOT/crates/bcw" && cargo build --locked)
-    (cd "$ROOT/crates/bcw-fixture" && cargo build --locked --release)
-    "$PYTHON" -I "$CORPUS" bundle "$1" "$2" "$BCW_TARGET/debug/bcw" "$3" \
-      "${CARGO_TARGET_DIR:-$ROOT/crates/bcw-fixture/target}/release/bcw-fixture"
+    use_corpus
+    fixture=$(build_fixture "$BCW_CORPUS")
+    "$PYTHON" -I "$CORPUS" bundle "$1" "$2" "$BCW_TARGET/debug/bcw" "$3" "$fixture"
     ;;
   check-bundle)
     [[ $# -eq 2 ]] || usage
     (cd "$ROOT/crates/bcw" && cargo build --locked --release --target "$WINDOWS")
+    use_corpus
     "$PYTHON" -I "$CORPUS" check-bundle "$1" "$BCW_TARGET/$WINDOWS/release/bcw.exe" "$2"
     ;;
   *) usage ;;

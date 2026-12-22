@@ -1,10 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 # corpus.py check-bundle on real Windows: from the snapshot `clean`, boot the Windows 11 test VM, copy in
-# bcw.exe (windows-gnu, release, built here), the corpus scripts, the pinned embeddable Python and the
-# bundle, run the checks in the guest, copy the counts out, then type passphrases at bcw.exe's prompt in a
-# real Windows console (console.py, gaps G11), stop the VM. The non-ASCII passphrase's image is the bundle's
-# encrypted.img under console.py's UMLAUT, set by the Linux oracle ($BCW_ORACLE, as scripts/verify.sh has it).
+# bcw.exe (windows-gnu, release, built here), corpus.py with expect/ and the pinned bcachefs-test-images' lib/bti/
+# and manifests/ (CORPUS), the pinned embeddable Python and the bundle, run the checks in the guest, copy the
+# counts out, then type passphrases at bcw.exe's prompt in a real Windows console (console.py, gaps G11), stop
+# the VM. The non-ASCII passphrase's image is the bundle's encrypted.img under console.py's UMLAUT, set by the
+# Linux oracle ($BCW_ORACLE, as scripts/verify.sh has it).
 # usage: scripts/winvm/corpus.sh BUNDLE RESULTS
 #   BUNDLE   a directory made by `scripts/port-tests.sh bundle`, or CI's corpus-bundle artifact
 #   RESULTS  the counts (TOML), as corpus.py writes them; all the run printed goes to RESULTS.log
@@ -22,6 +23,8 @@ bundle=$1 results=$2
 [[ -f "$bundle/bundle.json" ]] || die "$bundle: no bundle.json (scripts/port-tests.sh bundle makes one)"
 running && die "the VM is running; scripts/winvm/stop.sh first (this run starts from the snapshot clean)"
 [[ -x "$ORACLE" ]] || die "no Linux oracle at $ORACLE (docs/development.md)"
+# corpus.py in the guest reads the pinned bcachefs-test-images' manifests/ and lib/bti/ (manifest.py), copied beside it
+corpus=$("$ROOT/scripts/corpus-fetch.sh") || die "no bcachefs-test-images checkout at the CORPUS pin"
 check_lock python-embed
 python_zip=$(lock_path python-embed)
 
@@ -41,7 +44,8 @@ trap 'rm -rf "$unpacked"; "$WINVM/stop.sh"' EXIT
 
 vm_ssh "mkdir $GUEST\\corpus $GUEST\\bundle"
 "$WINVM/copy-in.sh" "$python_zip" "$EXE" "$GUEST_SCP/"
-"$WINVM/copy-in.sh" "$ROOT"/scripts/corpus/{corpus,superblock,trees}.py "$ROOT/scripts/corpus/manifests" "$GUEST_SCP/corpus/"
+"$WINVM/copy-in.sh" "$ROOT/scripts/corpus/corpus.py" "$ROOT/scripts/corpus/expect" "$corpus/lib/bti" "$corpus/manifests" \
+  "$GUEST_SCP/corpus/"
 "$WINVM/copy-in.sh" "$bundle"/* "$GUEST_SCP/bundle/"
 "$WINVM/copy-in.sh" "$unpacked/encrypted.img" "$unpacked/umlaut.img" "$GUEST_SCP/"
 vm_ssh "powershell -NoProfile -Command \"Expand-Archive -LiteralPath $GUEST\\$(basename "$python_zip") -DestinationPath $GUEST\\python\""

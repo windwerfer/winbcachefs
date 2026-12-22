@@ -10,6 +10,8 @@
 #   DIR     what scripts/realdev.sh prepare-nvme wrote (manifests, README.txt), into the kit's nvme\
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 WINDOWS=x86_64-pc-windows-gnu
 EXE=${CARGO_TARGET_DIR:-$ROOT/crates/bcw/target}/$WINDOWS/release/bcw.exe
 ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
@@ -27,6 +29,7 @@ if [[ "${1:-}" == --manifests ]]; then
 fi
 [[ $# -ge 1 && $# -le 2 ]] || die "usage: scripts/real/kit.sh [--manifests DIR] OUT [BUNDLE]"
 out=$1 bundle=${2:-}
+use_corpus || die "no bcachefs-test-images checkout at the CORPUS pin (scripts/corpus-fetch.sh)"
 commit=$(git -C "$ROOT" rev-parse --short HEAD)
 [[ -z "$(git -C "$ROOT" status --porcelain)" ]] || commit=$commit-dirty
 work=$(mktemp -d)
@@ -51,7 +54,8 @@ kit=$work/winbcachefs-real-kit-$commit
 mkdir -p "$kit/selftest" "$kit/linux"
 cp "$EXE" "$ROOT/scripts/real/test-real.ps1" "$ROOT/scripts/real/README.txt" "$ROOT/LICENSE" \
   "$ROOT/docs/real-windows-test.md" "$kit/"
-cp "$ROOT/scripts/real/manifest.sh" "$ROOT/scripts/real/manifest.py" "$ROOT/scripts/corpus/trees.py" "$kit/linux/"
+cp "$ROOT/scripts/real/manifest.sh" "$ROOT/scripts/real/manifest.py" "$kit/linux/"
+cp -r "$BCW_CORPUS/lib/bti" "$kit/linux/"  # manifest.py's schema v1 (bti/manifest.py), the package whole
 for row in "${SELFTEST[@]}"; do
   while read -r img; do
     gzip -dc "$img" >"$kit/selftest/$(basename "$img" .gz)"

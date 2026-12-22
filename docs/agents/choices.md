@@ -112,3 +112,14 @@ Entry shape:
   (default `../.devcontainer`, beside the main checkout, where 88dd981 moved it) and skips them, saying so, when the
   directory is not there (a worktree elsewhere). `scripts/realdev.sh` then still looked in `$ROOT/.devcontainer/`;
   w6-s5 moved it to the same `$BCW_DEVCONTAINER` on the owner's answer (decision 2026-12-20).
+- 2026-12-21, session bti-s3 (S3 of plan-shared-corpus): `corpus.py` counts each of bti's self-checks in
+  `index.json` as one check (they were the oracle's `list -b`/`fsck -n` checks before), so the totals rise by
+  the one check bti adds, the unclean row's state. `check` asks bti for the damaged rows by `--row` as well,
+  since the profile `windi-subset` has none and `check --subset` checked them before. `BCW_CORPUS` now names
+  the bcachefs-test-images checkout, so `scripts/verify.sh`'s image directory is `BCW_IMAGES`. CI clones the
+  pin beside the checkout with `scripts/corpus-fetch.sh` (the scripts' default path), not with
+  `actions/checkout`. `fuzz/seed.py` imports bti's `build`, `superblock` and `trees` from the checkout's
+  `lib/`: it makes images, it judges no reader. `realdev.py` keeps its cases' format arguments, member
+  counts and extent patterns (bti lists device rows only as text). SonarCloud's e10 (`trees.py`'s chmods) is
+  dropped with the file. The unit tests run the real `bti` (`list`, `gen`, `mutate`, `pack`) and fake only
+  what `bti build` leaves (`scripts/corpus/fakebti.py`).

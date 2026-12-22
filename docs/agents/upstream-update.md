@@ -88,7 +88,8 @@ iteration, error matching). Mirror what upstream's own commands (`src/commands/*
 git -C bcachefs-tools worktree add --detach /var/tmp/upd/upstream $NEW
 (cd /var/tmp/upd/upstream && RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/upd/oracle-target cargo build --release)
 git -C bcachefs-tools worktree add --detach /var/tmp/upd/writer $NEW
-git -C /var/tmp/upd/writer apply "$PWD/scripts/corpus/writer-fix.patch"   # G6; still needed if it applies
+export BCW_CORPUS=$(scripts/corpus-fetch.sh)                     # the pinned bcachefs-test-images (CORPUS)
+git -C /var/tmp/upd/writer apply "$BCW_CORPUS/writer/writer-fix.patch"   # G6; still needed if it applies
 (cd /var/tmp/upd/writer && RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/upd/writer-target \
    cargo build --release --bin bcachefs)
 ORACLE=/var/tmp/upd/oracle-target/release/bcachefs WRITER=/var/tmp/upd/writer-target/release/bcachefs
@@ -106,15 +107,16 @@ A hostile hang whose last line is `wine: Unhandled page fault on read access to 
 ([upstream-trial.md](upstream-trial.md), 2026-12-17). Measure it against main's bcw.exe as the trial did
 (`corpus.hostile_one()` in a loop, both executables interleaved); do not rerun rows until it comes out clean.
 
-After step 5, `scripts/corpus/build-writer.sh` and `scripts/verify.sh 1` build the same oracle and writer from
-`UPSTREAM` themselves.
+After step 5, `build_writer` (`scripts/lib.sh`) and `scripts/verify.sh 1` build the same oracle and writer from
+`UPSTREAM` themselves; `scripts/verify.sh 1` also builds `bc-fixture` against the new `bcachefs-tools/`. A fix the
+writer patch or the fixture needs is made in bcachefs-test-images, then `CORPUS` moves to it.
 
 ## 5. The format, then the pin
 
 ```sh
 grep -n "pub const MIN\|pub const CURRENT" bcachefs-tools/fs/format.rs
 sed -n '/pub enum MetadataVersion/,/^}/p' bcachefs-tools/fs/format.rs | tail -3
-git -C bcachefs-tools diff $OLD $NEW -- fs/format.rs                 # struct Sb's fields: superblock.py, fuzz/
+git -C bcachefs-tools diff $OLD $NEW -- fs/format.rs                 # struct Sb's fields: bti's superblock.py, fuzz/
 ```
 
 A new `CURRENT` or `MIN` changes the [on-disk contract](../contracts/on-disk-format.md), the corpus (a new

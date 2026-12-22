@@ -8,10 +8,10 @@
   manifest.py --bundle BUNDLE ROW OUT  ROW of a corpus bundle as bcw on Linux read it there (its recorded answers)
   manifest.py compare WANT GOT         two manifests, as test-real.ps1 compares them; exit 1 if they differ
 
-OUT is the corpus's manifest format (scripts/corpus/trees.py): one line per path, tab-separated: path, kind,
-permissions, size, mtime, sha256, symlink target; bytes outside printable ASCII as \\xHH. lost+found at the top
-is left out. Nothing here writes to DIR or SOURCE: a tree is only read, on a mount that is read-only so that
-not even an access time changes; bcw opens SOURCE read-only. Passphrase options for --bcw go after it:
+OUT is the corpus's manifest format (schema v1, bcachefs-test-images' lib/bti/manifest.py): one line per path,
+tab-separated: path, kind, permissions, size, mtime, sha256, symlink target; bytes outside printable ASCII as
+\\xHH. lost+found at the top is left out. Nothing here writes to DIR or SOURCE: a tree is only read, on a mount
+that is read-only so that not even an access time changes; bcw opens SOURCE read-only. Passphrase options for --bcw go after it:
 --passphrase-file FILE.
 """
 
@@ -24,8 +24,11 @@ import sys
 
 sys.dont_write_bytecode = True  # nothing left behind in the kit's folder
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "..", "corpus")]
-import trees  # noqa: E402
+# bti's manifest.py (schema v1): in the kit, lib/bti/ is copied beside this file (scripts/real/kit.sh); here it
+# is the pinned bcachefs-test-images checkout's (scripts/corpus-fetch.sh)
+CHECKOUT = os.environ.get("BCW_CORPUS") or os.path.join(HERE, "..", "..", "..", "bcachefs-test-images")
+sys.path[:0] = [HERE if os.path.isdir(os.path.join(HERE, "bti")) else os.path.join(CHECKOUT, "lib")]
+from bti import manifest as v1  # noqa: E402
 
 LOST_FOUND = b"lost+found"
 BLOCK = 1 << 20
@@ -75,7 +78,7 @@ def of_tree(tree):
         for name in dirnames + filenames:
             full = os.path.join(dirpath, name)
             st = os.lstat(full)
-            k = trees.kind_of(st.st_mode)
+            k = v1.kind_of(st.st_mode)
             e = entry(k, st.st_mode & 0o7777, st.st_size, "%d.%09d" % divmod(st.st_mtime_ns, 10**9))
             if k == "f":
                 e["sha256"] = file_sha(full)
@@ -93,8 +96,8 @@ def parse_listing(text):
         target = None
         if kind == "l":
             rest, t = rest.rsplit(" -> ", 1)
-            target = trees.unesc(t)
-        out[trees.unesc(rest)] = entry(kind, int(perm, 8), int(size), mtime, target=target)
+            target = v1.unesc(t)
+        out[v1.unesc(rest)] = entry(kind, int(perm, 8), int(size), mtime, target=target)
     return out
 
 
@@ -122,7 +125,7 @@ def of_bcw(bcw, source, opts):
     out = without_lost_found(parse_listing(r.stdout))
     for p, e in out.items():
         if e["kind"] == "f":
-            e["sha256"] = bcw_sha(bcw, opts, source, trees.esc(p))  # bcw takes \xHH for any byte
+            e["sha256"] = bcw_sha(bcw, opts, source, v1.esc(p))  # bcw takes \xHH for any byte
     return out
 
 
@@ -144,22 +147,22 @@ def of_answers(bundle, row):
     out = without_lost_found(parse_listing(listing["stdout"].encode("latin-1")))
     for p, e in out.items():
         if e["kind"] == "f":
-            if trees.esc(p) not in export["files"]:
-                raise RuntimeError("%s: %s was listed but not exported" % (row, trees.esc(p)))
-            e["sha256"] = export["files"][trees.esc(p)]
+            if v1.esc(p) not in export["files"]:
+                raise RuntimeError("%s: %s was listed but not exported" % (row, v1.esc(p)))
+            e["sha256"] = export["files"][v1.esc(p)]
     return out
 
 
 def differences(want, got):
     """What differs, as test-real.ps1 counts it: every path, kind, mode and symlink target; size and mtime
     of files and symlinks; a file's sha256. A directory's size and mtime are the host's, not compared."""
-    diffs = ["missing on Windows: %s" % trees.esc(p) for p in sorted(set(want) - set(got))]
-    diffs += ["only on Windows: %s" % trees.esc(p) for p in sorted(set(got) - set(want))]
+    diffs = ["missing on Windows: %s" % v1.esc(p) for p in sorted(set(want) - set(got))]
+    diffs += ["only on Windows: %s" % v1.esc(p) for p in sorted(set(got) - set(want))]
     for p in sorted(set(want) & set(got)):
         w, g = want[p], got[p]
         fields = ["kind", "perm", "target"] + (["size", "mtime"] if w["kind"] in "fl" else []) + \
             (["sha256"] if w["kind"] == "f" else [])
-        diffs += ["%s: %s %r, Windows %r" % (trees.esc(p), f, w[f], g[f]) for f in fields if w[f] != g[f]]
+        diffs += ["%s: %s %r, Windows %r" % (v1.esc(p), f, w[f], g[f]) for f in fields if w[f] != g[f]]
     return diffs
 
 
@@ -169,7 +172,7 @@ def without_lost_found(m):
 
 def main(argv):
     if len(argv) == 3 and argv[0] == "compare":
-        want, got = (without_lost_found(trees.read_manifest(f)) for f in argv[1:])
+        want, got = (without_lost_found(v1.read_manifest(f)) for f in argv[1:])
         diffs = differences(want, got)
         print("compare: %d paths, %d differences" % (len(want), len(diffs)))
         for d in diffs[:DIFFS_SHOWN]:
@@ -191,7 +194,7 @@ def main(argv):
     else:
         print(__doc__, file=sys.stderr)
         return 2
-    trees.write_manifest(m, out)
+    v1.write_manifest(m, out)
     files = sum(e["kind"] == "f" for e in m.values())
     print("manifest: %d paths, %d files, %d bytes in files -> %s"
           % (len(m), files, sum(e["size"] for e in m.values() if e["kind"] == "f"), out))

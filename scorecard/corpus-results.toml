@@ -20,5 +20,5 @@ refused_future = 4
 future_compatible_read = 1
 refused_damaged = 2
 output_limited = 1
-checks = 26403
-passes = 26403
+checks = 26404
+passes = 26404

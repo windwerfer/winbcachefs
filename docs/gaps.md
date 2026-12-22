@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-21 · **Change:** minor (G6, G10: the bundle ran on a real PC; W6 and W8 done) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-21 · **Change:** minor (G6: the generator moved to bcachefs-test-images, pinned by CORPUS) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -181,7 +181,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; speed (G16).
 - **Subvolumes (2026-12-20, W6 S3):** `bcw subvolumes <image>` lists every subvolume and snapshot
   (ID, flags, parents, path), the offline `bcachefs subvolume list`; its output is pinned by the
-  corpus goldens `scripts/corpus/manifests/{snapshots,snapshots-deep}.subvolumes`.
+  corpus goldens `scripts/corpus/expect/{snapshots,snapshots-deep}.subvolumes` (in `manifests/` until 2026-12-21).
 - **Impact:** the alpha gate's W1–W5 can now be measured.
 
 ### G6. Image corpus and the Linux oracle
@@ -198,13 +198,20 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `os/linux_user/compress.rs` gives lz4 and deflate a workspace of 0 bytes, `init_features` makes a
   `Mempool::with_size(1, 0)`, and `Mempool::is_made()` is `size != 0`, so the pool never counts as
   made and the first compressed write derefs it. Way around it: the rows are *written* by a second
-  Linux build, the pin plus `scripts/corpus/writer-fix.patch` (`size.max(1)`, two lines), built by
-  `scripts/corpus/build-writer.sh`; the pure oracle still reads them (`list -b extents` shows 19 lz4
+  Linux build, the pin plus `writer-fix.patch` (`size.max(1)`, two lines), built by
+  `writer/build-writer.sh` (both in bcachefs-test-images since 2026-12-21); the pure oracle still reads them (`list -b extents` shows 19 lz4
   and 16 gzip extents plus incompressible ones) and its `show-super` is compared as for every row.
   Result: **5 images, 260 checks, 260 passes** (W5 for all three codecs). The upstream bug stays an
   issue candidate, to raise with results when the owner opens contact (AGENTS.md §7).
-- **Manifests committed** (`scripts/corpus/manifests/<row>.tsv`): `check` fails when the seed no
-  longer makes the committed tree (umask and FIFO mtime pinned for that).
+- **Manifests committed** (bcachefs-test-images `manifests/<tree>.tsv`; here until 2026-12-21): `check` fails when
+  the seed no longer makes the committed tree (umask and FIFO mtime pinned for that).
+- **The generator in its own repository (2026-12-21, session bti-s3; decision 2026-12-21):** trees, rows, image
+  makers, hostile variants, the fixture (now `bc-fixture`) and the writer's build moved to bcachefs-test-images,
+  pinned by `CORPUS` and fetched by `scripts/corpus-fetch.sh`; another consumer shares it.
+  `scripts/corpus/corpus.py` keeps the checks: it runs `bti build`/`bti pack`/`bti mutate` and reads `index.json`;
+  its goldens are in `scripts/corpus/expect/`. bti's self-checks (extents, dirent nodes, the unclean state, `fsck
+  -n`) are now counted from `index.json`. Open: CI clones the public repository, so `CORPUS` must name a commit
+  that is pushed there.
 - **Oracle note:** the pure upstream binary cannot read file data offline (`data read` is an ioctl
   on a mount, and FUSE is not available here), so the data oracle is `bcw` built natively on
   upstream's unchanged `os/linux_user`; `show-super` is compared with the pure binary.
@@ -215,9 +222,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   refusal rows ([test-images](contracts/test-images.md)). Every image is hashed before and after
   the reads. Result: **15 images, 10466 checks, 10466 passes**, 6 refusal rows as expected.
 - **Rows `snapshots` and `snapshots-deep` (W6 S2, 2026-12-20):** `format --source` makes no
-  subvolume, and upstream's `subvolume create` needs a mount, so `crates/bcw-fixture` (Linux only,
-  image files only; decisions.md 2026-12-19, D1) adds them after format with the ops of
-  `scripts/corpus/trees.py`. The expected manifest is `trees.model()`, written from bcachefs' rules,
+  subvolume, and upstream's `subvolume create` needs a mount, so the fixture writer (then `crates/bcw-fixture`,
+  since 2026-12-21 bcachefs-test-images' `bc-fixture`; Linux only, image files only; decisions.md 2026-12-19, D1)
+  adds them after format with the ops of `trees.py`. The expected manifest is `trees.model()`, written from bcachefs' rules,
   not from fs/: a snapshot copies its source, and a subvolume's dirent shows only in the subvolume it
   was made in, so a snapshot hides what was nested in its source. Each row also needs the pure
   oracle's `list -b subvolumes`/`snapshots` keys (`btree_keys=`) and its `fsck -n` to exit 0.

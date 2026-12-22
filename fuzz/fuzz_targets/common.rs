@@ -90,7 +90,7 @@ fn bcw(args: &[&std::ffi::OsStr]) -> i32 {
     bcw::run(&args, &mut std::io::sink(), &mut std::io::sink())
 }
 
-// struct bch_sb, as scripts/corpus/superblock.py names it
+// struct bch_sb, as bcachefs-test-images' lib/bti/superblock.py names it (CORPUS)
 const SB_VERSION: usize = 16;
 const SB_U64S: usize = 124;
 const SB_FLAGS0: usize = 144;
@@ -112,8 +112,8 @@ fn crc32c(data: &[u8]) -> u32 {
     !crc
 }
 
-/// A superblock's crc32c_nonzero checksum made again (scripts/corpus/superblock.py's
-/// layout), so a mutation is judged by validate() and not only by the
+/// A superblock's crc32c_nonzero checksum made again (bcachefs-test-images'
+/// lib/bti/superblock.py layout), so a mutation is judged by validate() and not only by the
 /// checksum - which would send every read to the backup copy. Left alone if
 /// its checksum type isn't crc32c_nonzero or its length runs past @sb.
 fn fix_sb_checksum(sb: &mut [u8]) {

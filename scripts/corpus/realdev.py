@@ -4,8 +4,9 @@
 
   realdev.py WORK ORACLE WRITER NATIVE EXE RESULTS [--full-hash] [--on NAME,...] [CASE]...
 
-Run it through scripts/realdev.sh run. Each case of corpus.DEVICE_ROWS: ORACLE (WRITER for lz4)
-formats the case's partitions, ERASING them, and sets the passphrase of a locked case; then EXE
+Run it through scripts/realdev.sh run. Each case of DEVICE_ROWS: ORACLE (WRITER for lz4) formats the
+case's partitions with its tree (`bti gen` of bcachefs-test-images, the device rows of its `bti list`),
+ERASING them, and sets the passphrase of a locked case; then EXE
 (bcw.exe under Wine) reads them and is compared as corpus.py compares an image. From then on nothing
 may write: each partition's kernel write counter and the sha256 of its first and last GiB, and with
 --full-hash of all of it, must be the same before and after the reads. A partition is named by
@@ -31,6 +32,40 @@ REALDEV = os.path.join(HERE, "..", "realdev.sh")
 GIB = 1 << 30
 # The partitions of a case by how many it needs: the small one alone, the two equal ones, all.
 PARTITIONS = {1: ["4"], 2: ["2", "3"], 3: ["2", "3", "4"]}
+
+
+def F(fmt=(), tree="dev-bulk", devices=1, writer=False, locked=False, fmt_dev=(), extents=()):
+    """How a case formats its partitions, which bti cannot do (it writes image files only): format
+    arguments (@fmt_dev before each partition), the tree (bti's row whose tree and manifest it takes), the
+    partitions it needs, whether the writer formats it, whether it is locked with corpus.PASSPHRASE, and
+    the patterns the oracle's `list -b extents` must show, else the case tests nothing."""
+    return dict(fmt=list(fmt), tree=tree, devices=devices, writer=writer, locked=locked, fmt_dev=list(fmt_dev),
+                extents=list(extents))
+
+
+# format's own passphrase options leave the tree out (docs/gaps.md G11): lock() adds the passphrase.
+ENCRYPTED = ["--encrypted", "--no_passphrase"]
+CHACHA20 = rb"csum chacha20_poly1305"
+ZSTD = rb"compress zstd\b"
+
+# The cases, each a device row of bcachefs-test-images (`bti gen ROW` makes its tree).
+DEVICE_ROWS = {
+    "dev-plain": F(),
+    "dev-zstd": F(["--compression=zstd"], tree="compress-zstd", extents=[ZSTD]),
+    "dev-lz4": F(["--compression=lz4"], writer=True, tree="compress-lz4", extents=[rb"compress lz4\b"]),
+    **{"dev-" + c: F(["--data_checksum=" + c, "--metadata_checksum=" + c], extents=[rb"csum %s\b" % c.encode()])
+       for c in ("crc32c", "crc64", "xxhash")},
+    # format writes most file data once on big members (docs/gaps.md G12): the small one has both copies
+    "dev-replicas": F(["--replicas=2"], devices=2),
+    "dev-replicas-small": F(["--replicas=2"], devices=2, fmt_dev=["--fs_size=128M"], extents=[rb"durability: 2\b"]),
+    "dev-ec": F(["--replicas=2", "--erasure_code"], devices=3, extents=[rb"stripe_ptr: "]),
+    "dev-encrypted-nopass": F(ENCRYPTED, extents=[CHACHA20]),
+    "dev-encrypted": F(ENCRYPTED, extents=[CHACHA20], locked=True),
+}
+# ... and prepare_nvme.py's case, the image row encrypted-zstd on the NVMe drive
+FORMATS = {**DEVICE_ROWS, "encrypted-zstd": F(ENCRYPTED + ["--compression=zstd"], tree="compress-zstd", locked=True,
+                                              extents=[CHACHA20, ZSTD])}
+corpus.SPECS.update({row: corpus.spec(devices=f["devices"], locked=f["locked"]) for row, f in FORMATS.items()})
 
 # What the oracle's `list -b inodes -m nodes`
 NODES = {"dev-replicas": rb"durability: 2\b"}
@@ -95,9 +130,45 @@ def partitions(n, on):
     return [Device(p) for p in r.stdout.decode().split()]
 
 
+def format_cmd(row, bcachefs, tree, targets):
+    f = FORMATS[row]
+    devs = [a for t in targets for a in f["fmt_dev"] + [t]]
+    return [bcachefs, "format", "--source=" + tree] + f["fmt"] + devs
+
+
+def checked(cmd, secret=b""):
+    """@cmd's stdout; a failure is an error that holds all it said."""
+    r = run(cmd, timeout=None, secret=secret)
+    if r.returncode:
+        raise RuntimeError("%s exited %d\n--- stdout\n%s--- stderr\n%s" % (
+            subprocess.list2cmdline(cmd), r.returncode, r.stdout.decode(errors="replace"),
+            r.stderr.decode(errors="replace")))
+    return r.stdout
+
+
+def lock(oracle, targets):
+    """corpus.PASSPHRASE set on a filesystem formatted with its key in the clear."""
+    checked([oracle, "set-passphrase"] + targets, secret=corpus.PASSPHRASE)
+
+
+def generate(row, d):
+    """@row's tree and manifest in @d (`bti gen`), and whether the manifest is the committed one."""
+    tree, m = corpus.bti_gen(row, d)
+    return tree, m, corpus.manifest_matches(FORMATS[row]["tree"], os.path.join(d, "manifest.tsv"))
+
+
+def check_extents(t, row, devs, p):
+    """The extents the case is named for are there."""
+    good, extents = True, FORMATS[row]["extents"]
+    listed = p.oracle(["list", "-b", "extents", IMGS], devs, corpus.secret(row)).stdout if extents else b""
+    for want in extents:
+        good &= t.check(re.search(want, listed) is not None, "%s: no key in extents shows %r" % (row, want))
+    return good
+
+
 def check_evidence(t, row, devs, p):
     """The filesystem really has what the case is named for."""
-    corpus.check_extents(t, row, devs, p)
+    check_extents(t, row, devs, p)
     if row in NODES:
         r = p.oracle(["list", "-b", "inodes", "-m", "nodes", IMGS], devs)
         t.check(re.search(NODES[row], r.stdout) is not None, "%s: no btree node shows %r" % (row, NODES[row]))
@@ -133,27 +204,27 @@ def check_degraded(t, row, devs, m, p):
             got += right
             bulk += right and f.startswith(b"bulk/")
         counts.append(got)
-    if corpus.SPECS[row]["extents"]:
+    if FORMATS[row]["extents"]:
         t.check(bulk, "%s: no large file read with a member left out" % row)
     return counts
 
 
 def run_case(row, work, oracle, writer, native, exe, full, on):
-    spec, t, p = corpus.SPECS[row], corpus.Tally(), corpus.programs(oracle, native, exe)
+    spec, t, p = DEVICE_ROWS[row], corpus.Tally(), corpus.programs(oracle, native, exe)
     devices = partitions(spec["devices"], on)
     devs = [d.path for d in devices]
     d = os.path.join(work, row)
     os.makedirs(d, exist_ok=True)
-    tree, m = corpus.generate(row, d)
-    t.check(corpus.manifest_matches(row, d), "%s: the manifest is not the committed one" % row)
-    cmd = corpus.format_cmd(row, writer if spec["writer"] else oracle, tree, ["--force"] + devs)
+    tree, m, committed = generate(row, d)
+    t.check(committed, "%s: the manifest is not the committed one" % row)
+    cmd = format_cmd(row, writer if spec["writer"] else oracle, tree, ["--force"] + devs)
     res = {"partitions": [os.path.basename(dev) for dev in devs], "files": sum(e["kind"] == "f" for e in m.values()),
            "bytes": sum(e["size"] for e in m.values() if e["kind"] == "f")}
 
     start = time.monotonic()
-    corpus.checked(cmd)
+    checked(cmd)
     if spec["locked"]:
-        corpus.lock(oracle, devs)
+        lock(oracle, devs)
     for dev in devices:
         dev.settle()
     res["format_seconds"] = round(time.monotonic() - start)
@@ -198,7 +269,7 @@ def record(path, row, res):
     with open(path + ".new", "w") as f:
         f.write("# Written by scripts/corpus/realdev.py (scripts/realdev.sh run); do not edit.\n"
                 "# bcw.exe under Wine on real partitions: no evidence about Windows itself (W13).\n")
-        for name in corpus.DEVICE_ROWS:
+        for name in DEVICE_ROWS:
             if name in cases:
                 f.write("\n[%s]\n" % name)
                 f.writelines("%s = %s\n" % (k, toml(v)) for k, v in cases[name].items())
@@ -216,7 +287,7 @@ def options(args):
             on = next(args, "").split(",")
             if "" in on or len(set(on)) < len(on):
                 return None
-        elif a in corpus.DEVICE_ROWS:
+        elif a in DEVICE_ROWS:
             cases.append(a)
         else:
             return None
@@ -226,12 +297,12 @@ def options(args):
 def main(argv):
     opts = options(argv[6:])
     if len(argv) < 6 or opts is None:
-        print(__doc__ + "\ncases: " + " ".join(corpus.DEVICE_ROWS))
+        print(__doc__ + "\ncases: " + " ".join(DEVICE_ROWS))
         return 2
     full, on, cases = opts
     work, oracle, writer, native, exe, results = argv[:6]
     failed = False
-    for row in cases or corpus.DEVICE_ROWS:
+    for row in cases or DEVICE_ROWS:
         try:
             res, failures = run_case(row, work, oracle, writer, native, exe, full, on)
         except (RuntimeError, subprocess.TimeoutExpired) as e:

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 //! bcw stays a reader: its sources call none of fs/'s namespace writes or
 //! commits, and open nothing read-write. The fixture writer, which does, is
-//! crates/bcw-fixture.
+//! bc-fixture in bcachefs-test-images (fixture/, pinned by CORPUS).
 
 const SOURCES: [(&str, &str); 4] = [
     ("engine.rs", include_str!("../src/engine.rs")),

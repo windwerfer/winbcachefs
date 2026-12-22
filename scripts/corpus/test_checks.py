@@ -21,8 +21,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import fakebti  # noqa: E402
 from test_hostile import damaged_reply  # noqa: E402
-from corpus import IMGS, PASSPHRASE, SPECS, Answer, Exit, esc, unesc  # noqa: E402
+from corpus import PASSPHRASE, SPECS, Answer, Exit, esc, unesc  # noqa: E402
 
 ROWS = ("v1.40-plain", "compress-zstd", "names", "v1.37-empty", "casefold", "multi-2dev", "encrypted")
 GOOD = {"images": 7, "list_match": 7, "hash_match": 7, "show_super_match": 7, "refused_correctly": 1,
@@ -30,18 +31,6 @@ GOOD = {"images": 7, "list_match": 7, "hash_match": 7, "show_super_match": 7, "r
         "unclean_rows": 0, "casefold_rows": 1, "big_dir_rows": 0, "multi_device_rows": 1, "encrypted_rows": 1,
         "snapshot_rows": 0, "damaged_subvol": 0, "refused_future": 4, "future_compatible_read": 1,
         "refused_damaged": 2, "output_limited": 1}
-# The oracle's `list -b` lines of a built snapshots and snapshots-deep row (the series at 66f0d49)
-ORACLE_KEYS = {
-    "subvolumes": b"""\
-u64s 11 type subvolume 0:1:0 len 0 ver 0  : root 4096 snapshot id 4294967286 creation_parent 0 fs_parent 0 live
-u64s 11 type subvolume 0:2:0 len 0 ver 0  : root 4096 snapshot id 4294967294 creation_parent 1 fs_parent 1 ro snapshot live
-u64s 11 type subvolume 0:3:0 len 0 ver 0  : root 4096 snapshot id 4294967292 creation_parent 1 fs_parent 1 snapshot live
-u64s 11 type subvolume 0:5:0 len 0 ver 0  : root 2147483662 snapshot id 4294967289 creation_parent 4 fs_parent 4 ro snapshot live
-""",
-    "snapshots": b"""\
-u64s 13 type snapshot 0:4294967290:0 len 0 ver 0  : parent          0 children 4294967289 4294967288 subvol 0 tree 2 depth 0 skiplist 0 0 0 live
-u64s 13 type snapshot 0:4294967151:0 len 0 ver 0  : parent 4294967153 children          0          0 subvol 1 tree 1 depth 72 skiplist 4294967161 4294967253 4294967275 live
-"""}
 
 
 def snapshot_failures(t):
@@ -54,37 +43,14 @@ def answer(code, out=b"", err=b"", files=None, sha=None):
 
 
 class World:
-    """The images of @work: rows (path -> row, manifest) and refusal images (path -> name). Each
-    program answers as bcw or the oracle would; @flaw(who, args, imgs, answer) may change an answer."""
+    """The images `bti build` left in @work (fakebti.build): each program answers as bcw or the oracle
+    would; @flaw(who, args, imgs, answer) may change an answer."""
     def __init__(self, work):
         self.work, self.images, self.flaw = work, {}, None
 
-    # the source of images, as corpus.Built
-    def row(self, row):
-        d = os.path.join(self.work, row)
-        os.makedirs(d, exist_ok=True)
-        _, m = corpus.generate(row, d)
-        imgs = corpus.images_of(row, d)
-        for i, img in enumerate(imgs):
-            with open(img, "wb") as f:
-                f.write(b"%s member %d" % (row.encode(), i))
-            self.images[img] = (row, m)
-        return imgs, m
-
-    def refusal(self, name):
-        img = corpus.refusal_image(name, self.work)
-        os.makedirs(os.path.dirname(img), exist_ok=True)
-        with open(img, "wb") as f:
-            f.write(name.encode())
-        self.images[img] = name
-        return img
-
-    def damaged(self, name):
-        img = os.path.join(self.work, "snapshots", name + ".img")
-        with open(img, "wb") as f:
-            f.write(name.encode())
-        self.images[img] = ("damaged", name)
-        return img
+    def build(self, rows, **kw):
+        self.images = fakebti.build(self.work, rows, **kw)
+        return corpus.Built(self.work, list(rows))
 
     def programs(self, console=False):
         return corpus.Programs(*(Prog(self, who) for who in ("oracle", "native", "windows")), console)
@@ -95,12 +61,12 @@ class World:
 
     def reply(self, who, args, imgs, key, places):
         what = self.images[imgs[0]]
-        if isinstance(what, str):
-            _, _, code, msg, _ = corpus.REFUSALS[what]
+        if what in corpus.REFUSALS:
+            code, msg, _ = corpus.REFUSALS[what]
             return answer(code, b"" if code else b"read", msg.replace(b"\\", b""))
-        if what[0] == "damaged":
-            return damaged_reply(what[1], args)
-        row, m = what
+        if what in corpus.DAMAGED:
+            return damaged_reply(what, args)
+        row, m = what, corpus.read_manifest(os.path.join(self.work, what, "manifest.tsv"))
         if "--max-output" in args:
             return answer(Exit.TOO_BIG, err=b"over the output limit")
         if SPECS[row]["locked"]:
@@ -111,12 +77,8 @@ class World:
             return answer(0, corpus.subvolumes_golden(row))
         if args[0] == "show-super":
             return self.show_super(who, imgs)
-        if who == "oracle" and args[0] == "fsck":
-            return answer(0, b"clean shutdown complete")
-        if who == "oracle" and args[:2] == ["list", "-b"] and args[2] in ORACLE_KEYS:
-            return answer(0, ORACLE_KEYS[args[2]])
         if who == "oracle":
-            return answer(0, b" ".join(re.sub(rb"\\b", b"", e) for e in SPECS[row]["extents"]))
+            return answer(0)
         if args[:2] == ["list", "-R"]:
             return answer(0, listing(m, who if SPECS[row]["empty"] else "any"))
         if args[0] == "export":
@@ -177,10 +139,11 @@ class CheckImages(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.world = World(self.dir.name)
 
-    def run_checks(self, rows=ROWS):
+    def run_checks(self, rows=ROWS, blocked_ok=True, **kw):
         t = corpus.Tally()
+        built = self.world.build(rows, **kw)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            counts = corpus.check_images(t, rows, self.world, self.world.programs(), self.dir.name)
+            counts = corpus.check_images(t, built, self.world.programs(), self.dir.name, blocked_ok)
         return t, counts, out.getvalue()
 
     def assert_counts(self, counts, **changed):
@@ -196,7 +159,13 @@ class CheckImages(unittest.TestCase):
         self.assertIn("output-limit   ok\n", out)
         self.assertIn("scrypt-huge    refused ok\n", out)
 
-    def test_the_snapshot_rows_pass_with_their_keys_and_fsck(self):
+    def test_bti_s_self_checks_are_checks(self):
+        t, counts, _ = self.run_checks(rows=("compress-zstd",))
+        bare, _, _ = self.run_checks(rows=("compress-zstd",), checks={"compress-zstd": {}})
+        self.assertEqual(t.checks, bare.checks + 1)
+        self.assertEqual(counts["compressed_rows_verified"], 1)
+
+    def test_the_snapshot_rows_pass_with_their_self_checks(self):
         t, counts, out = self.run_checks(rows=("snapshots", "snapshots-deep"))
         self.assertEqual(snapshot_failures(t), [])
         self.assertEqual((counts["images"], counts["snapshot_rows"], counts["list_match"]), (2, 2, 2))
@@ -209,22 +178,23 @@ class CheckImages(unittest.TestCase):
         self.assertEqual(counts["damaged_subvol"], 0)
         self.assertNotIn("damaged", out)
 
-    def test_a_snapshot_row_fsck_rejects_fails(self):
-        def flaw(who, args, imgs, a):
-            return answer(1, err=b"subvolume points to missing snapshot") if args[0] == "fsck" else a
-        self.world.flaw = flaw
-        t, counts, _ = self.run_checks(rows=("snapshots",))
+    def test_a_failed_self_check_fails_the_row(self):
+        checks = dict(fakebti.ROWS["snapshots"][3], **{"fsck -n": False})
+        t, counts, _ = self.run_checks(rows=("snapshots",), checks={"snapshots": checks})
         self.assertEqual(counts["snapshot_rows"], 0)
-        self.assertEqual(len(snapshot_failures(t)), 1)
-        self.assertTrue(snapshot_failures(t)[0].startswith("snapshots: the oracle's fsck -n exited 1: "), t.failures)
+        self.assertEqual(snapshot_failures(t), ["snapshots: bti's self-check fsck -n: False"])
 
-    def test_a_snapshot_row_without_its_keys_fails(self):
-        def flaw(who, args, imgs, a):
-            return answer(0, a.stdout.replace(b"tree 2", b"tree 1")) if args[:3] == ["list", "-b", "snapshots"] else a
-        self.world.flaw = flaw
-        t, counts, _ = self.run_checks(rows=("snapshots",))
-        self.assertEqual(counts["snapshot_rows"], 0)
-        self.assertEqual(snapshot_failures(t), ["snapshots: no key in snapshots shows %r" % rb" tree 2 depth 0 "])
+    def test_too_few_dirent_nodes_fail_the_big_dir_row(self):
+        for got, rows in ((3, 1), (1, 0)):
+            checks = {"big-dir": {"dirent btree nodes": {"min": 2, "got": got}}}
+            t, counts, _ = self.run_checks(rows=("big-dir",), checks=checks)
+            self.assertEqual(counts["big_dir_rows"], rows)
+            self.assertEqual(snapshot_failures(t), [] if rows else [
+                "big-dir: bti's self-check dirent btree nodes: {'got': 1, 'min': 2}"])
+
+    def test_an_image_built_without_self_checks_fails(self):
+        t, counts, _ = self.run_checks(rows=("v1.40-plain",), checks={"v1.40-plain": None})
+        self.assertEqual(t.failures, ["v1.40-plain: no self-checks in index.json (built with --no-self-check)"])
 
     def test_a_snapshot_row_unlike_its_subvolumes_golden_fails(self):
         def flaw(who, args, imgs, a):
@@ -235,7 +205,7 @@ class CheckImages(unittest.TestCase):
         self.assertEqual(counts["snapshot_rows"], 0)
         self.assertEqual(len(snapshot_failures(t)), 1, t.failures)
         self.assertTrue(snapshot_failures(t)[0].startswith(
-            "snapshots: bcw subvolumes: exit 0 (native 0), not manifests/snapshots.subvolumes: "), t.failures)
+            "snapshots: bcw subvolumes: exit 0 (native 0), not expect/snapshots.subvolumes: "), t.failures)
 
     def flawed(self, flaw, **changed):
         self.world.flaw = flaw
@@ -256,7 +226,7 @@ class CheckImages(unittest.TestCase):
 
     def test_a_listing_unlike_linux_s(self):
         def flaw(who, args, imgs, a):
-            if who == "windows" and args[:2] == ["list", "-R"] and self.world.images[imgs[0]][0] == "casefold":
+            if who == "windows" and args[:2] == ["list", "-R"] and self.world.images[imgs[0]] == "casefold":
                 a.stdout += b"f 644 1 1.0 extra\n"
             return a
         failures = self.flawed(flaw, list_match=6, casefold_rows=0)
@@ -265,7 +235,7 @@ class CheckImages(unittest.TestCase):
 
     def test_a_read_that_writes_the_image(self):
         def flaw(who, args, imgs, a):
-            if who == "native" and args[:2] == ["list", "-R"] and self.world.images[imgs[0]][0] == "compress-zstd":
+            if who == "native" and args[:2] == ["list", "-R"] and self.world.images[imgs[0]] == "compress-zstd":
                 with open(imgs[0], "ab") as f:
                     f.write(b"!")
             return a
@@ -288,24 +258,37 @@ class CheckImages(unittest.TestCase):
             return a
         self.assertEqual(self.flawed(flaw, encrypted_rows=0), ["encrypted: the passphrase was printed"])
 
-    def test_a_row_that_cannot_be_built_fails_alone(self):
-        real = self.world.row
-
-        def row(name):
-            if name == "names":
-                raise OSError("no space left")
-            return real(name)
-        self.world.row = row
-        t, counts, _ = self.run_checks()
+    def test_a_row_bti_could_not_build_fails_alone(self):
+        t, counts, _ = self.run_checks(failed=("names",))
         self.assert_counts(counts, images=6, list_match=6, hash_match=6, show_super_match=6, images_unchanged=6,
                            refused_correctly=0)
-        self.assertEqual(t.failures, ["names: OSError: no space left"])
+        self.assertEqual(t.failures, ["names: RuntimeError: bti build: failed: format exited 1"])
+
+    def test_a_blocked_row_is_counted_or_with_blocked_ok_false_fails(self):
+        rows = ("v1.40-plain", "compress-lz4")
+        t, counts, _ = self.run_checks(rows=rows, blocked=("compress-lz4",))
+        self.assertEqual((counts["images"], counts["blocked_rows"], t.failures), (1, 1, []))
+        t, counts, _ = self.run_checks(rows=rows, blocked=("compress-lz4",), blocked_ok=False)
+        self.assertEqual(t.failures, ["compress-lz4: BLOCKED: needs writer (--writer-bin)"])
+
+    def test_a_manifest_unlike_the_committed_one_fails(self):
+        t, _, _ = self.run_checks(rows=("names",), manifests=False)
+        self.assertIn("names: the manifest differs from bcachefs-test-images' manifests/names", t.failures)
 
     def test_no_output_limit_check_without_the_plain_row(self):
         t, counts, _ = self.run_checks(rows=("names",))
         self.assertEqual(counts["output_limited"], 0)
-        self.assertIn("output limit: %s was not built" % corpus.images_of(
-            "v1.40-plain", os.path.join(self.dir.name, "v1.40-plain"))[0], t.failures)
+        self.assertIn("output limit: %s was not built" % os.path.join(self.dir.name, "v1.40-plain", "v1.40-plain.img"),
+                      t.failures)
+
+    def test_where_the_images_are(self):
+        built = self.world.build(("v1.40-plain", "multi-2dev"))
+        with self.assertRaisesRegex(RuntimeError, "not in index.json"):
+            built.entry("names")
+        self.assertEqual(built.changed("future-major"), os.path.join(self.dir.name, "future-major", "future-major.img"))
+        self.assertEqual(built.row("multi-2dev")[0], [os.path.join(self.dir.name, "multi-2dev", "multi-2dev-%d.img" % i)
+                                                      for i in (0, 1)])
+        self.assertEqual(built.rows, ["v1.40-plain", "multi-2dev"])
 
     def test_report_prints_the_first_failures(self):
         t = corpus.Tally()
@@ -317,28 +300,50 @@ class CheckImages(unittest.TestCase):
 
 
 class CmdCheck(unittest.TestCase):
-    def test_a_writer_row_without_the_writer_is_blocked_and_the_rest_checked(self):
+    def test_bti_builds_the_profile_and_a_blocked_row_is_reported(self):
+        rows, calls = ("v1.40-plain", "compress-lz4"), []
         with tempfile.TemporaryDirectory() as work:
             world = World(work)
             results = os.path.join(work, "results.toml")
-            with mock.patch.object(corpus, "Built", lambda *a, **k: world), \
+
+            def build_images(*args, **kw):
+                calls.append((args, kw))
+                world.images = fakebti.build(work, rows, blocked=("compress-lz4",))
+            with mock.patch.object(corpus, "build_images", build_images), \
+                    mock.patch.object(corpus, "profile_rows", lambda p: [(r, "image") for r in rows]), \
                     mock.patch.object(corpus, "programs", lambda *a: world.programs()), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
-                code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results,
-                                        rows=("v1.40-plain", "compress-lz4"))
+                code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results, "", "fixture",
+                                        profile=corpus.SUBSET)
             with open(results) as f:
                 text = f.read()
         self.assertEqual(code, 0)
-        self.assertIn("compress-lz4   BLOCKED: no corpus writer given", out.getvalue())
+        self.assertEqual(calls, [((work, corpus.SUBSET, "oracle", "", "fixture"), {"rows": list(corpus.DAMAGED)})])
+        self.assertIn("compress-lz4   BLOCKED: needs writer (--writer-bin)", out.getvalue())
         self.assertIn("\nblocked_rows = 1\n", text)
         self.assertIn("\nimages = 1\n", text)
         self.assertTrue(text.startswith("# Written by scripts/corpus/corpus.py; do not edit."))
 
-    def test_a_fixture_row_without_the_fixture_is_blocked(self):
-        self.assertEqual(corpus.blocked_rows(("snapshots", "compress-lz4", "names"), "", None),
-                         {"snapshots": "no fixture writer given (crates/bcw-fixture)",
-                          "compress-lz4": "no corpus writer given (scripts/corpus/build-writer.sh)"})
-        self.assertEqual(corpus.blocked_rows(("snapshots", "compress-lz4"), "writer", "fixture"), {})
+
+class BtiCalls(unittest.TestCase):
+    """How corpus.py runs bti: the command lines, and what it makes of the exit codes."""
+    def test_build_passes_the_engines_given(self):
+        with mock.patch.object(corpus.subprocess, "run", return_value=mock.Mock(returncode=3)) as run:
+            corpus.build_images("W", "windi-full", "O", "", "F", reuse=True, rows=["a", "b"])
+        self.assertEqual(run.call_args.args[0], corpus.BTI + [
+            "build", "--out", "W", "--profile", "windi-full", "--bcachefs-bin", "O", "--row", "a", "--row", "b",
+            "--fixture-bin", "F", "--reuse"])
+
+    def test_a_usage_error_of_bti_build_stops_the_run(self):
+        with mock.patch.object(corpus.subprocess, "run", return_value=mock.Mock(returncode=2)), \
+                self.assertRaisesRegex(RuntimeError, "bti build exited 2"):
+            corpus.build_images("W", "windi-full", "O")
+
+    def test_bti_s_rows_and_its_failures(self):
+        self.assertEqual(corpus.profile_rows(corpus.BUNDLE)[-1], ("drop-subvol", "damaged"))
+        self.assertIn(("encrypted", "image"), corpus.profile_rows(corpus.SUBSET))
+        with self.assertRaisesRegex(RuntimeError, "bti list --profile no-such exited 2"):
+            corpus.profile_rows("no-such")
 
 
 # bcw at a terminal: asks until the passphrase is right, the terminal's echo off while it reads,

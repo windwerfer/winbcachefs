@@ -170,7 +170,7 @@ function Is-LostFound([string]$path) {
     return $path -eq 'lost+found' -or $path.StartsWith('lost+found/')
 }
 
-# A manifest file (trees.py's format) -> path -> its fields, as one dictionary that tells case apart.
+# A manifest file (schema v1, bcachefs-test-images' lib/bti/manifest.py) -> path -> its fields, as one dictionary that tells case apart.
 function Read-Manifest([string]$file) {
     $m = New-Object 'System.Collections.Generic.Dictionary[string,string[]]' ([StringComparer]::Ordinal)
     foreach ($line in [System.IO.File]::ReadAllLines($file, $Utf8)) {

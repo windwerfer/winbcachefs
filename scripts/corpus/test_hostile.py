@@ -12,7 +12,6 @@ import dataclasses
 import io
 import json
 import os
-import random
 import re
 import shutil
 import subprocess
@@ -25,6 +24,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import fakebti  # noqa: E402
 
 BLOCK = 4096
 SIZE = 16 * BLOCK
@@ -64,7 +64,7 @@ MANIFEST = {p: {"kind": "f", "sha256": KEEP_SHA} for p in (b"keep/k", b"snaps/s1
 
 def damaged_reply(name, args):
     """What bcw answers to @args on the DAMAGED row @name's image: stderr as the fs/ log and bcw's line."""
-    for want_args, code, want in corpus.DAMAGED[name][1]:
+    for want_args, code, want in corpus.DAMAGED[name]:
         if want_args == args:
             break
     else:
@@ -105,12 +105,11 @@ class Damaged(unittest.TestCase):
         return good, t, out.getvalue()
 
     def test_every_row_passes_as_the_fixed_bcw_answers(self):
-        for name, (ops, cmds) in corpus.DAMAGED.items():
+        for name, cmds in corpus.DAMAGED.items():
             good, t, out = self.check(name)
             self.assertTrue(good, t.failures)
             self.assertEqual((t.checks, t.passes), (len(cmds) + 1, len(cmds) + 1))
             self.assertEqual(out, "%-14s damaged ok\n" % name)
-            self.assertEqual(ops.split()[0], name)
 
     def test_a_message_that_does_not_name_the_directory_fails(self):
         def unfixed(args, a):  # bcw before the fix
@@ -130,7 +129,7 @@ class Damaged(unittest.TestCase):
 
     def test_a_recorded_cat_keeps_only_its_sha(self):
         # check-bundle: the recorded native cat has no stdout (corpus.Recorder), only its sha
-        for name, (_, cmds) in corpus.DAMAGED.items():
+        for name, cmds in corpus.DAMAGED.items():
             for args, code, want in cmds:
                 if args[0] == "cat" and code == 0:
                     w = damaged_reply(name, args)
@@ -164,19 +163,6 @@ class Damaged(unittest.TestCase):
         self.assertFalse(good)
         self.assertEqual(t.failures, ["subvol-loop: the image changed"])
 
-    def test_built_copies_the_snapshots_image_and_damages_it_with_the_fixture(self):
-        d = os.path.join(self.dir.name, "snapshots")
-        os.makedirs(d)
-        image(os.path.join(d, "snapshots.img"))
-        with mock.patch.object(corpus, "checked") as checked:
-            img = corpus.Built(self.dir.name, "oracle", fixture="bcw-fixture").damaged("drop-subvol")
-        self.assertEqual(img, os.path.join(d, "drop-subvol.img"))
-        ops = os.path.join(d, "drop-subvol.ops")
-        checked.assert_called_once_with(["bcw-fixture", "--damage", img, ops])
-        with open(ops) as f:
-            self.assertEqual(f.read(), "drop-subvol /snaps/s2\n")
-        self.assertEqual(corpus.file_sha(img), corpus.file_sha(os.path.join(d, "snapshots.img")))
-
 
 class Variants(unittest.TestCase):
     def setUp(self):
@@ -185,8 +171,8 @@ class Variants(unittest.TestCase):
         self.img = os.path.join(self.dir.name, "a.img")
         image(self.img)
 
-    def test_eight_truncations_and_24_flips_in_used_blocks(self):
-        v = list(corpus.variants(self.img, random.Random(1)))
+    def test_bti_mutate_s_eight_truncations_and_24_flips_in_used_blocks(self):
+        v = list(corpus.variants(self.img, "a"))
         self.assertEqual(len(v), 32)
         self.assertEqual([h for _, h in v[:8]], [("truncate", n) for n in
                                                 (0, 511, 4096, 8191, 65536, 1 << 20, SIZE // 2, SIZE - 512)])
@@ -195,7 +181,14 @@ class Variants(unittest.TestCase):
             self.assertIn(len(bits), (1, 4, 32))
             self.assertEqual({b // 8 // BLOCK for b in bits}, {int(name.split("block")[1])})
             self.assertIn(int(name.split("block")[1]), USED)
-        self.assertEqual(v, list(corpus.variants(self.img, random.Random(1))))
+        self.assertEqual(v, list(corpus.variants(self.img, "a")))
+        self.assertNotEqual(v, list(corpus.variants(self.img, "b")))
+
+    def test_an_image_bti_cannot_mutate_is_an_error(self):
+        with open(self.img, "wb") as f:
+            f.truncate(SIZE)
+        with self.assertRaisesRegex(RuntimeError, "bti mutate .* exited 1: .*nothing to flip"):
+            list(corpus.variants(self.img, "a"))
 
     def test_mutate_flips_exactly_the_bits(self):
         dst = os.path.join(self.dir.name, "v.img")
@@ -248,6 +241,16 @@ class HostileOne(unittest.TestCase):
         self.assertEqual(what, "list: no exit within 7s; last output: " + " | ".join("step %d" % i for i in range(2, 10)))
 
 
+FULL = [r for r, kind in corpus.profile_rows(corpus.FULL) if kind == "image"]
+SUBSET = [r for r, kind in corpus.profile_rows(corpus.SUBSET) if kind == "image"]
+REAL_RUN = subprocess.run
+
+
+def no_wineserver(cmd, *args, **kw):
+    """subprocess.run, but `wineserver -k` (after a hang) is not run: bti is."""
+    return mock.Mock(returncode=0) if cmd[0] == "wineserver" else REAL_RUN(cmd, *args, **kw)
+
+
 class CmdHostile(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -256,18 +259,19 @@ class CmdHostile(unittest.TestCase):
         self.exe = os.path.join(self.work, "bcw.exe")
         with open(self.exe, "wb") as f:
             f.write(b"MZ")
-        self.rows = [r for r, s in corpus.ROWS.items() if not s["writer"]]
-        for row in self.rows:
-            os.makedirs(os.path.join(self.work, row))
-            for img in corpus.images_of(row, os.path.join(self.work, row)):
-                image(img)
+        writer = [r for r in FULL if "writer" in fakebti.ROWS[r][1]]
+        fakebti.build(self.work, FULL, blocked=writer, manifests=False, image=image)
+        self.rows = [r for r in FULL if r not in writer]
         self.results = os.path.join(self.work, "results.toml")
         self.calls = []
+
+    def imgs(self, row):
+        return [os.path.join(self.work, row, n) for n in fakebti.image_names(row, fakebti.ROWS[row][0])]
 
     def hostile(self, healthy=False, **kw):
         out = io.StringIO()
         with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, healthy)), \
-                mock.patch.object(corpus.subprocess, "run"), contextlib.redirect_stdout(out):
+                mock.patch.object(corpus.subprocess, "run", no_wineserver), contextlib.redirect_stdout(out):
             code = corpus.cmd_hostile(self.work, self.exe, self.results, **kw)
         with open(self.results) as f:
             values = dict(line.split(" = ") for line in f.read().splitlines() if not line.startswith("#"))
@@ -281,12 +285,14 @@ class CmdHostile(unittest.TestCase):
                                   "hostile_hang": n, "hostile_rows": n})
         self.assertEqual(out.count("CRASH: "), 2 * n)
         self.assertIn("CRASH: names/truncate-511 list: exit 3221225477: access violation\n", out)
-        self.assertNotIn("compress-lz4", out)  # a writer row not built is left out
+        self.assertNotIn("compress-lz4", out)  # a writer row bti could not build is left out
         # the multi-device row: only the first member damaged, the second as built
-        second = corpus.images_of("multi-2dev", os.path.join(self.work, "multi-2dev"))[1]
+        second = self.imgs("multi-2dev")[1]
         self.assertEqual({c[3] for c in self.calls}, {(), (second,)})
         # refused, crashed and hung: list alone; the 29 others: list, export and subvolumes
         self.assertEqual(sum(c[3] == (second,) for c in self.calls), 3 + 29 * 3)
+        # a locked row's variants are read with its passphrase
+        self.assertEqual({c[2] for c in self.calls}, {b"", corpus.PASSPHRASE})
         state = os.path.join(self.work, "hostile-state.jsonl")
         with open(state) as f:
             shards = [json.loads(line) for line in f]
@@ -323,29 +329,29 @@ class CmdHostile(unittest.TestCase):
         self.assertEqual(corpus.load_shards(os.path.join(self.work, "none.jsonl")), {})
 
     def test_the_subset_runs_exactly_the_subset_rows(self):
-        n = len(corpus.SUBSET)
-        code, values, out = self.hostile(healthy=True, rows=corpus.SUBSET)
+        n = len(SUBSET)
+        code, values, out = self.hostile(healthy=True, subset=True)
         self.assertEqual(code, 0)
         self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 32 * n, "hostile_crash": 0,
                                   "hostile_hang": 0, "hostile_rows": n})
         with open(os.path.join(self.work, "hostile-state.jsonl")) as f:
-            self.assertEqual([json.loads(line)["row"] for line in f], list(corpus.SUBSET))
+            self.assertEqual([json.loads(line)["row"] for line in f], SUBSET)
         self.assertNotIn("v1.0-empty", out)
         self.assertEqual(len(self.calls), 96 * n)
 
     def test_the_subset_needs_only_its_own_images(self):
         for row in self.rows:
-            if row not in corpus.SUBSET:
-                for img in corpus.images_of(row, os.path.join(self.work, row)):
+            if row not in SUBSET:
+                for img in self.imgs(row):
                     os.remove(img)
-        self.assertEqual(self.hostile(healthy=True, rows=corpus.SUBSET)[1]["hostile_rows"], len(corpus.SUBSET))
-        code, out = self.missing()  # without --subset, unchanged: every non-writer row is needed
+        self.assertEqual(self.hostile(healthy=True, subset=True)[1]["hostile_rows"], len(SUBSET))
+        code, out = self.missing()  # without --subset, unchanged: every row bti built is needed
         self.assertEqual(code, 1)
         self.assertIn("v1.0-empty.img missing: run check first", out)
 
     def test_a_missing_subset_image_stops_the_subset_before_anything_runs(self):
-        os.remove(corpus.images_of("v1.37-empty", os.path.join(self.work, "v1.37-empty"))[0])
-        code, out = self.missing(rows=corpus.SUBSET)
+        os.remove(self.imgs("v1.37-empty")[0])
+        code, out = self.missing(subset=True)
         self.assertEqual(code, 1)
         self.assertIn("v1.37-empty.img missing: run check first", out)
         self.assertEqual(self.calls, [])
@@ -358,13 +364,23 @@ class CmdHostile(unittest.TestCase):
         return code, out.getvalue()
 
     def test_a_missing_image_stops_before_anything_runs(self):
-        os.remove(corpus.images_of("v1.40-plain", os.path.join(self.work, "v1.40-plain"))[0])
-        out = io.StringIO()
-        with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls)), contextlib.redirect_stdout(out):
-            self.assertEqual(corpus.cmd_hostile(self.work, self.exe, self.results), 1)
-        self.assertIn("v1.40-plain.img missing: run check first", out.getvalue())
+        os.remove(self.imgs("v1.40-plain")[0])
+        code, out = self.missing()
+        self.assertEqual(code, 1)
+        self.assertIn("v1.40-plain.img missing: run check first", out)
         self.assertEqual(self.calls, [])
         self.assertFalse(os.path.exists(self.results))
+
+    def test_no_build_or_a_row_bti_did_not_build_stops_it(self):
+        os.remove(os.path.join(self.work, corpus.INDEX))
+        code, out = self.missing()
+        self.assertEqual(code, 1)
+        self.assertIn("hostile: no %s: run check first" % os.path.join(self.work, corpus.INDEX), out)
+        fakebti.build(self.work, SUBSET, failed=("names",), manifests=False, image=image)
+        code, out = self.missing(subset=True)
+        self.assertEqual(code, 1)
+        self.assertIn("hostile: names: bti build: failed: format exited 1: run check --subset first", out)
+        self.assertEqual(self.calls, [])
 
 
 class Main(unittest.TestCase):
@@ -379,19 +395,19 @@ class Main(unittest.TestCase):
             (["check", "W", "O", "N", "E", "R"], "cmd_check", ("W", "O", "N", "E", "R"), {}),
             (["check", "W", "O", "N", "E", "R", "WR"], "cmd_check", ("W", "O", "N", "E", "R", "WR"), {}),
             (["check", "--subset", "W", "O", "N", "E", "R"], "cmd_check", ("W", "O", "N", "E", "R"),
-             {"rows": corpus.SUBSET}),
+             {"profile": corpus.SUBSET}),
             (["check", "W", "O", "N", "E", "R", "WR", "F"], "cmd_check", ("W", "O", "N", "E", "R", "WR", "F"), {}),
             (["check", "--subset", "W", "O", "N", "E", "R", "", "F"], "cmd_check", ("W", "O", "N", "E", "R", "", "F"),
-             {"rows": corpus.SUBSET}),
+             {"profile": corpus.SUBSET}),
             (["bundle", "W", "O", "N", "D", "F"], "cmd_bundle", ("W", "O", "N", "D", "F"), {}),
             (["check-bundle", "D", "E", "R"], "cmd_check_bundle", ("D", "E", "R"), {}),
             (["hostile", "W", "E", "R"], "cmd_hostile", ("W", "E", "R"), {"rerun": []}),
             (["hostile", "W", "--rerun", "names", "E", "R", "S", "--rerun", "unclean"], "cmd_hostile",
              ("W", "E", "R", "S"), {"rerun": ["names", "unclean"]}),
             (["hostile", "--subset", "W", "E", "R"], "cmd_hostile", ("W", "E", "R"),
-             {"rerun": [], "rows": corpus.SUBSET}),
+             {"rerun": [], "subset": True}),
             (["hostile", "W", "E", "R", "S", "--rerun", "names", "--subset"], "cmd_hostile",
-             ("W", "E", "R", "S"), {"rerun": ["names"], "rows": corpus.SUBSET}),
+             ("W", "E", "R", "S"), {"rerun": ["names"], "subset": True}),
         ]
         for argv, name, args, kw in cases:
             with mock.patch.object(corpus, name, return_value=5) as cmd:
@@ -400,16 +416,11 @@ class Main(unittest.TestCase):
 
     def test_anything_else_is_the_usage(self):
         for argv in ([], ["check", "W"], ["hostile", "W", "E", "R", "--rerun", "no-such-row"], ["bundle"],
-                     ["bundle", "W", "O", "N", "D"],
+                     ["bundle", "W", "O", "N", "D"], ["gen", "names", "D"],
                      ["hostile", "--subset", "W", "E"]):
             code, out = self.main(argv)
             self.assertEqual(code, 2, argv)
             self.assertIn("corpus.py check-bundle DIR EXE RESULTS", out)
-
-    def test_gen_writes_the_tree_and_its_manifest(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.main(["gen", "names", d]), (0, ""))
-            self.assertTrue(corpus.manifest_matches("names", d))
 
 
 if __name__ == "__main__":

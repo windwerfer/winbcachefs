@@ -201,14 +201,32 @@ bcachefs-tools/target/release/bcachefs format --source=./some-dir images/scratch
 (Image files only; never a real device: AGENTS.md §1.1.) The corpus design is in
 [test-images](contracts/test-images.md).
 
-**Subvolumes and snapshots** (`crates/bcw-fixture`, Linux only; decisions.md, 2026-12-19, the W6 plan). `format
+**The test-image generator** is the separate repository bcachefs-test-images (decision 2026-12-21), pinned by
+`CORPUS`. Its checkout is `${BCW_CORPUS:-../bcachefs-test-images}`, beside this one; for a worktree under
+`/var/tmp`, set `BCW_CORPUS`. Its `README.md` and `docs/format.md` are the reference for `bti`:
+
+```sh
+scripts/corpus-fetch.sh                      # the checkout at the pin (cloned if missing); prints its path
+export BCW_CORPUS=$(scripts/corpus-fetch.sh) # what corpus.py, realdev.py, fuzz/seed.py and the tests read
+"$BCW_CORPUS/bti" list --profile windi-full  # the rows; `bti gen ROW DIR` makes one tree and its manifest
+"$BCW_CORPUS/bti" build --out /var/tmp/bcw/images/try --row names --bcachefs-bin "$ORACLE"
+```
+
+`scripts/lib.sh` has `build_writer DIR` (the lz4/gzip writer: its `writer/build-writer.sh` at our `UPSTREAM` pin)
+and `build_fixture DIR [ORACLE]` (`bc-fixture`: its `fixture/build.sh --tools bcachefs-tools --target-dir ...`; with
+`BCW_FIXTURE` set, that binary is taken as it is). `scripts/corpus-fetch.sh` refuses a checkout at another commit or
+with changes; `BCW_CORPUS_UNPINNED=1` takes it anyway (a session working on both repositories). Moving the pin:
+edit `CORPUS`, run `scripts/verify.sh 1`, raise floors if counts grew.
+
+**Subvolumes and snapshots** (`bc-fixture`, bcachefs-test-images' `fixture/`, Linux only; decisions.md, 2026-12-19
+and 2026-12-21, the W6 plan). `format
 --source` makes none, and upstream's `subvolume` commands need a mount, so the fixture writer adds them to an image
 file afterwards, through fs/'s own transactions. It writes no file data: content comes from `--source`, and a
 "changed after the snapshot" file is a staged one renamed over the old. It refuses anything but an existing regular
 file outside `/dev`, `/host-dev`, `/proc` and `/sys`.
 
 ```sh
-(cd crates/bcw-fixture && cargo build --locked)     # or: scripts/port-tests.sh fixture (clippy and tests)
+FIXTURE=$(scripts/port-tests.sh fixture)            # built against bcachefs-tools/; BCW_ORACLE=... runs its tests
 cat > ops.txt <<'OPS'
 mkdir /snaps
 snapshot / /snaps/s1 ro       # SRC must be a subvolume's root; `ro` makes it read-only
@@ -218,13 +236,13 @@ subvol /vol
 mkdir /vol/x
 touch /vol/x/empty 0644 1700000000123456789   # an empty file, its times in ns
 OPS
-$CARGO_TARGET_DIR/debug/bcw-fixture images/scratch.img ops.txt     # exit 0 done, 1 an op failed, 2 refused
+"$FIXTURE" images/scratch.img ops.txt              # exit 0 done, 1 an op failed, 2 refused
 $ORACLE fsck -n images/scratch.img && $ORACLE list -b subvolumes images/scratch.img
 ```
 
-Paths are absolute; a byte outside `!`..`~` (and `\`) is written `\xHH`, as `trees.py`'s `esc()`. Its image
+Paths are absolute; a byte outside `!`..`~` (and `\`) is written `\xHH`, as bti's `manifest.esc()`. Its image
 tests run with `BCW_ORACLE=$ORACLE scripts/port-tests.sh fixture`; without the variable they say "not run".
-`bcw-fixture --damage IMAGE OPS` also takes the ops that break an image on purpose, for the corpus `DAMAGED` rows:
+`bc-fixture --damage IMAGE OPS` also takes the ops that break an image on purpose, for the corpus `DAMAGED` rows:
 `dangling-subvol PATH ID` (a subvolume dirent to a subvolume that does not exist), `subvol-loop PATH` (a dirent,
 outside subvolume 1, back to it), `drop-subvol PATH` (the subvolume key of the subvolume rooted at PATH deleted).
 Without `--damage` such a line is refused (exit 2). `bcw subvolumes IMAGE` lists what an image holds.
@@ -233,10 +251,11 @@ Without `--damage` such a line is refused (exit 2). `bcw subvolumes IMAGE` lists
 `corpus.py check --subset` on every push: bcw.exe under Wine against the seeded generator, bcw on
 Linux and the series' Linux `bcachefs` (as format and show-super oracle: the series leaves Linux
 behaviour unchanged, so a second, pure upstream build would cost a build for nothing), on the rows
-in `SUBSET` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`,
-`snapshots`) plus every refusal row and the output-limit check. `snapshots` takes its subvolumes and
-snapshots from the fixture writer, which the job builds and passes as `FIXTURE` (WRITER `""`); the
-canary passes none, so there the row is BLOCKED. Left out, each for a reason: `compress-lz4` and
+of bti's profile `windi-subset` (`v1.40-plain`, `compress-zstd`, `names`, `v1.37-empty`, `casefold`, `multi-2dev`, `encrypted`,
+`snapshots`) plus every refusal row, the damaged rows and the output-limit check. `snapshots` takes its subvolumes and
+snapshots from the fixture writer, which the job builds (`port-tests.sh fixture`) and passes as `FIXTURE` (WRITER
+`""`); the canary passes none, so there the row and its damaged copies are BLOCKED. Each job that needs the generator
+clones it beside the checkout with `scripts/corpus-fetch.sh`. Left out, each for a reason: `compress-lz4` and
 `compress-gzip` need the corpus writer (a second upstream build with a patch, G6); `unclean` kills
 the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000
 files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
@@ -262,8 +281,9 @@ Both, on the box, where `bcw.exe` runs under Wine:
 
 ```sh
 scripts/port-tests.sh windows x86_64-pc-windows-gnu      # msvc needs a Windows machine: no linker here
-scripts/port-tests.sh bundle WORK ORACLE DIR             # takes the images WORK has, builds the others (snapshots
-                                                         # and its damaged copies with crates/bcw-fixture); DIR is new
+scripts/port-tests.sh bundle WORK ORACLE DIR             # bti build --reuse: takes the images WORK has, builds the
+                                                         # others (snapshots and its damaged copies with bc-fixture);
+                                                         # DIR is new
 scripts/port-tests.sh check-bundle DIR RESULTS
 ```
 

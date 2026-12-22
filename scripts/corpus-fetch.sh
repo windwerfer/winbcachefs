@@ -10,15 +10,15 @@
 # Exit 1 when the checkout is not the pin, is dirty, or cannot be cloned.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=scripts/lib.sh
-. "$ROOT/scripts/lib.sh"
-SHA=$(corpus_field sha)
-URL=$(corpus_field url)
+# the pin's fields, as lib.sh's corpus_field reads them (not sourced, so this script stands alone)
+SHA=$(sed -n 's/^sha=//p' "$ROOT/CORPUS")
+URL=$(sed -n 's/^url=//p' "$ROOT/CORPUS")
 DIR=${BCW_CORPUS:-$ROOT/../bcachefs-test-images}
 export GIT_PAGER=cat GIT_EDITOR=true
 
 die() { echo "corpus-fetch: $*" >&2; exit 1; }
 
+[[ -n "$URL" ]] || die "CORPUS needs url="
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "CORPUS sha=$SHA: not 40 hex digits"
 if [[ ! -e "$DIR" ]]; then
     git clone --quiet --no-checkout "$URL" "$DIR" >&2 || die "cannot clone $URL into $DIR"

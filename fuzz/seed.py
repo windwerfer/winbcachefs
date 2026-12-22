@@ -17,18 +17,20 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True  # nothing written next to the scripts
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "corpus"))
+# The trees, the image maker and the superblock layout of the pinned bcachefs-test-images checkout (CORPUS,
+# scripts/corpus-fetch.sh): its library, as its own `bti` uses it
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHECKOUT = os.environ.get("BCW_CORPUS") or os.path.join(REPO, "..", "bcachefs-test-images")
+sys.path.insert(0, os.path.join(CHECKOUT, "lib"))
 
-import corpus  # noqa: E402
-import superblock  # noqa: E402
-import trees  # noqa: E402
+from bti import build, superblock, trees  # noqa: E402
 
 SIZE = 32 << 20
 MAX_REGION = 64 << 10
 
 
 def run(cmd):
-    return corpus.checked(cmd).decode(errors="replace")
+    return build.checked(cmd).decode(errors="replace")
 
 
 def small_tree(root, rng):
@@ -71,7 +73,7 @@ def newest_journal_bucket(oracle, img):
 
 def format_image(oracle, tree, img, killed=False):
     cmd = [oracle, "format", "--compression=zstd", "--source=" + tree, img]
-    corpus.make_image(cmd, oracle, [img], killed=killed, size=SIZE)
+    build.make_image(cmd, oracle, [img], killed=killed, size=SIZE)
 
 
 def main(argv):
