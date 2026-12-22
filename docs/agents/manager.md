@@ -19,7 +19,7 @@ Do this at once when you get the role, without being asked:
      it is before you build on it or drop it.
    - what is pushed: `git ls-remote origin main` in both; and whether CI on `main` is green (the GitHub API
      reads without a login: `https://api.github.com/repos/windwerfer/winbcachefs/actions/runs?branch=main`).
-   - `. scripts/env.sh && cargo xtask verify`; `df -h /var/tmp .` (two disks; below 15 GB free on either, start
+   - `. scripts/env.sh && BCW_SKIP_KIT=1 cargo xtask verify` (seconds; the gates run it without the skip); `df -h /var/tmp .` (two disks; below 15 GB free on either, start
      no build and tell the owner).
 3. Tell the owner, in at most 15 lines and plain words: where the project stands, what you will do next, and what
    you need from them. If the next step needs no answer, start the worker first, then send this message.

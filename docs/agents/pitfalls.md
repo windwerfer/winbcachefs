@@ -8,6 +8,9 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **`scripts/verify.sh 1` runs for well over an hour** (1 h 39 min on 2026-12-21). A foreground command of an
   agent's shell ends after 10 minutes, so start it in the background, output to a log file with the exit code
   written at its end, and read only that end.
+- **`cargo xtask verify` takes 4 to 10 minutes,** nearly all of it the real-Windows kit's harness under Wine; the first
+  run in a new worktree also builds everything. Run it in the background beside `cargo xtask ci`. `BCW_SKIP_KIT=1`
+  skips the harness for a quick look, never for the run before a commit.
 - **Only one Wine gate at a time.** Every checkout shares one `WINEPREFIX`, and `scripts/corpus/corpus.py` ends
   with `wineserver -k`, which kills the Wine programs of any other run.
 - **Two checkouts must not share a `CARGO_TARGET_DIR`:** the `xtask` binary remembers the checkout it was built in
