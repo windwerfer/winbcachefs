@@ -10,7 +10,7 @@ for the whole read and does not say which part is good. So a failed piece must b
   (256 KiB by default). `fragment_of()` always reads and checks it whole, so asking for less fails too;
 - neither (`--data_checksum=none`): the block, as only the device can refuse it.
 
-`bcw` can look at the extents btree itself (`for_each_in_subvolume_max()` is public) and cut there. That costs about two reads
+`bcw` can look at the extents btree itself (`for_each_in_subvolume_max()` is public) and cut there. That costs one read
 per extent; halving down to the block would read each bad extent 127 times. The cuts are only a hint: whether a part
 is good, its own read says. A hole, a reservation and an unwritten extent read as zeroes *without* an error, an unreadable
 place is always an error; a lost key is a hole (c).

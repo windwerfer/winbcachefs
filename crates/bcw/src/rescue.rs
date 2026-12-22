@@ -5,57 +5,26 @@ use crate::walk::{File, Tree};
 use std::ops::Range;
 
 /// @range of @file, whose read failed, read again in parts: its data, zeroes
-/// where nothing could be read, and how many bytes those are. The parts are
-/// halved down to where the image says they may be cut, so the reads are at
-/// most twice as many as such parts, and each byte is asked for once for every
-/// halving.
+/// where nothing could be read, and how many bytes those are. One read for each
+/// part that the image says it may be cut into, whatever is bad.
 pub fn salvage(img: &dyn Tree, file: File<'_>, range: Range<u64>) -> (Vec<u8>, u64) {
     let mut bounds = img.cuts(file, range.clone());
     bounds.retain(|c| range.contains(c));
-    bounds.extend([range.start, range.end]);
+    bounds.push(range.start);
     bounds.sort_unstable();
     bounds.dedup();
-    let mut parts = Parts {
-        img,
-        file,
-        data: vec![0; (range.end - range.start) as usize],
-        missing: 0,
-        bounds,
-    };
-    parts.halves(0, parts.bounds.len() - 1);
-    (parts.data, parts.missing)
-}
+    let ends = bounds.iter().skip(1).copied().chain([range.end]);
 
-struct Parts<'a> {
-    img: &'a dyn Tree,
-    file: File<'a>,
-    /// Where the parts start, and the end of the last.
-    bounds: Vec<u64>,
-    data: Vec<u8>,
-    missing: u64,
-}
-
-impl Parts<'_> {
-    /// The parts from bound @from to bound @to, which could not be read at once.
-    fn halves(&mut self, from: usize, to: usize) {
-        if to - from < 2 {
-            self.missing += self.bounds[to] - self.bounds[from];
-            return;
+    let mut data = Vec::with_capacity((range.end - range.start) as usize);
+    let mut missing = 0;
+    for (start, end) in bounds.iter().copied().zip(ends) {
+        match img.read(file, start..end) {
+            Ok(part) => data.extend(part),
+            Err(_) => missing += end - start,
         }
-        let middle = from.midpoint(to);
-        self.read(from, middle);
-        self.read(middle, to);
+        data.resize((end - range.start) as usize, 0);
     }
-
-    fn read(&mut self, from: usize, to: usize) {
-        let (first, start, end) = (self.bounds[0], self.bounds[from], self.bounds[to]);
-        match self.img.read(self.file, start..end) {
-            Ok(data) => {
-                self.data[(start - first) as usize..(end - first) as usize].copy_from_slice(&data)
-            }
-            Err(_) => self.halves(from, to),
-        }
-    }
+    (data, missing)
 }
 
 #[cfg(test)]
@@ -99,12 +68,12 @@ mod tests {
     }
 
     #[test]
-    fn thousands_of_bad_places_take_no_more_than_two_reads_each() {
+    fn thousands_of_bad_places_take_one_read_for_each_part() {
         let data = vec![7; 4096 * EXTENT];
         let every_other: Vec<_> = (0..4096).step_by(2).collect();
         let (_, missing, reads) = salvaged(&data, &every_other);
         assert_eq!(missing, data.len() as u64 / 2);
-        assert!(reads <= 2 * 4096, "{reads}");
+        assert_eq!(reads, 4096);
     }
 
     #[test]

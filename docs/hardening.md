@@ -80,7 +80,7 @@ a hostile image from using that:
 | `walk.rs` `walk` | path length | a directory whose path is over 32,767 UTF-16 units, Windows' limit, is not entered and named as not read: the memory for nested ones is not the square of any depth | ok |
 | `export.rs` `export` | names, total size | both checked over all that was found before anything is written: a name Windows cannot hold exits 7, a sum over the output limit 8, with nothing written. Of a damaged image a single file over the limit is left out and named first | ok |
 | `export.rs` `part_file` | the name of a file read in part | `.incomplete`, then `-2` to `-100`, never one a file on the disk has or an entry of the image, exported or not; an entry in a directory that could not be read to its end is not known. Without a name nothing is kept | ok |
-| `rescue.rs` `salvage` | bad places in one file (`export --rescue`) | a piece of 1 MiB that fails is read again in halves, cut where its extents end: at most two reads for each extent, or for each block of data without a checksum, whatever `cuts()` says. A file over the output limit is left out as without the flag | ok |
+| `rescue.rs` `salvage` | bad places in one file (`export --rescue`) | a piece of 1 MiB that fails is read again in parts, cut where its extents end: one read for each extent, or for each block of data without a checksum. Halving it instead read good data between many bad places up to eight times. A file over the output limit is left out as without the flag | ok |
 
 ## Fuzz targets (SAFE-4)
 
