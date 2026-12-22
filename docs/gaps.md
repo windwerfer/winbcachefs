@@ -290,20 +290,28 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
   Fix, not made: `validate_member()` refuses such a member.
 - **Damage that ended with exit 0 (2026-12-22, closed but for the limits below):** `fs/` drops a key it finds invalid and
-  reads on, and uses a btree node whose checksum is wrong. `bcw` now reads what `fs/` noted of that in its own state
-  (`crates/bcw/src/damage.rs`): it gives everything it could read, says on stderr "the image is damaged: files may be
-  missing or wrong (damaged: btrees: ...)" and ends with exit 6. A btree no answer comes from does not count
-  ([choices](agents/choices.md), 2026-12-22). Before: `snapshots`, `flip-01-block736` (one bit) listed 51 of 53 paths, and
-  two devices with the second one's `first_bucket` set to 512, 1025 or 2048 exported zeroes, both with exit 0. The zeroes
-  are holes: the extents that point before the first bucket are invalid and dropped. The hostile run now compares
-  every exit 0 with the undamaged image's answer (`hostile_wrong`), and `corpus.py check` damages one btree at a time
-  (`LOST`).
-  **Not noticed, still exit 0:** a journal entry whose checksum is wrong is used as it is and only logged; the
-  newest journal entry damaged looks like a write torn by a crash, so the state before it is read; a crafted image
-  without a `reflink` root, or without an `extents` root when the inode counts no sectors; a node dropped from the
-  cache between its read and the look at it. The first needs a flag from `fs/`: `validate_kept()` noting in typed
-  state that it kept an entry with a wrong checksum.
-  An image flagged on disk as having lost data also ends with exit 6 until a repair on Linux clears the flag.
+  reads on, and uses a btree node or a journal entry whose checksum is wrong. `bcw` now reads what `fs/` noted of that in
+  its own state (`crates/bcw/src/damage.rs`), says so on stderr in two lines (what happened, what to do, last the damaged
+  parts) and ends with exit 6. Not everything readable is given: `export` stops at the first file it cannot
+  read, and `list -R` prints nothing of a directory with an unreadable inode (open, the next step). A btree no
+  answer comes from does not count ([choices](agents/choices.md), 2026-12-22). Before: `snapshots`,
+  `flip-01-block736` (one bit) listed 51 of 53 paths; two devices with the second one's `first_bucket` set to 512, 1025
+  or 2048 exported zeroes; and on an image that replays several journal entries, one with a flipped byte gave a file
+  of 3584 bytes instead of 1116; all with exit 0. The zeroes are holes: the extents that point before the first bucket
+  are invalid and dropped. The hostile run now compares every exit 0 with the undamaged image's answer (`hostile_wrong`),
+  and `corpus.py check` damages single btrees, roots and journal entries (`LOST`, `journal_copies()`).
+  **A journal entry with a wrong checksum:** `validate_kept()` only logs it, but `JournalKeys::replays()` and
+  `JournalReplay::csum_good` still say it after the open, so one that is replayed is damage (exit 6). One that is not
+  replayed is no damage: what it held is in the btrees already, or was never flushed.
+  **The newest entry damaged, exit 0:** it looks like a write torn by a power cut, so `fs/` leaves it out and the state
+  before it is read; in one case that was 164 of 218 lines of the listing. If its checksum is wrong, `fs/` keeps the
+  entry as ignored and `bcw` prints a note, exit 0. If its header is damaged (the magic, or a size that cannot be), `fs/`
+  takes the place for empty and keeps nothing of it: no note.
+  **Not noticed, still exit 0:** a crafted image without a `reflink` root, or without an `extents` root when the inode
+  counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a
+  filesystem killed soon after its format looks; a node dropped from the cache between its read and the look at it.
+  An image marked on disk as having lost data also ends with exit 6 until a repair on Linux clears the mark; the
+  message says that. With a device missing, the message says that and not "damaged".
 - **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
   mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz

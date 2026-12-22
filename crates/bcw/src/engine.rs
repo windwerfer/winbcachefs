@@ -110,6 +110,7 @@ fn read_only_opts() -> OptsGiven {
 
 pub struct Image {
     fs: OpenFs,
+    devs: Vec<CString>,
     watch: Watch,
 }
 
@@ -137,7 +138,7 @@ impl Image {
             |e| engine_error(Class::Open, &format!("{}: not opened", image.display()), &e),
         )?;
         let watch = Watch::new(&fs);
-        Ok(Image { fs, watch })
+        Ok(Image { fs, devs, watch })
     }
 
     pub fn fs(&self) -> &Fs {
@@ -146,7 +147,12 @@ impl Image {
 
     /// What the reads so far may have missed, the image being damaged.
     pub fn damage(&self) -> Option<Damage> {
-        self.watch.damage(&self.fs)
+        self.watch.damage(&self.fs, &self.devs, &read_only_opts())
+    }
+
+    /// Whether the journal's newest entry was left out, its checksum wrong.
+    pub fn torn(&self) -> bool {
+        self.watch.torn()
     }
 
     /// @r, a read's: whether it met damage noted.
@@ -294,7 +300,7 @@ impl Image {
     ) -> Result<()> {
         // a damaged superblock can say 0, and next_multiple_of(0) panics
         let block = self.fs().block_bytes().max(512);
-        self.watch.file(self.fs(), bi.bi_sectors);
+        self.watch.file(bi.bi_sectors);
         let size = bi.bi_size;
         let mut off = 0;
         while off < size {

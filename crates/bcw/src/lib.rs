@@ -98,8 +98,8 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
     }
 }
 
-/// @command on @source's filesystem. What it could read it gives; but if
-/// `fs/` lost data on the way, it fails.
+/// @command on @source's filesystem. If `fs/` lost data on the way, it fails,
+/// whatever the command could give.
 fn reading(
     source: &Source,
     err: &mut dyn Write,
@@ -107,8 +107,17 @@ fn reading(
 ) -> Result<()> {
     let img = Image::open(source)?;
     let done = command(&img, err);
-    outcome(done, img.damage(), err)
+    let damage = img.damage();
+    if damage.is_none() && img.torn() {
+        let _ = writeln!(err, "bcw: {TORN}");
+    }
+    outcome(done, damage, err)
 }
+
+/// A power cut leaves the last write to the journal half done, and leaving it
+/// out is right; a damaged one looks the same, so it is said and no error.
+const TORN: &str = "note: the last changes before a crash or power cut were incomplete and are \
+                    left out; this is the state just before them.";
 
 /// A command's result on an image with @damage: an error it ended with stays
 /// its error, the damage said before it.
@@ -506,12 +515,12 @@ mod tests {
 
     #[test]
     fn a_damaged_image_never_ends_well() {
-        let damage = || Damage::of_btrees(&["snapshots"]);
+        let damage = || Some(Damage::of_btrees(&["snapshots"]));
         let mut err = Vec::new();
         assert_eq!(outcome(Ok(()), None, &mut err), Ok(()));
         let e = outcome(Ok(()), damage(), &mut err).unwrap_err();
         assert_eq!(e.class, Class::Read);
-        assert!(e.msg.contains("damaged: btrees: snapshots"), "{}", e.msg);
+        assert!(e.msg.ends_with("(Damaged: btrees: snapshots)"), "{}", e.msg);
         assert!(err.is_empty(), "run() says the error");
 
         let missing = || Error::new(Class::NotFound, "/a: no such file or directory");

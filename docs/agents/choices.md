@@ -170,3 +170,8 @@ Entry shape:
   their generations, and a wrong one can pass off a stale cached copy, which lies on another device than the data. A
   btree with an unknown ID counts. Strict on purpose: a node with a wrong checksum fails the command even if
   the answer is right, because nothing vouches for it.
+- 2026-12-22, session lost-data (review): a journal entry with a wrong checksum is damage (exit 6) if recovery replays it, and
+  not if it doesn't. The newest one left out for its checksum gives a note and exit 0, because every power cut can
+  leave that. A btree without a root is lost, unless the journal holds keys of its leaves and none of its
+  inner nodes: so every btree starts. The message is two lines, so that with a command's own error stderr has three
+  of ours; the superblocks are read again only once there is damage, to tell a mark of earlier loss from a new one.
