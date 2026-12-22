@@ -7,7 +7,7 @@
 #   WORK       corpus/ is kept from run to run; findings/ holds the inputs that crashed, hung or ate the memory,
 #              and the seed image they need to be replayed
 #   PROCESSES  how many fuzz at the same time, default 1
-# exit codes: 0 nothing found; 1 findings; 2 wrong arguments; 3 the fuzzer itself failed
+# exit codes: 0 nothing found; 1 findings; 2 wrong arguments; 3 the fuzzer itself failed, or lost a process
 set -euo pipefail
 usage() { sed -n 's/^# usage: /usage: /p; s/^#   /  /p' "$0" >&2; exit 2; }
 [[ $# -ge 3 && $# -le 4 && -x "$1" && "$2" =~ ^[1-9][0-9]*$ && "${4:-1}" =~ ^[1-9][0-9]*$ ]] || usage
@@ -42,7 +42,7 @@ status=0
 timeout -k 30 $((minutes * 60 + 1200)) "$program" "$work/corpus" -fork="$processes" \
   -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time=$((minutes * 60)) \
   -timeout=30 -report_slow_units=30 -rss_limit_mb=4096 -max_len="$(stat -c %s "$seed")" \
-  -artifact_prefix="$work/findings/" || status=$?
+  -artifact_prefix="$work/findings/" 2>&1 | tee "$work/fuzz.log" || status=$?
 
 shopt -s nullglob
 found=("$work"/findings/*)
@@ -71,6 +71,12 @@ else
 fi
 
 if [[ ${#found[@]} -gt 0 ]]; then exit 1; fi
+# a process that is killed, by the kernel for want of memory say, leaves no input; -fork only counts it
+lost=$(sed -n 's|.* oom/timeout/crash: \([0-9/]*\) .*|\1|p' "$work/fuzz.log" | tail -1)
+if [[ -n "${lost//[0\/]/}" ]]; then
+  note error "a process ended without leaving its input (oom/timeout/crash: $lost)"
+  exit 3
+fi
 if [[ $status -ne 0 ]]; then
   note error "the fuzzer ended with exit code $status and no finding"
   exit 3
