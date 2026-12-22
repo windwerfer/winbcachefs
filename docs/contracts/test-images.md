@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (after a torn journal entry the state is compared with what the journal says; a lost key may show a file only at the same path of another subvolume; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (after a torn journal entry the state is compared with what the journal says; a lost key may show a file only at the same path of another subvolume; the codec samples made again by a script; decisions 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -198,10 +198,9 @@ about real Windows (W13).
 4 KiB seeded input of `os/windows_user/compress_tests.rs` (text, every fourth 256 bytes from a
 64-bit LCG, seed `0x5EED`), compressed on Linux by the system's own libraries: an lz4 *block* from
 `LZ4_compress_default()` (liblz4 1.10), raw deflate from Python's `zlib.compressobj(6, DEFLATED,
--15)` (zlib 1.3.1), a zstd frame from `ZSTD_compress(level 3)` (libzstd), called through `ctypes`
-from a throwaway script (2026-12-06). The test regenerates the input from the seed, so only the
-compressed bytes are committed. To remake them, reimplement the generator from the test and call
-the same three functions.
+-15)` (zlib 1.3.1), a zstd frame from `ZSTD_compress(level 3)` (libzstd), called through `ctypes`.
+They are encoded because the tests need what the real libraries made (AGENTS.md 1.8). `scripts/codec-samples.py show`
+prints them as plain text, `check` makes them again and compares: the same bytes on 2026-12-22.
 
 ## Storing and pinning
 
@@ -255,3 +254,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-22 | minor | The damaged subvolume rows and `check`'s copies with damaged files: `list -R` and `export` give all that can be read, equal to the undamaged image, and name the rest; a journal entry without a header; the summary at the end of an export (decision "2026-12-22: export saves what can be read", and part of the work on W7, decisions 2026-12-22 as above, point 3) |
 | 2026-12-22 | minor | `check`'s damaged copies no longer depend on the build: without the newest journal entry the replay is that of the flush before it, a state a power cut leaves; the lost key is one no other set of its node has (same decisions) |
 | 2026-12-22 | minor | After a torn journal entry the state is compared, with what the entries left out say themselves; with a lost key an entry in a wrong directory is no longer taken for one of another snapshot, and exported files are looked at too; an export must name what is missing as it goes and in its summary (decisions 2026-12-22 as above) |
+| 2026-12-22 | minor | Codec fixtures: `scripts/codec-samples.py` prints them as text and makes the same bytes again (decision 2026-12-22, nothing encoded) |
