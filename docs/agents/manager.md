@@ -33,8 +33,10 @@ they hold none, ask the owner. Never write them down here ([decision](decisions.
    - here and in `../bcachefs-test-images`: `git status --short`, `git log --oneline -10`; here also
      `git worktree list`. Uncommitted changes or a leftover worktree mean a worker was cut off: find out what
      it is before you build on it or drop it.
-   - what is pushed: `git ls-remote origin main` in both; and whether CI on `main` is green (the GitHub API
-     reads without a login: `https://api.github.com/repos/windwerfer/winbcachefs/actions/runs?branch=main`).
+   - what is pushed: `git ls-remote origin main` in both; and what GitHub's jobs found:
+     `python3 -I scripts/ci-findings.py` (no login). **Run it again once a day while the session stays open**: nobody
+     else looks, and a green run can hide a failure. Exit 1: each `FINDING` becomes work or, if harmless, an entry
+     with its reason in `scripts/ci-accepted.toml`. Exit 3 is not "ok": run it again later.
    - `. scripts/env.sh && BCW_SKIP_KIT=1 cargo xtask verify` (seconds; the gates run it without the skip); `df -h /var/tmp .` (two disks; below 15 GB free on either, start
      no build and tell the owner).
 3. Tell the owner, in at most 15 lines and plain words: where the project stands, what you will do next, and what
