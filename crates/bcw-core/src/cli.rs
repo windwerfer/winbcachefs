@@ -30,9 +30,13 @@ a file: one that is there already ends it, and so does a full disk.
 
 What a damaged image does not give is left out: list and export name it on
 stderr (`not read: PATH: why`, the first 100), count it at the end, and exit
-with 6. Export ends with a summary of all that was not copied, or not completely,
-symlinks and special files too; if that is more than 100, the whole list is in
-bcw-not-copied.txt in dir. If only the beginning of a file could be read, export keeps that as
+with 6. Export ends with a summary of what was not copied, or not completely:
+first what could not be read or written, then the symlinks and special files it
+skipped. If that is more than 100, a list of up to 16 MiB is in
+bcw-not-copied.txt in dir, or bcw-not-copied-2.txt and so on if the image or dir
+has that name; the summary says which. If the export stopped early (a full
+disk), both say where: what comes after that is in neither.
+If only the beginning of a file could be read, export keeps that as
 NAME.incomplete; so it does with a large file it was writing when it was killed.
 A file that claims more than the limit is left out too, so that the others are
 exported: its size may be the damage.

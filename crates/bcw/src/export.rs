@@ -61,9 +61,10 @@ fn host_path(root: &Path, rel: &[u8]) -> Result<PathBuf> {
 /// written: a name Windows cannot hold stops the export whole, unmangled.
 /// Symlinks and special files are not written yet (phase 2), and each one
 /// skipped is said. What cannot be read is noted in @report, and the rest is
-/// exported; at the end comes a summary of all that is not there, or not whole. The sizes of all files are checked first too: more than
-/// @max_output exports nothing, but of a damaged image a single file with more
-/// is left out, as its size may be the damage.
+/// exported; at the end comes a summary of all that is not there, or not whole.
+/// The sizes of all files are checked first too: more than @max_output exports
+/// nothing, but of a damaged image a single file with more is left out, as its
+/// size may be the damage.
 pub fn export(
     img: &dyn Tree,
     create: &Create<'_>,
@@ -124,8 +125,19 @@ pub fn export(
         dirs: 0,
         skipped: 0,
     };
-    let done = plan.iter().try_for_each(|e| export.entry(e, report));
-    report.summary(|text| write_list(create, dir, text));
+    let mut stopped = None;
+    let done = plan.iter().try_for_each(|e| {
+        let done = export.entry(e, report);
+        if done.is_err() {
+            stopped = Some(below(path, &e.path));
+        }
+        done
+    });
+    report.summary(stopped.as_deref(), |text| {
+        // also those that could not be read: @text names them as not there
+        let (names, _) = img.readdir(top, &top_u);
+        write_list(create, dir, &names, text)
+    });
     report.say(format_args!(
         "exported {} files and {} directories; skipped {}",
         export.files, export.dirs, export.skipped
@@ -133,20 +145,22 @@ pub fn export(
     done
 }
 
-/// @text in a new file in @dir; a file that is there is left alone.
-fn write_list(create: &Create<'_>, dir: &Path, text: &str) -> Result<PathBuf> {
-    let mut n = 1;
-    loop {
-        let path = dir.join(match n {
+/// @text in a new file in @dir, under a name that is none of @names, those the
+/// image has there; a file that is there is left alone.
+fn write_list(create: &Create<'_>, dir: &Path, names: &[Vec<u8>], text: &str) -> Result<PathBuf> {
+    let names: HashSet<_> = names.iter().map(|n| folded(n)).collect();
+    for n in 1..=MAX_FREE_NAMES {
+        let name = match n {
             1 => "bcw-not-copied.txt".into(),
             n => format!("bcw-not-copied-{n}.txt"),
-        });
+        };
+        if names.contains(&name) {
+            continue;
+        }
+        let path = dir.join(name);
         let said = |e| host(host_shown(&path), &e);
         let mut out = match create(&path) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < MAX_PART_NAMES => {
-                n += 1;
-                continue;
-            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             out => out.map_err(said)?,
         };
         let written = match out.write(text.as_bytes()) {
@@ -161,6 +175,14 @@ fn write_list(create: &Create<'_>, dir: &Path, text: &str) -> Result<PathBuf> {
             Err(e) => Err(said(removed(&path, e))),
         };
     }
+    Err(Error::new(
+        Class::HostIo,
+        format!(
+            "{}: bcw-not-copied.txt and {} names like it are taken",
+            host_shown(dir),
+            MAX_FREE_NAMES - 1
+        ),
+    ))
 }
 
 /// Refuses a @plan with a name Windows cannot hold: the first one, in the
@@ -360,7 +382,7 @@ impl Export<'_> {
     /// can be. An error if @to is taken, before all of @e is read for nothing.
     fn part_file(&self, e: &Entry, to: &Path) -> io::Result<Option<(PathBuf, Box<dyn Out>)>> {
         free(to)?;
-        for n in 1..=MAX_PART_NAMES {
+        for n in 1..=MAX_FREE_NAMES {
             let suffix = match n {
                 1 => ".incomplete".into(),
                 n => format!(".incomplete-{n}"),
@@ -430,8 +452,9 @@ fn patiently(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     step()
 }
 
-/// How many names are tried for a part of a file.
-const MAX_PART_NAMES: u32 = 100;
+/// How many names are tried for a part of a file, and for the list of what was
+/// not copied.
+const MAX_FREE_NAMES: u32 = 100;
 
 /// @e, the file at @to removed, which it left incomplete.
 fn removed(to: &Path, e: io::Error) -> io::Error {
@@ -813,16 +836,57 @@ mod tests {
             assert_eq!(to.holds(), ["a"]);
             let lines = lines(&said);
             assert!(lines[0].starts_with("not read: /b: "), "{said}");
-            assert_eq!(lines[1], "summary: not copied, or not completely: 1");
-            assert_eq!(lines[2], lines[0]);
-            assert!(lines[4].starts_with("not read, in all: 1."), "{said}");
+            assert_eq!(lines[1], format!("summary: {}", stopped_at("/c")));
+            assert_eq!(lines[2], "not copied, or not completely, before that: 1");
+            assert_eq!(lines[3], lines[0]);
+            assert!(lines[5].starts_with("not read, in all: 1."), "{said}");
             let c = to.0.join("c").display().to_string();
-            assert!(lines[5].starts_with(&c), "{said}");
+            assert!(lines[6].starts_with(&c), "{said}");
             assert!(
-                lines[5].ends_with("; the export stopped here, and nothing after it was copied")
+                lines[6].ends_with("; the export stopped here, and nothing after it was copied")
             );
-            assert_eq!(lines.len(), 6);
+            assert_eq!(lines.len(), 7);
         }
+    }
+
+    fn stopped_at(path: &str) -> String {
+        format!(
+            "the export stopped at {path}: neither it nor what comes after it was copied, \
+             and what comes after it is not listed"
+        )
+    }
+
+    #[test]
+    fn an_export_that_stopped_says_so_with_nothing_else_to_name() {
+        let to = Scratch::new("stopped");
+        let img = TestTree::new().dir("d").file("d/a", &[1; PIECE]);
+        let full = disk_with(0, io::ErrorKind::StorageFull);
+        let (code, said) = exported_by(&full, &img, &to);
+        assert_eq!(code, 3, "{said}");
+        let lines = lines(&said);
+        assert_eq!(lines[0], format!("summary: {}", stopped_at("/d/a")));
+        assert_eq!(lines[1], "exported 0 files and 1 directories; skipped 0");
+        assert_eq!(lines.len(), 3);
+    }
+
+    #[test]
+    fn the_list_of_an_export_that_stopped_says_that_it_ends_there() {
+        let to = Scratch::new("stopped-list");
+        std::fs::create_dir(&to.0).unwrap();
+        std::fs::write(to.0.join("y"), b"mine").unwrap();
+        let img = unreadable(101).file("y", b"1").file_cut("yy", b"2", 0);
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 3, "{said}");
+        let text = String::from_utf8(to.read("bcw-not-copied.txt")).unwrap();
+        let text: Vec<_> = text.lines().collect();
+        assert_eq!(text[0], stopped_at("/y"));
+        assert_eq!(text.len(), 102);
+        assert!(text[101].starts_with("not read: /f100: "));
+        let end = summary(&said);
+        assert_eq!(end[0], format!("summary: {}", stopped_at("/y")));
+        assert_eq!(end[1], "not copied, or not completely, before that: 101");
+        assert!(end[103].starts_with("the 101 of them are listed in "));
+        assert!(!said.contains("yy") && !said.contains("all are listed"));
     }
 
     #[test]
@@ -899,7 +963,7 @@ mod tests {
         assert_eq!(text.lines().count(), 101);
         assert_eq!(
             text.lines().last(),
-            Some("/f100: unreadable: reading file data: EIO")
+            Some("not read: /f100: unreadable: reading file data: EIO")
         );
         assert_eq!(
             lines(&said)[100],
@@ -910,7 +974,10 @@ mod tests {
         assert!(end[100].starts_with("not read: /f099: "));
         assert_eq!(end[101], "... and 1 more");
         let file = to.0.join("bcw-not-copied.txt");
-        assert_eq!(end[102], format!("all are listed in {}", file.display()));
+        assert_eq!(
+            end[102],
+            format!("the 101 of them are listed in {}", file.display())
+        );
         assert!(end[104].starts_with("not read, in all: 101."));
         assert_eq!(end.len(), 105);
     }
@@ -923,8 +990,66 @@ mod tests {
         assert_eq!(code, 6);
         assert_eq!(to.read("bcw-not-copied.txt"), b"the image's own");
         let file = to.0.join("bcw-not-copied-2.txt").display().to_string();
-        assert!(said.contains(&format!("all are listed in {file}\n")));
-        assert!(to.read("bcw-not-copied-2.txt").starts_with(b"/f000: "));
+        assert!(said.contains(&format!("the 101 of them are listed in {file}\n")));
+        assert!(
+            to.read("bcw-not-copied-2.txt")
+                .starts_with(b"not read: /f000: ")
+        );
+    }
+
+    #[test]
+    fn the_list_has_no_name_of_the_image_s_whether_that_was_copied_or_not() {
+        let to = Scratch::new("list-name");
+        let img = unreadable(101)
+            .file_cut("BCW-not-copied.txt", b"unreadable", 0)
+            .no_inode("bcw-not-copied-2.txt")
+            .dir("d")
+            .file("d/bcw-not-copied-3.txt", b"1");
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 6);
+        assert_eq!(
+            to.holds(),
+            ["bcw-not-copied-3.txt", "d/", "d/bcw-not-copied-3.txt", "z"]
+        );
+        let file = to.0.join("bcw-not-copied-3.txt").display().to_string();
+        assert!(said.contains(&format!("the 103 of them are listed in {file}\n")));
+
+        let to = Scratch::new("list-no-name");
+        let taken = (2..=MAX_FREE_NAMES).map(|n| format!("bcw-not-copied-{n}.txt"));
+        let img = taken.fold(TestTree::new().no_inode("bcw-not-copied.txt"), |img, n| {
+            img.no_inode(&n)
+        });
+        let (code, said) = exported(&img.no_inode("one more"), &to);
+        assert_eq!(code, 6);
+        assert_eq!(to.holds(), [""; 0]);
+        assert!(said.contains("\nbcw: the list of them could not be written: "));
+        assert!(said.contains(": bcw-not-copied.txt and 99 names like it are taken\n"));
+    }
+
+    #[test]
+    fn skipped_links_do_not_hide_the_files_that_could_not_be_read() {
+        let to = Scratch::new("links");
+        let links = (0..150).fold(TestTree::new().dir("bin").dir("home"), |img, i| {
+            img.bad_symlink(&format!("bin/l{i:03}"))
+        });
+        let img = links
+            .file_cut("home/a", b"1", 0)
+            .file_cut("home/b", b"2", 0);
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 6, "{said}");
+        let end = summary(&said);
+        assert_eq!(end[0], "summary: not copied, or not completely: 152");
+        assert!(end[1].starts_with("not read: /home/a: "), "{said}");
+        assert!(end[2].starts_with("not read: /home/b: "), "{said}");
+        assert!(end[3].starts_with("skipped: /bin/l000: "), "{said}");
+        assert_eq!(end[101], "... and 52 more");
+        let text = String::from_utf8(to.read("bcw-not-copied.txt")).unwrap();
+        let kinds: Vec<_> = text
+            .lines()
+            .map(|l| l.split(": ").next().unwrap())
+            .collect();
+        assert_eq!(kinds[..2], ["not read"; 2]);
+        assert_eq!(kinds[2..], ["skipped"; 150]);
     }
 
     #[test]
@@ -936,7 +1061,7 @@ mod tests {
         assert_eq!(to.holds(), ["z"]);
         let file = to.0.join("bcw-not-copied.txt").display().to_string();
         assert!(said.contains(&format!(
-            "\nbcw: the list of all could not be written: {file}: "
+            "\nbcw: the list of them could not be written: {file}: "
         )));
     }
 

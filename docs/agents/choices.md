@@ -212,3 +212,8 @@ Entry shape:
   check uses the last two real flushes, and builds `unclean` again when its journal lacks them (1 of 60 builds) or has a killed
   writer's gap; that is decided from the image, before any reader is asked. A damaged key that another set of the node holds
   too changes no answer; the check wants exit 6 for it all the same, and goes on to the next set until a loss does change it.
+- 2026-12-22, session lost-data (second review of the summary): adds to "the list is stderr's 100 lines" above. What was not
+  read or not written comes before what was skipped, in the summary, in the list and in the use of the 16 MiB: 150 skipped
+  symlinks had hidden two damaged files. The summary no longer says "all are listed": it says how many are, and an
+  export that stopped names the path in summary and list. The list's name is one no entry of the image has in that
+  directory, also none that could not be read: else the list passes for that file.

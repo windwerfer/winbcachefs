@@ -33,10 +33,19 @@ pub struct Report<'a> {
     kept: Option<Kept>,
 }
 
+/// What is not there comes before what was skipped, which is no error: neither
+/// the lines of a summary nor MAX_KEPT are used up by skipped entries first.
 #[derive(Default)]
 struct Kept {
-    entries: Vec<Named>,
+    lost: Group,
+    skipped: Group,
     bytes: usize,
+}
+
+/// The first entries of a kind.
+#[derive(Default)]
+struct Group {
+    entries: Vec<Named>,
     /// All there were, also those past MAX_KEPT.
     all: usize,
 }
@@ -48,26 +57,69 @@ struct Named {
     why: String,
 }
 
+impl Named {
+    fn bytes(&self) -> usize {
+        size_of::<Named>() + self.path.len() + self.why.len()
+    }
+}
+
 impl Kept {
-    fn add(&mut self, named: Named) {
-        self.all += 1;
-        let bytes = self.bytes + size_of::<Named>() + named.path.len() + named.why.len();
-        // once one is left out all after it are: the list says where it ends
-        if bytes <= MAX_KEPT && self.entries.len() + 1 == self.all {
-            self.bytes = bytes;
-            self.entries.push(named);
+    fn add_lost(&mut self, named: Named) {
+        while self.bytes + named.bytes() > MAX_KEPT {
+            let Some(last) = self.skipped.entries.pop() else {
+                break;
+            };
+            self.bytes -= last.bytes();
         }
+        self.lost.add(named, &mut self.bytes);
     }
 
-    /// The whole list, a line each.
-    fn text(&self) -> String {
-        let lines = self.entries.iter();
-        let mut text: String = lines.map(|e| format!("{}: {}\n", e.path, e.why)).collect();
-        let more = self.all - self.entries.len();
+    fn add_skipped(&mut self, named: Named) {
+        self.skipped.add(named, &mut self.bytes);
+    }
+
+    fn all(&self) -> usize {
+        self.lost.all + self.skipped.all
+    }
+
+    /// What is kept, in the order of the list.
+    fn entries(&self) -> impl Iterator<Item = &Named> {
+        self.lost.entries.iter().chain(&self.skipped.entries)
+    }
+
+    /// The list, a line each, after @stopped, if the export did not come to
+    /// its end.
+    fn text(&self, stopped: Option<&str>) -> String {
+        let mut text = stopped.map_or(String::new(), |s| format!("{s}\n"));
+        for e in self.entries() {
+            text += &format!("{}: {}: {}\n", e.what, e.path, e.why);
+        }
+        let more = self.all() - self.entries().count();
         if more != 0 {
-            text += &format!("... and {more} more: this list ends at {MAX_KEPT} bytes\n");
+            text += &format!(
+                "... and {more} more ({} not read or not written, {} skipped): \
+                 this list ends at {MAX_KEPT} bytes\n",
+                self.lost.left_out(),
+                self.skipped.left_out()
+            );
         }
         text
+    }
+}
+
+impl Group {
+    /// Once one is left out all after it are: the list says where it ends.
+    fn add(&mut self, named: Named, bytes: &mut usize) {
+        let with = *bytes + named.bytes();
+        if with <= MAX_KEPT && self.left_out() == 0 {
+            *bytes = with;
+            self.entries.push(named);
+        }
+        self.all += 1;
+    }
+
+    fn left_out(&self) -> usize {
+        self.all - self.entries.len()
     }
 }
 
@@ -95,22 +147,29 @@ impl<'a> Report<'a> {
     /// @path of the image cannot be read, or not whole.
     pub fn unread(&mut self, path: &str, why: impl Display) {
         self.unread += 1;
-        self.name("not read", self.unread, path, why);
+        self.name("not read", self.unread, path, why, Kept::add_lost);
     }
 
     /// @path of the image was not written to the host, or not whole.
     pub fn unwritten(&mut self, path: &str, why: impl Display) {
         self.unwritten += 1;
-        self.name("not written", self.unwritten, path, why);
+        self.name("not written", self.unwritten, path, why, Kept::add_lost);
     }
 
     /// @path of the image is of a kind that is not exported: no error.
     pub fn skipped(&mut self, path: &str, why: impl Display) {
         self.skipped += 1;
-        self.name("skipped", self.skipped, path, why);
+        self.name("skipped", self.skipped, path, why, Kept::add_skipped);
     }
 
-    fn name(&mut self, what: &'static str, nth: u64, path: &str, why: impl Display) {
+    fn name(
+        &mut self,
+        what: &'static str,
+        nth: u64,
+        path: &str,
+        why: impl Display,
+        add: fn(&mut Kept, Named),
+    ) {
         let named = Named {
             what,
             path: path.to_owned(),
@@ -122,7 +181,7 @@ impl<'a> Report<'a> {
             self.say(format_args!("{what}: more, only counted from here on"));
         }
         if let Some(kept) = &mut self.kept {
-            kept.add(named);
+            add(kept, named);
         }
     }
 
@@ -133,31 +192,54 @@ impl<'a> Report<'a> {
 
     /// All that was named since keep(), once more in one place: nobody reads
     /// the whole output of a long export. If it is more than MAX_NAMED, all of
-    /// it goes to a file, which @write_list makes of its text.
-    pub fn summary(&mut self, write_list: impl FnOnce(&str) -> Result<PathBuf>) {
-        let Some(kept) = self.kept.take().filter(|k| k.all != 0) else {
+    /// it goes to a file, which @write_list makes of its text. An export that
+    /// ended at the path @stopped has not named what comes after it: that is
+    /// said, there too.
+    pub fn summary(
+        &mut self,
+        stopped: Option<&str>,
+        write_list: impl FnOnce(&str) -> Result<PathBuf>,
+    ) {
+        let Some(kept) = self.kept.take() else {
             return;
         };
-        self.say(format_args!(
-            "summary: not copied, or not completely: {}",
-            kept.all
-        ));
-        for e in kept.entries.iter().take(MAX_NAMED as usize) {
-            self.say_named(e);
+        let stop = |path: &str| {
+            format!(
+                "the export stopped at {path}: neither it nor what comes after it was copied, \
+                 and what comes after it is not listed"
+            )
+        };
+        if let Some(path) = stopped {
+            self.say(format_args!("summary: {}", stop(&shorten(path.into()))));
         }
-        if kept.all <= MAX_NAMED as usize {
+        let all = kept.all();
+        if all == 0 {
             return;
         }
-        let named = kept.entries.len().min(MAX_NAMED as usize);
-        self.say(format_args!("... and {} more", kept.all - named));
-        match write_list(&kept.text()) {
-            Ok(file) if kept.entries.len() < kept.all => self.say(format_args!(
-                "the first {} of them are listed in {}",
-                kept.entries.len(),
-                host_shown(&file)
-            )),
-            Ok(file) => self.say(format_args!("all are listed in {}", host_shown(&file))),
-            Err(why) => self.say(format_args!("the list of all could not be written: {why}")),
+        self.say(match stopped {
+            Some(_) => format!("not copied, or not completely, before that: {all}"),
+            None => format!("summary: not copied, or not completely: {all}"),
+        });
+        for e in kept.entries().take(MAX_NAMED as usize) {
+            self.say_named(e);
+        }
+        if all <= MAX_NAMED as usize {
+            return;
+        }
+        let listed = kept.entries().count();
+        self.say(format_args!(
+            "... and {} more",
+            all - listed.min(MAX_NAMED as usize)
+        ));
+        match write_list(&kept.text(stopped.map(stop).as_deref())) {
+            Ok(file) => {
+                let first = if listed < all { "first " } else { "" };
+                self.say(format_args!(
+                    "the {first}{listed} of them are listed in {}",
+                    host_shown(&file)
+                ));
+            }
+            Err(why) => self.say(format_args!("the list of them could not be written: {why}")),
         }
     }
 
@@ -279,7 +361,7 @@ mod tests {
             report.unread(&path, "EIO");
         }
         let mut text = String::new();
-        report.summary(|t| {
+        report.summary(None, |t| {
             text = t.into();
             Ok("list".into())
         });
@@ -287,7 +369,8 @@ mod tests {
         assert!((190..200).contains(&listed), "{listed}");
         assert!(text.len() <= MAX_KEPT + 100);
         let last = format!(
-            "... and {} more: this list ends at 16777216 bytes",
+            "... and {0} more ({0} not read or not written, 0 skipped): \
+             this list ends at 16777216 bytes",
             300 - listed
         );
         assert_eq!(text.lines().last(), Some(last.as_str()));
@@ -295,6 +378,46 @@ mod tests {
         let last = format!("bcw: the first {listed} of them are listed in list\n");
         assert!(said.ends_with(&last));
         assert!(said.len() < 250 * 1200, "{}", said.len());
+    }
+
+    #[test]
+    fn what_was_skipped_takes_no_place_in_the_list_from_what_was_lost() {
+        let mut err = Vec::new();
+        let mut report = Report::new(&mut err);
+        report.keep();
+        let path = |of: &str| format!("/{of}{}", "p".repeat(MAX_KEPT / 200));
+        for _ in 0..300 {
+            report.skipped(&path("link"), "a symlink");
+        }
+        for _ in 0..50 {
+            report.unread(&path("lost"), "EIO");
+            report.unwritten(&path("lost"), "refused");
+        }
+        report.skipped("/short", "a symlink");
+        let mut text = String::new();
+        report.summary(None, |t| {
+            text = t.into();
+            Ok("list".into())
+        });
+        let kinds: Vec<_> = text
+            .lines()
+            .map(|l| l.split(": ").next().unwrap())
+            .collect();
+        let lost = ["not read", "not written"].repeat(50);
+        assert_eq!(kinds[..100], lost);
+        let skipped = kinds.len() - 101;
+        assert!((90..100).contains(&skipped), "{skipped}");
+        assert!(kinds[100..100 + skipped].iter().all(|k| *k == "skipped"));
+        assert!(text.len() <= MAX_KEPT + 200);
+        let last = format!(
+            "... and {0} more (0 not read or not written, {0} skipped): \
+             this list ends at 16777216 bytes",
+            301 - skipped
+        );
+        assert_eq!(text.lines().last(), Some(last.as_str()));
+        let said = String::from_utf8(err).unwrap();
+        let summary = said.split_once("bcw: summary: ").unwrap().1;
+        assert!(!summary.contains("bcw: skipped: "));
     }
 
     #[test]
