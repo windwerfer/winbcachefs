@@ -1,244 +1,163 @@
 # AGENTS.md: winbcachefs
 
-Rules for every contributor, human or AI. This file holds the rules that
-must not be broken. What holds for every change, the set-up, the patch
-series, the code rules and the checks, is in
-[CONTRIBUTING.md](CONTRIBUTING.md) and is as binding. Details live in
-[`docs/agents/`](docs/agents/). If a doc disagrees with this file, this
-file wins. If the code disagrees
-with a doc, the doc is the bug report: say so, don't silently "fix"
-either side.
+Rules for every contributor, human or AI. This file holds the rules that must not be broken. The set-up, the
+patch series, the code rules and the checks are in [CONTRIBUTING.md](CONTRIBUTING.md) and are as binding. If a
+document disagrees with this file, this file wins. If the code disagrees with a document, say so; do not
+silently "fix" either side.
 
-Code destined for upstream `bcachefs-tools` must also follow upstream
-`bcachefs-tools/AGENTS.md` (comment style, `mem::forget`, research-first,
-commit shape). Where the two files conflict on upstream-bound code,
-upstream wins. Where they conflict on *our* scripts, docs, xtask or CI,
-this file wins.
+Code destined for upstream `bcachefs-tools` also follows upstream's `bcachefs-tools/AGENTS.md` (comment style,
+`mem::forget`, research first, commit shape). On upstream-bound code upstream wins; on our own scripts,
+documents, xtask and CI this file wins.
 
-## What this project is
+## 0. Which role are you?
 
-The port, its goals and its non-goals: [CONTRIBUTING.md](CONTRIBUTING.md).
-The phases: [ROADMAP.md](ROADMAP.md). All Windows-specific code lives under
-`os/windows_user` plus, later, a small WinFsp front end that does not belong
-in `fs/`. Not planned: a Windows kernel driver, Disk Management / IFS driver
-signing, write support, and rewriting `fs/`.
+Decide this first. There are two roles, and they load different things.
 
-There is **no** clean-room rule: reading and following upstream bcachefs-tools
-(and Linux bcachefs documentation) is required.
+| You are | When | Do this |
+|---|---|---|
+| **Manager** | The owner says so ("you are the manager"), or the owner talks to you directly and gives no other role | Read [docs/agents/manager.md](docs/agents/manager.md) now and follow its start-up list before anything else |
+| **Worker** | Another agent started you with a brief | Follow [docs/agents/worker.md](docs/agents/worker.md) and your brief. Never act as manager, never start agents |
 
-## Orientation, in this order
-
-| Read | Why |
-|---|---|
-| This file | the rules that must not be broken |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | set-up, build and test, the patch series, the code rules, how a change is checked |
-| [ROADMAP.md](ROADMAP.md) | one page: phases, stage gates, current focus |
-| [docs/agents/backlog.md](docs/agents/backlog.md) | active work queue and follow-ups not yet in a standalone plan |
-| [docs/gaps.md](docs/gaps.md) | every known shortfall, ranked: the work list to pick from |
-| [docs/scorecard.md](docs/scorecard.md) | generated checklist: what is `done`, `partial`, `missing`, with evidence |
-| [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace, and our approach |
-| [docs/contracts/](docs/contracts/README.md) | OS-backend interface, supported on-disk versions, test images, Windows semantics, **code quality** |
-| [docs/architecture.md](docs/architecture.md) | current state, parts, design rules, open decisions |
-| [docs/agents/decisions.md](docs/agents/decisions.md) | frozen decisions; do not reopen them without a new entry |
-| [docs/agents/glossary.md](docs/agents/glossary.md) | words we use precisely |
-| [docs/agents/layout.md](docs/agents/layout.md) | two-tree layout, rebase, what may be patched |
-| [docs/agents/nvme-testdrive.md](docs/agents/nvme-testdrive.md) | the second real test drive: how it is plugged in, what is proved |
-| [docs/agents/claude-loop.md](docs/agents/claude-loop.md) | how sessions are run and verified |
-| [docs/development.md](docs/development.md) | commands: build, test, regenerate, check upstream facts |
-| [docs/hardening.md](docs/hardening.md), [docs/performance.md](docs/performance.md) | hostile-image rules; how a number may be measured |
-| Upstream `bcachefs-tools/AGENTS.md`, then `bcachefs-tools/doc/build.md` | upstream's rules for upstream-bound code |
-| `HANDOFF.md` (newest section on top) and `log/devlog.md` | where the last session stopped |
-| The code you will touch, and its tests | read before you edit |
+The owner (Thomas) talks only to the manager. The manager plans, delegates, checks and records. Workers read,
+code, test and review, each in a fresh context. This is the owner's standing request to use subagents in this
+project ([decision](docs/agents/decisions.md), 2026-12-22): it keeps contexts small and stops old or wrong text
+from steering new work.
 
 ## 1. Never break these
 
-1. **No destructive I/O on real devices.** Until the owner explicitly
-   opens a named scratch device for a named task, agents use **image
-   files only** (`*.img` under a gitignored directory, created with
-   `bcachefs format`). Never `dd`, `wipefs`, `mkfs`, `blkdiscard`, or
-   write to `/dev/sd*`, `/dev/nvme*`, `/dev/loop*`, `/dev/mapper/*`,
-   `/dev/disk/*`, or `/host-dev/*`. Do not run the host udev helper.
-   A read of `/proc/partitions` or `lsblk` is fine; a write is not.
-   The one exception is the owner's approval of 2026-12-13
-   ([decisions.md](docs/agents/decisions.md)): the whitelisted test
-   partitions `/dev/bcachefs-testN` of the dedicated test drive, taken
-   only from `testdrive.sh path` of the dev container, kept outside the
-   repository in `${BCW_DEVCONTAINER:-../.devcontainer}` (never a hand-typed
-   device) and only through `scripts/realdev.sh`. Formatting them is
+1. **No destructive I/O on real devices.** Agents use **image files** (`*.img`, made with `bcachefs format`,
+   outside git). Never `dd`, `wipefs`, `mkfs`, `blkdiscard`, or write to `/dev/sd*`, `/dev/nvme*`,
+   `/dev/loop*`, `/dev/mapper/*`, `/dev/disk/*`, or `/host-dev/*`. Do not run the host's udev helper. Reading
+   `/proc/partitions` or `lsblk` is fine. The one exception ([decisions](docs/agents/decisions.md), 2026-12-13
+   and 2026-12-14): the whitelisted partitions of the owner's dedicated test drives, only when the owner names
+   them for the task, taken only from the dev container's `testdrive.sh path` (`testdrive.sh path nvme` for
+   `/dev/bcw-hot/nvmeN`), never typed by hand, and only through `scripts/realdev.sh`. Formatting those is
    allowed; no other device is, and our own reader never writes to one.
-   Since 2026-12-14 this covers the partitions `/dev/bcw-hot/nvmeN` of
-   the hot-pluggable NVMe test drive (speed and TRIM tests), from
-   `testdrive.sh path nvme`, through the same script, and only when named.
-2. **Keep the upstream diff small and rebasable.** Windows behaviour
-   goes in `os/windows_user/`. The only expected edits *outside* that
-   directory are a `cfg` path hook (see layout) and, if unavoidable,
-   target-specific dependencies in `Cargo.toml` / `fs/Cargo.toml`. Do
-   not reformat, rename, or "clean up" upstream files.
-3. **Follow upstream's code standard on upstream-bound code**, as
-   [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) puts it. Analysis notes go
-   in `docs/` or `log/`, not sprinkled into `fs/`.
-4. **Don't crash on hostile images.** A truncated, future-version, or
-   deliberately corrupt bcachefs image is an error the user can act on,
-   never a panic in non-test code. Prefer `get()`, checked/saturating
-   arithmetic, and caps on input-sized allocations. Crash fixes come
-   with a regression test that failed before the fix.
-5. **Image-file tests are the source of truth for phases 0-1.** Wine
-   may run a Windows `.exe`; that does not make a hardware claim.
-   Report only what actually ran, on which machine, and what you could
-   not test. Never mark a WinFsp or raw-disk path "working" from Wine
-   or from the cloud box.
-6. **Licences.** This tree is GPL-2.0-only (SPDX `GPL-2.0`). New
-   dependencies must be compatible. If unsure, stop with `NEED_MANAGER`.
-   WinFsp is decided: its FLOSS exception, under the conditions in
-   [docs/winfsp-licence.md](docs/winfsp-licence.md).
-7. **No secrets in the repository:** no tokens, keys, passphrases, or
-   cloud credentials.
-8. **No special privileges.** No `sudo`, no udev rule install, no
-   changing `/dev` permissions.
-9. **Our own Rust is `unsafe`-free** (xtask: `#![forbid(unsafe_code)]`).
-   Unsafe in the Windows port is allowed only where FFI needs it; every
-   site has a safety comment, and every new site shows up in the `Unsafe`
-   CI report.
+2. **Keep the upstream diff small and rebasable.** Windows behaviour goes in `os/windows_user/`. The only
+   expected edits *outside* it are the `cfg` path hook ([layout](docs/agents/layout.md)) and, if unavoidable,
+   target-specific dependencies in `Cargo.toml` / `fs/Cargo.toml`. Never reformat, rename or tidy upstream files.
+3. **Follow upstream's code standard on upstream-bound code**, as [CONTRIBUTING.md](CONTRIBUTING.md#code-rules)
+   puts it. Analysis notes go in `docs/`, not into `fs/`.
+4. **Don't crash on hostile images.** A truncated, future-version or deliberately corrupt image is an error the
+   user can act on, never a panic in non-test code. Prefer `get()`, checked or saturating arithmetic, and caps
+   on input-sized allocations. A crash fix comes with a regression test that failed before it.
+5. **Report only what ran**, on which machine, and what you could not test. Image-file tests are the source of
+   truth for phases 0-1. Wine and the Windows VM are not real Windows: never mark a WinFsp, raw-disk, alpha or
+   beta row from them.
+6. **Licences.** This tree is GPL-2.0-only (SPDX `GPL-2.0`). A new dependency must be compatible; if unsure, ask.
+   WinFsp is decided: its FLOSS exception, under the conditions in [docs/winfsp-licence.md](docs/winfsp-licence.md).
+7. **No secrets or personal data** in the repository: no tokens, keys, passphrases, account names. It is public,
+   history included.
+8. **No special privileges.** No `sudo`, no udev rule install, no changing `/dev` permissions. What the owner is
+   to run on a computer of theirs is a readable script with every step explained, never an encoded or
+   obfuscated command.
+9. **Our own Rust is `unsafe`-free** (`#![forbid(unsafe_code)]`). In the Windows port `unsafe` is allowed only
+   where FFI needs it; every site has a safety comment and shows up in the `Unsafe` CI report.
+10. **Where we write.** This repository and `../bcachefs-test-images` (its own `AGENTS.md` applies there).
+    `../.devcontainer` may be changed if the owner is told of every change. Nothing else in the parent folder:
+    read `../androidbcachefs` and `../macosbcachefs` freely; to change one, ask.
+
+Not planned, so never promise it: a Windows kernel driver, Disk Management or IFS driver signing, write
+support, rewriting `fs/`. There is **no** clean-room rule: reading and following upstream is required.
 
 ## 2. Working rules
 
-- **Understand before editing.** Open the definition before using it.
+- **Understand before editing.** Open the definition before using it. Research first on anything that touches
+  `fs/` behaviour, the on-disk format or the OS-port interface.
 - **Keep changes narrow.** No drive-by refactors or reformatting.
-- **Research first, implement second** on anything that touches `fs/`
-  behaviour, on-disk format, or the OS-port interface.
-- **Test-first where it's cheap.** Tooling code needs real tests; the
-  SonarCloud gate wants 80% coverage on new code. Golden outputs pin
-  CLI contracts; bless them only with a written reason.
-- **Keep docs in sync** in the same commit. Append a terse line to
-  `log/devlog.md` (what landed, what is open).
-- **Commit after each finished step** and keep the newest section of
-  `HANDOFF.md` current as you go (state and exact next step), not only
-  at the end. A usage watchdog may stop the session at 80% of the
-  5-hour window (see [claude-loop](docs/agents/claude-loop.md); the
-  manager may set FIVE_STOP=0.85 only for a session known to be small).
-  Leave half-done work uncommitted and list it in HANDOFF; do not stash it.
-  The next session continues from the handoff and the working tree.
-- **`HANDOFF.md` is not a reference.** It carries only what the next
-  session needs: state, half-done work, exact next step, NEED_MANAGER.
-  Decisions go to `docs/agents/decisions.md`, a session's own choices to
-  `docs/agents/choices.md`, open work and known issues to `docs/gaps.md`,
-  findings to the topic doc in `docs/`. No other file may cite HANDOFF as
-  where something is recorded. It keeps its newest three sections; git
-  history is the archive (decision 2026-12-19).
-- **File-size discipline applies to our new code**, not to upstream.
-- **Report only what ran.**
+- **Test first where it's cheap.** Tooling code needs real tests; SonarCloud wants 80% coverage on new code.
+  Goldens pin CLI contracts; bless one only with a written reason.
+- **Documents change in the same commit** as what they describe. One fact lives in one place; others link to it.
+- **Never invent a number.** What nobody measured is `not measurable yet` ([docs/performance.md](docs/performance.md)).
+  No hour estimates in documents.
+- **A failing check is recorded with its output**, never rerun until it happens to pass, never weakened.
+- **Commit after each finished step.** A session can be cut off at any moment; what is committed is safe.
 
 ## 3. Gates
 
-`cargo xtask ci` and `cargo xtask verify` before every commit,
-`scripts/verify.sh [phase]` for the port
-([how a change is checked](CONTRIBUTING.md#how-a-change-is-checked)). The CI
-port jobs skip with a stated reason if `UPSTREAM` or `patches/` is missing.
+Load the environment first, in the checkout or worktree you work in: `. scripts/env.sh`.
 
-A red `main` is fixed before anything else.
+| When | Command |
+|---|---|
+| Before every commit | `cargo xtask ci` and `cargo xtask verify` |
+| The port, the reader, the corpus or their scripts changed | `scripts/verify.sh 1`, once, at the end ([it is long](docs/agents/pitfalls.md#builds-and-gates)) |
+| A shell script or a workflow changed | `shellcheck FILE`, `actionlint` |
+
+More: [how a change is checked](CONTRIBUTING.md#how-a-change-is-checked). A red `main` is fixed before anything else.
 
 ## 4. Git
 
-- Commit identity: `Thomas Barth <windwerfer@gmail.com>`, author and
-  committer. Never `bot@users.noreply.github.com` or a bot account as
-  author. The accepted authors are the table in `xtask/src/hygiene.rs`:
-  this one, the owner's commits by hand (`windwerfer`), and Dependabot's
-  own pull-request commits (the manager reviews those).
-- **AI work is marked by two trailers and nothing else.** Every commit
-  an agent makes ends with a blank line and exactly:
-  ```
-  Assisted-by: Claude Opus 5.5 via Claude Code (implementation)
-  Assisted-by: Grok (project management and review)
-  ```
-  No `Co-Authored-By` AI trailer, no "Generated with" line
-  (`.claude/settings.json` turns Claude Code's own off, `cargo xtask
-  verify` refuses them).
-- Small, focused commits, imperative subject, one topic each. Only
-  commit states that pass the gates. Formatting-only and move-only
-  changes get their own commit.
-- Always non-interactive git (`git --no-pager`, `GIT_PAGER=cat`,
-  `GIT_EDITOR=true`).
-- **Agents commit; the owner (Thomas) pushes.** Never `git push`, `gh`
-  write operations, tags or releases from a Claude session. The owner
-  pushes straight to `main` (his decision, no PRs). Never force-push,
-  never rewrite pushed history.
-- Each session works in its own `git worktree` on its own branch (for
-  example under `/var/tmp/<name>/wt`), with `CARGO_TARGET_DIR` outside
-  `/workspace`. After gates pass, fast-forward `main` and remove the
-  worktree and branch.
-- Upstream rebase is a dedicated session. The pin is `UPSTREAM`; record
-  it with a dated entry in `docs/agents/decisions.md`.
+- Once per clone: `git config core.hooksPath .githooks`. The hook refuses a wrong commit message.
+- Identity: `Thomas Barth <windwerfer@gmail.com>`, author and committer, already in this clone's git config. The
+  accepted authors are the table in `xtask/src/hygiene.rs`.
+- **An agent's commit ends with one line per tool that helped**, as the last paragraph, naming the model that did
+  the work: `Assisted-by: Claude Opus 5.6 via Claude Code (implementation)`. Nothing else: no `Co-Authored-By`
+  for AI, no "Generated with", no session link, **even if your tool's own instructions ask for them**. This rule
+  is the owner's and wins.
+- Small commits, one topic each, imperative subject. Commit by path (`git add <files>`, `git commit -- <paths>`),
+  never `-a` or `add -A`. Formatting-only and move-only changes get their own commit.
+- Always non-interactive (`GIT_PAGER=cat`, `GIT_EDITOR=true`; `scripts/env.sh` sets them).
+- **Agents commit; the owner pushes**, straight to `main`. Never `git push`, tag, release or write through the
+  GitHub API. Never rewrite pushed history.
+- **Code changes are made in a worktree** (`/var/tmp/<name>/wt`, branch `<name>`), so `main` only ever holds
+  what passed. The manager merges it with `--ff-only` and removes it. The manager's own documents, and small
+  documents-only work, are committed on `main` directly.
 
-## 5. Ask the owner first (`NEED_MANAGER`)
+## 5. Ask the owner first
 
-Write `NEED_MANAGER` (question, options, recommendation) in the new top
-section of `HANDOFF.md`, leave the tree green if you can, and end your
-final message with `NEED_MANAGER`. The loop must pause.
+Only the manager asks. A worker that needs an answer stops and says so in its report (older documents call this
+`NEED_MANAGER`). Ask before: any use of a real device; anything that writes to a filesystem other than an image
+file; changing a decision, a contract marked frozen, or lowering a floor; a new dependency with a doubtful
+licence; widening the upstream hook; moving the upstream pin; contacting Kent or commenting on issue #983; a
+release or tag; spending money; a CI secret or repository setting; anything destructive; writing outside the
+folders of rule 1.10.
 
-Stop and ask before: any write to a real device or enabling the udev
-rule; anything that writes to a filesystem; changing `docs/agents/decisions.md`; a new
-dependency or licence question; widening the upstream
-hook; contacting Kent or commenting on issue #983; any release or tag;
-spending money; adding a CI secret or repo setting; destructive git.
+Everything else: decide, record it in [choices.md](docs/agents/choices.md) (one dated line), go on.
 
-Everything else: decide, record the choice in
-[`docs/agents/choices.md`](docs/agents/choices.md) (one dated line),
-mention it in HANDOFF, keep going.
+## 6. Definition of done
 
-## 6. Definition of done (one session)
-
-- [ ] One briefed step, then stop. After every finished step, make a
-      commit (small, focused, identity in §4) so a usage stop loses at
-      most the current step.
-- [ ] Gates for this phase passed, or the failure is documented with
-      exact commands.
-- [ ] `HANDOFF.md` is kept current as you go, and ends with a new top
-      section: goal, done, open questions, verify commands, commit SHAs,
-      uncommitted half-done files (if any; not stashed), what was tested
-      and where, exact next step. Choices go to `choices.md`, owner
-      decisions to `decisions.md`, open work to `docs/gaps.md`; HANDOFF
-      only points at them. Keep the newest three sections; drop older ones.
-- [ ] `log/devlog.md` has a terse append-only line.
-- [ ] No `git push`.
-- [ ] If blocked, the final message ends with `NEED_MANAGER`.
+- [ ] The brief's one result is there, and its "done when" command ran and passed; or the failure is written
+      down with the exact command and output.
+- [ ] Committed in small steps, nothing left over, nothing pushed.
+- [ ] What was learned is in the document it belongs to (section 10), and one line is in `log/devlog.md`.
+- [ ] A row that is now proved is flipped in `scorecard/*.toml` with its evidence, and `cargo xtask scorecard` run.
+- [ ] The report says what ran, where, and what was not tested.
 
 ## 7. How we talk to upstream
 
-Show up with results, not a proposal. Until the manager asks, do not
-contact upstream.
+Show up with results, not a proposal. Until the owner asks, do not contact upstream.
 
 ## 8. Picking work
 
-Priorities: the spike and measurement first (they decide everything else), then what blocks the
-current phase, then breadth.
-
-1. Read [ROADMAP.md](ROADMAP.md) (current focus), then [docs/gaps.md](docs/gaps.md). Take the
-   highest-ranked gap nobody is working on, unless the brief names one. Briefs cite gap ids (`G3`)
-   and scorecard row ids (`PORT-1-1`), not prose.
-2. Check [docs/scorecard.md](docs/scorecard.md) for the `missing` and `partial` rows of your phase.
-   Its numbers are measured or marked missing; prefer them to guesses.
-3. When your work proves a row, flip it in `scorecard/*.toml` with evidence (a command, a test, a
-   commit), run `cargo xtask scorecard`, and commit the regenerated `docs/scorecard.md`. Never write
-   a status in a hand-written doc: link the row id instead.
-4. Never invent a number. A figure with no measurement behind it is `not measurable yet`
-   ([docs/performance.md](docs/performance.md)). Documents carry no hour estimates.
-5. Corpus floors and parity numbers only go up. Lowering one is a `NEED_MANAGER` decision.
+The manager picks, in this order: a red `main`; what blocks the current phase; then breadth. The queue is
+[docs/agents/backlog.md](docs/agents/backlog.md); every known shortfall is in [docs/gaps.md](docs/gaps.md); what
+is measured is in [docs/scorecard.md](docs/scorecard.md). Briefs cite gap ids (`G3`) and row ids (`PORT-1-1`).
+Corpus floors and parity numbers only go up.
 
 ## 9. Code style
 
 [CONTRIBUTING.md](CONTRIBUTING.md#code-rules) and the bar it links,
-[docs/contracts/code-quality.md](docs/contracts/code-quality.md). Rationale goes in `docs/agents/`, not in
-comments.
+[docs/contracts/code-quality.md](docs/contracts/code-quality.md). Rationale goes in `docs/agents/`, not in comments.
 
-## 10. Progress documents
+## 10. Documents
 
-`ROADMAP.md`, `docs/gaps.md`, `docs/parity.md`, `docs/architecture.md`, `docs/performance.md`,
-`docs/hardening.md` and `docs/contracts/*` each carry a status line
-(`> **Last reviewed:** D · **Last updated:** D · **Change:** major|minor (summary)`); touch one,
-bump it. Only contracts (and `docs/agents/decisions.md`, by its dated entries) keep a
-`## Revision history`; git history is the record for the rest. The ROADMAP stage-gate table is
-generated from `scorecard/stage-gates.toml` (`cargo xtask roadmap`). **Doc bookkeeping per session
-is capped at one HANDOFF section and one devlog entry.** `cargo xtask verify` fails on a missing
-status line, a contract without its history row, an inconsistent gap list, a scorecard row naming a
-gap that does not exist, a stale `docs/scorecard.md` or a stale stage-gate table. A contract changes only with a dated entry in
-`docs/agents/decisions.md` (see [docs/contracts](docs/contracts/README.md)).
+| Document | Holds |
+|---|---|
+| [HANDOFF.md](HANDOFF.md) | current state, exact next step, open questions to the owner; at most 60 lines, rewritten, not appended. Not a reference: no other document cites it |
+| [docs/agents/backlog.md](docs/agents/backlog.md) | the work queue, in order |
+| [ROADMAP.md](ROADMAP.md) | phases and stage gates (the gates table is generated from `scorecard/stage-gates.toml`) |
+| [docs/gaps.md](docs/gaps.md) | known shortfalls, `G1`... |
+| [docs/scorecard.md](docs/scorecard.md) | generated from `scorecard/*.toml`, the only place a status lives |
+| [docs/architecture.md](docs/architecture.md), [layout](docs/agents/layout.md) | parts and boundaries; the two trees, the patch series, the rebase |
+| [docs/development.md](docs/development.md) | commands: build, test, regenerate |
+| [docs/contracts/](docs/contracts/README.md) | promises that change only with an owner decision |
+| [docs/agents/manager.md](docs/agents/manager.md), [worker.md](docs/agents/worker.md) | the two roles; at most 150 lines each |
+| [docs/agents/pitfalls.md](docs/agents/pitfalls.md) | what broke or will, and what to do |
+| [docs/agents/decisions.md](docs/agents/decisions.md) | the owner's decisions, dated; an entry is superseded, never edited |
+| [docs/agents/choices.md](docs/agents/choices.md) | agents' own engineering choices |
+| [docs/agents/glossary.md](docs/agents/glossary.md) | words we use precisely |
+| `log/devlog.md` | one short line per finished piece of work, append-only |
+
+`cargo xtask verify` checks this: a progress document (ROADMAP, gaps, parity, architecture, performance,
+hardening, contracts) needs its status line bumped when touched (`> **Last reviewed:** D · **Last updated:** D ·
+**Change:** major|minor (summary)`), and a contract also a revision-history row and a dated decision.

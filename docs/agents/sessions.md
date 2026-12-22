@@ -1,7 +1,7 @@
 # Measured sessions
 
-Moved from the ROADMAP on 2026-12-19 ([decision](decisions.md)); the manager appends a row after each
-session ([claude-loop](claude-loop.md)).
+Moved from the ROADMAP on 2026-12-19 ([decision](decisions.md)); closed on 2026-12-22,
+when sessions started by a script gave way to a manager's subagents ([decision](decisions.md)).
 
 Wall clock only, to calibrate later estimates; no estimate is made here. Sources: the gated logs, converted to
 UTC, and for 2026-12-06 the [devlog](../../log/devlog.md), which gives minutes, not seconds.

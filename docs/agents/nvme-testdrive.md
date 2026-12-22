@@ -5,6 +5,11 @@ comparisons and TRIM tests (decision 2026-12-14). The SD card stays the correctn
 script, rules and paths. Commands: the dev container's `README.md`, kept outside this repository in
 `${BCW_DEVCONTAINER:-../.devcontainer}`.
 
+**Since 2026-12-22** the SD card is retired and this drive is always plugged in: `nvme1` to `nvme4` are 12 GB each,
+and a fifth partition (btrfs) holds the container's `/var/tmp` and `/vm`, set up by the dev container's
+`host/setup-ssd.sh`. Unplugging it now has a cost ([pitfalls](pitfalls.md#this-machine)). The text below describes
+the drive as it was set up on 2026-12-14.
+
 ## Mechanism
 
 1. `host/install-nvme-testdrive.sh` (host, sudo, once) partitions the drive, GPT names `bcw-nvme1`..`N`, and

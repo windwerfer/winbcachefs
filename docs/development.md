@@ -12,16 +12,19 @@ the commands. It is not a progress document: it carries no status line.
 | Windows `.exe` tests | Wine, in the devcontainer or after installing it | proves nothing about WinFsp or raw disks |
 | WinFsp mount, real devices | a real Windows machine or VM | not available yet (G10) |
 
-The box today lacks the `x86_64-pc-windows-gnu` target, MinGW and Wine (see the last section of
-[claude-loop](agents/claude-loop.md)). The dev container (`${BCW_DEVCONTAINER:-../.devcontainer}`, outside this
-repository) installs them (the one of the Fedora host; it also passes in the test partitions, see its README).
+The dev container (`${BCW_DEVCONTAINER:-../.devcontainer}`, outside this repository) has the `x86_64-pc-windows-gnu`
+target, MinGW and Wine; it also passes in the test partitions (see its README).
 
 ## Environment
 
 ```sh
-export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target   # never under /workspace (a build is several GB)
-export GIT_PAGER=cat GIT_EDITOR=true
+git config core.hooksPath .githooks    # once per clone: the commit-message check
+. scripts/env.sh                       # in every new shell, in the checkout or worktree you work in
 ```
+
+`scripts/env.sh` (bash or zsh) sets the build directory outside the repository (one per worktree), the Wine prefix,
+the corpus at the `CORPUS` pin, `$ORACLE`, `$WRITER`, `$NATIVE`, `$EXE`, and puts `shellcheck` and `actionlint` on the
+`PATH`. Its paths are the dev container's. Traps: [pitfalls](agents/pitfalls.md).
 
 ## Everyday commands
 
@@ -37,14 +40,12 @@ scripts/unsafe-report.sh BASE  # CI's report: the series applied at HEAD and at 
 cargo xtask port-status        # is bcachefs-tools/ present?
 cargo xtask reused OLD NEW     # upstream's changes to the files the port reuses or follows
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
-scripts/verify.sh [phase]      # the supervisor gate: verify + ci + phase checks
+scripts/verify.sh [phase]      # the full gate: verify + ci + phase checks
 python3 -I scripts/pycover.py OUT.xml   # every tracked test_*.py; line coverage of every tracked
                                # *.py (stdlib sys.monitoring) as SonarCloud's generic report, a table on stderr
-scripts/run-gated.sh NAME FILE # start a briefed Claude session (usage gate + in-session watchdog)
 ```
 
-The gated script's environment, exit codes and wrap-up rules are in
-[claude-loop](agents/claude-loop.md#usage-gate-and-watchdog).
+How the agents work, and who starts whom: [manager](agents/manager.md), [worker](agents/worker.md).
 
 Faster loop while iterating: `cargo test -p xtask --test scorecard` runs one test file;
 `cargo clippy -p xtask --all-targets -- -D warnings` is the lint half of the gate. Run the whole
@@ -138,7 +139,7 @@ scripts/realdev.sh run dev-encrypted            # one case: erases partition 4 o
 scripts/realdev.sh run --full-hash dev-plain    # one case, the whole partition hashed before and after
 ```
 
-These are the SD card's partitions. The hot-pluggable NVMe drive ([how it works](agents/nvme-testdrive.md)) is
+These are the SD card's partitions; the card is retired since 2026-12-22, so without `--on` nothing is found. The hot-pluggable NVMe drive ([how it works](agents/nvme-testdrive.md)) is
 used only when named, and its results are printed, not recorded:
 
 ```sh

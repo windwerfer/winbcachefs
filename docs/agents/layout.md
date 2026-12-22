@@ -72,7 +72,7 @@ winbcachefs/                  # our repo (this project)
   AGENTS.md
   CLAUDE.md                        # @AGENTS.md
   CONTRIBUTING.md                  # set-up, build and test, code rules, checks
-  HANDOFF.md                       # newest session section on top
+  HANDOFF.md                       # current state and exact next step, rewritten
   LICENSE                          # GPL-2.0
   README.md
   .claude/settings.json            # Claude Code's own attribution off (AGENTS.md 4)
@@ -85,15 +85,15 @@ winbcachefs/                  # our repo (this project)
     scorecard.md                   # generated from scorecard/*.toml
     contracts/                     # os-backend, on-disk-format, test-images, windows-semantics
     agents/
-      decisions.md choices.md glossary.md layout.md claude-loop.md ...
+      manager.md worker.md backlog.md pitfalls.md decisions.md choices.md glossary.md layout.md ...
   scorecard/*.toml                 # checklists: the only place a status lives
   xtask/                           # our tooling (ci, verify, scorecard, unsafe-report)
   log/devlog.md                    # append-only; survives crashed sessions
-  prompts/                         # only gitignored session output of scripts/run-gated.sh;
-                                   # briefs live outside the repo in /home/vscode/winbcachefs-manager/prompts/
+  .githooks/commit-msg             # refuses a wrong commit message (AGENTS.md 4)
   scripts/
-    run-gated.sh                   # usage cap, then one claude -p
-    verify.sh                      # supervisor gate after a session
+    env.sh                         # the build and test environment, sourced
+    verify.sh                      # the full gate
+    run-gated.sh                   # unused since 2026-12-22 (decisions.md)
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
     apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
     export-patches.sh              # format-patch $SHA..HEAD into patches/
@@ -143,21 +143,15 @@ adjusted carefully and recorded in the rebase notes.
 
 ## What stays out of an upstream PR
 
-Our AGENTS.md, HANDOFF, loop scripts, devcontainer, Wine runner, test
+Our AGENTS.md, HANDOFF, agent documents, devcontainer, Wine runner, test
 image corpus generators, and this project's README. Those remain in
 `winbcachefs`. The PR to Kent is: `os/windows_user` + the cfg hook
 + the minimum Cargo/`fs` dependency wiring.
 
 ## CARGO_TARGET_DIR
 
-Do not build under `/workspace/bcachefs-windows/target`. `/workspace`
-has about 30 GB free; `/` (`/tmp`, `/var`) has about 121 GB free. Use:
-
-```sh
-export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target
-```
-
-Parallel sessions use `/var/tmp/bcachefs-windows-target-<name>`.
+Never build inside the repository. `. scripts/env.sh` sets `/var/tmp/bcachefs-windows-target` for the main checkout
+and `/var/tmp/NAME/target` for a worktree `/var/tmp/NAME/wt`.
 
 ## Phases and where they run
 

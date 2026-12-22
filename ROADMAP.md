@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC it lists, reads and exports the SD card's filesystems, the encrypted one included (2026-12-16), and passes the bundle, 561 of 561 (2026-12-21, [results](docs/real-windows-results.md)); alpha still needs W1, W5 and W7 in full there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-21 · **Change:** minor (real-PC run of 2026-12-21: W6 and W8 done) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-22 · **Change:** minor (current focus: alpha; the queue is the backlog) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -58,21 +58,10 @@ row is `partly` at most, ready for the real test.
 
 ## Current focus
 
-Ranked; each item links to its gap.
-
-1. **The cleanup** ([plan](docs/agents/cleanup-plan.md), agreed 2026-12-13): an exit path and an RCU that
-   need no workaround, less duplication, documents a visitor can read: done. Windows CI is in progress: the jobs are
-   written and have not run; they gate once they pass ([G17](docs/gaps.md#g17-known-ci-exceptions)).
-2. **Snapshots and subvolumes (W6)** ([G6](docs/gaps.md#g6-image-corpus-and-the-linux-oracle)): done on a real
-   Windows PC (2026-12-21); left: the one-time cross-check of the fixture's images against kernel bcachefs (D1).
-3. **Hostile images** ([G7](docs/gaps.md#g7-hostile-images)): a new hostile run (the last one is older
-   than the encrypted rows), checksum-aware btree and journal fuzz targets, a first run of the fuzz
-   workflow on a GitHub runner (SAFE-7).
-4. **Real Windows** ([G10](docs/gaps.md#g10-windows-vm-rig-and-real-hardware)): a machine or VM, for raw
-   disks, the console prompt, and then the mount ([G9](docs/gaps.md#g9-read-only-winfsp-mount-and-its-licence)).
-
-Human decisions the plan waits on: the Windows machine, the corpus repository, any device beyond the
-whitelisted test partitions, and contact with upstream.
+**Alpha**: W1, W5 and W7 in full on a real Windows PC ([G10](docs/gaps.md#g10-windows-vm-rig-and-real-hardware),
+[G7](docs/gaps.md#g7-hostile-images)). After it comes the read-only mount
+([G9](docs/gaps.md#g9-read-only-winfsp-mount-and-its-licence)). The work queue, in order:
+[docs/agents/backlog.md](docs/agents/backlog.md).
 
 ## Measured sessions
 

@@ -16,7 +16,7 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   `os/windows_user` on `target_os = "windows"`, plus essential
   target-specific Cargo dependencies.
 - **Control plane / this repo**: `winbcachefs` — rules, tests
-  around the port, devcontainer, loop, HANDOFF. Not a fork of
+  around the port, agent documents, HANDOFF. Not a fork of
   bcachefs-tools.
 - **Port branch**: `windows-user` in the gitignored `bcachefs-tools/`
   clone: the pinned `UPSTREAM` commit plus `patches/`, exported with
@@ -39,20 +39,21 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   a CLI image reader. Not a Windows kernel; cannot load WinFsp.
 - **CARGO_TARGET_DIR**: Where Rust build artifacts go. On this box,
   `/var/tmp/bcachefs-windows-target` (root disk), never `/workspace/.../target`.
-- **HANDOFF.md**: The note one session leaves the next: where it
-  stopped, what is half done, what the owner must answer. Newest
-  section on top, at most three. Not a reference: decisions, choices,
-  findings and open work live in `docs/`.
-- **NEED_MANAGER**: The session hit a decision or block only the owner
-  or manager can resolve. Written in HANDOFF and as the last line of
-  the agent's result. The loop must pause.
+- **HANDOFF.md**: What the next manager needs: current state, exact next
+  step, open questions to the owner, uncommitted work. Rewritten, at
+  most 60 lines. Not a reference: decisions, choices, findings and open
+  work live in `docs/`.
+- **NEED_MANAGER**: Older documents' word for a decision or block only
+  the owner can resolve. Today a worker stops and says so in its report,
+  and the manager asks the owner.
 - **Owner**: Thomas Barth. Decides, pushes to `main`, talks to
   upstream, opens devices, changes frozen decisions.
-- **Manager**: The owner's assistant (Proto). Writes the briefs, starts
-  and verifies the sessions, and records the owner's decisions. Commits,
-  but does not push.
-- **verify.sh**: The one supervisor script that checks a session's
-  work (gates for the current phase, HANDOFF shape, no device writes).
+- **Manager**: The one agent the owner talks to. Plans, briefs workers,
+  checks and merges their work, records the owner's decisions. Commits,
+  but does not push ([manager](manager.md)).
+- **Worker**: A subagent with one brief and a fresh context
+  ([worker](worker.md)).
+- **verify.sh**: The one script with the full gate of a phase.
 - **Golden**: A checked-in expected output for a format or CLI
   contract. Blessing one needs a written reason in the commit message
   and the devlog.

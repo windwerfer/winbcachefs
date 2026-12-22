@@ -3,9 +3,8 @@
 Dated, append-only. New entries are appended at the bottom, oldest first. The entries
 from the top down to the last 2026-12-05 entry were written newest first and keep that
 order; from "the mount layer uses WinFsp" (2026-12-07) on, the file reads oldest first. Do not reopen an
-entry without a new one that supersedes it. Agents may *propose* a decision in HANDOFF;
-only the owner (Thomas) or the manager recording his answer may add a
-frozen entry here.
+entry without a new one that supersedes it. Agents may *propose* a decision; only the owner (Thomas) or the
+manager recording the owner's answer may add an entry here.
 
 Entries below were proposed in the 2026-12-05 research session and
 adopted by Thomas the same day.
@@ -532,7 +531,7 @@ On the owner's approval (Thomas, 2026-12-19, brief docs-handoff2, item d): `scri
 places, and nowhere else. The `NEED_MANAGER` pause check reads the newest `HANDOFF.md` section up to the second
 `# HANDOFF:` heading, not up to the first `---` line (after the cut to three sections a section without `---` was
 read together with the older ones). The watchdog's wrap-up text says to keep the newest three `# HANDOFF:` sections
-instead of "Older sections stay" (point 1 of the entry above). [claude-loop](claude-loop.md) says the same.
+instead of "Older sections stay" (point 1 of the entry above). `claude-loop.md` (removed 2026-12-22) says the same.
 
 ## 2026-12-19 (adopted, owner): W6, a fixture writer for subvolume and snapshot images, and how bcw shows them
 
@@ -595,3 +594,22 @@ On the owner's answers (Thomas, 2026-12-21, to Q1 to Q3 and Q7 of
    `crates/bcw-fixture` (decision 2026-12-19, D1: the same tool, the same limits, now built by that repository's
    `fixture/build.sh` against this repository's patched `bcachefs-tools/`).
 5. The stray `scripts/corpus/manifests/dev-encrypted.tsv` (no row's tree) is deleted with the other moved manifests.
+
+## 2026-12-22 (adopted, owner): a manager session runs the project, subagents do the work
+
+On the owner's direction (Thomas, 2026-12-22): set up the workflow as in macosbcachefs, so that a session told "you
+are the manager" knows its role, the state and the next step by itself.
+
+1. **Two roles**, [manager](manager.md) and [worker](worker.md). The owner talks only to the manager; workers are its
+   subagents, each with one brief and a fresh context. This is the owner's standing request to use subagents here.
+   It replaces the loop of headless sessions (`claude-loop.md`, removed; `scripts/run-gated.sh`, unused) and with it
+   the usage caps of 2026-12-13, which only that script applied, and the manager "Proto" of the cleanup plan.
+2. **`HANDOFF.md` holds the current state only**: four fixed parts, at most 60 lines, rewritten by the manager
+   (`cargo xtask verify` checks both). Supersedes "newest three sections" (2026-12-19); it stays a baton, not a
+   reference.
+3. **Commit trailers name the tool and model that did the work**, one `Assisted-by` line each. Supersedes the two
+   fixed lines of 2026-12-13: Grok no longer takes part, and the model changes. Co-author, "Generated with" and
+   session-link lines are refused by a commit hook and by `cargo xtask verify`.
+4. **Everything an agent needs is in this repository.** Briefs are not kept as files.
+5. Unchanged: the owner pushes; code is made in a worktree; read-only; the device rules; the scorecard, the gaps,
+   the contracts and their checks.

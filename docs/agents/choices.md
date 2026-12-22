@@ -123,3 +123,10 @@ Entry shape:
   counts and extent patterns (bti lists device rows only as text). SonarCloud's e10 (`trees.py`'s chmods) is
   dropped with the file. The unit tests run the real `bti` (`list`, `gen`, `mutate`, `pack`) and fake only
   what `bti build` leaves (`scripts/corpus/fakebti.py`).
+- 2026-12-22, workflow set-up: this repository keeps its own machinery (`cargo xtask verify`, the scorecard, worktrees)
+  where macosbcachefs has scripts and a `works.md`: it is checked, and a second record of what is proved would drift.
+- 2026-12-22, workflow set-up: `scripts/env.sh` replaces an untracked file in `/var/tmp`. A worktree gets a build
+  directory of its own, and the corpus is a clone at the pin, so nobody needs `BCW_CORPUS_UNPINNED` any more.
+- 2026-12-22, workflow set-up: the commit hook is a shell script beside the Rust check of the same lines, because a
+  hook that first compiles `xtask` would be slow and would build inside the repository without `scripts/env.sh`.
+- 2026-12-22, workflow set-up: the ROADMAP's "Current focus" names the goal only; the order of work is in the backlog.
