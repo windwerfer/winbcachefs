@@ -22,7 +22,16 @@ each raises a floor. That repository's HANDOFF, section S5, describes the rows. 
 
 androidbcachefs switches its image script to `bti` itself. That is that project's work, not ours.
 
-## 2. Alpha: one kit for one run on the real Windows PC
+## 2. Damage must not look like success
+
+Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before the kit, because both change `bcw.exe`.
+
+1. **Lost data ends with exit 0.** One flipped bit in `snapshots` hides a directory and a file. `bcw` must report it and
+   end with an error code; the hostile run must compare what exit 0 printed with the undamaged image.
+2. **The panic at `buckets.rs:1032`:** a patch to `validate_member()` that refuses `first_bucket` past `nbuckets`, with a
+   regression test; a candidate for upstream.
+
+## 2b. Alpha: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned: [plan](plan-alpha-kit.md), briefs B1 to B5.
 Next is B1.
