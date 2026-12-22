@@ -141,3 +141,7 @@ Entry shape:
   HTTPS and JSON, xtask would need new dependencies for both. It reads the check runs of a run's check suite, not its
   jobs: one request then also says which jobs have annotations, so a pass takes about 15 of the 60 requests an hour.
   A finding wins over "could not check" in the exit code; only annotations can be accepted, never a red job.
+- 2026-12-22, session canary-red: the canary's last step reads GitHub's whole `steps` context (`toJSON(steps)`) instead
+  of a list of stages. Reason: a stage added later counts by having an `id`, and `scripts/test_canary_verdict.py` fails
+  when a step with `continue-on-error` has none. A stage that was not run or was cancelled fails the job too: nothing
+  in the canary is skipped for a good reason.

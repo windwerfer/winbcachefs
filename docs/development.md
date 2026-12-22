@@ -75,23 +75,25 @@ and `scripts/verify.sh` alike. CI runs them with `wine` (Debian/Ubuntu ship no `
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).
 
-**Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand), never gates (a
-failed canary is a warning on a green run) and never pushes: `scripts/canary.sh` applies the series on upstream master
+**Upstream canary.** `.github/workflows/canary.yml` runs nightly (and on demand) and never
+pushes. It blocks nothing, but its run is red when a stage failed or did not run: the later stages, the summaries
+and the artifacts still come, then each job's last step, `scripts/canary-verdict.py`, fails the job with one error
+that names the stages. `scripts/canary.sh` applies the series on upstream master
 (`APPLY_UPSTREAM_REF=master scripts/apply-patches.sh`), runs `cargo check` of the engine for
 windows-gnu, and writes the outcome, with the first errors as `reason=` lines, to `canary.txt`: in the
 job summary and the `canary-result` artifact. To record it: `gh run download -n canary-result` (manager), then
-`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Three more jobs, whose failure
-leaves the run green and is not recorded: the engine's tests under Wine on master (a warning says whether the series
+`cargo xtask canary-record canary.txt` and `cargo xtask scorecard`, and commit. Three more jobs, which are
+not recorded: the engine's tests under Wine on master (the summary says whether the series
 did not apply or the tests failed), `cargo xtask reused` from the pin to master in the job summary
 ([layout](agents/layout.md#a-pin-bump-the-reused-files)), and `frontend`: on master it refreshes the locks of
 `bcachefs-tools`, `crates/bcw` and `fuzz` with `cargo metadata` (not committed; the drift is in the summary),
-warns if bcw's or fuzz's `[patch.crates-io]` differs from upstream's entries for crates they link, then runs
+fails a stage if bcw's or fuzz's `[patch.crates-io]` differs from upstream's entries for crates they link, then runs
 `port-tests.sh bcw` and `bcw-wine`, bcw's clippy for windows-gnu and fuzz's clippy (stage table in the summary and
 the `canary-frontend` artifact). And a fourth, `hostile` (on `ubuntu-26.04`, G17): on master it refreshes the locks
 of `bcachefs-tools` and `crates/bcw`, builds the series' Linux `bcachefs` as oracle, runs `port-tests.sh corpus
 --subset` and then `corpus.py hostile --subset`, all into the runner's temporary directory (never `scorecard/`);
-the summary has a stage table, the hostile counts and up to 20 `CRASH:` lines, and warns on a crash, a hang or a
-failed stage; the `canary-hostile` artifact holds the result files and the log tails, no images (rerun a row locally
+the summary has a stage table, the hostile counts and up to 20 `CRASH:` lines, and a crash or a hang fails
+its stage; the `canary-hostile` artifact holds the result files and the log tails, no images (rerun a row locally
 with `corpus.py hostile ... --rerun ROW`).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The

@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: the overflow at buckets.rs:1032, and damage that ends with exit 0) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G17: the nightly canary goes red when a stage fails) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -452,6 +452,10 @@ them after every upstream rebase and drop the ones that no longer apply.
   Goes away job by job: remove the line once the job has passed on `main`, for `port-windows` with both targets.
   Until then nothing may cite them as a pass. They replace the strict `cargo check` for MSVC.
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
+- **The canary goes on after a failed stage** (`.github/workflows/canary.yml`, `continue-on-error` on steps, never on
+  a job): only so that the later stages, the summary and the artifact still come. Each job's last step
+  (`scripts/canary-verdict.py`) then turns it red, so that GitHub can mail the owner (his decision, 2026-12-22). Until then
+  a broken canary was a green run: 51035022838 was, though the series did not apply on upstream master.
 
 ### G18. Upstream bugs the port found and fixed
 - **Status (2026-12-17):** two. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox

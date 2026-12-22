@@ -5,11 +5,15 @@ name: Canary
 # Wine, do the front end (crates/bcw) and the fuzz crate still resolve, lint and
 # pass their tests against master's fs/, does bcw.exe on master survive the
 # hostile corpus subset (truncated and bit-flipped images), and which of the
-# files the port reuses changed? Gates nothing: what master breaks is a warning
-# on a green run. The first job's result and its reason are in the job summary
-# and the canary-result artifact, which the manager records into scorecard row
-# CANARY-1 with `cargo xtask canary-record canary.txt`; the other jobs are not
-# recorded.
+# files the port reuses changed? It blocks no push, but it goes red when master
+# breaks something, so that GitHub can mail the owner (decision 2026-12-22): a
+# stage (a step with an id) may have continue-on-error, so that the later ones,
+# the summary and the artifact still come; the last step of each job then fails
+# it if a stage failed or did not run (scripts/canary-verdict.py). No job may
+# have continue-on-error: that would hide it again.
+# The first job's result and its reason are in the job summary and the
+# canary-result artifact, which the manager records into scorecard row CANARY-1
+# with `cargo xtask canary-record canary.txt`; the other jobs are not recorded.
 # Nothing here pushes.
 on:
   schedule:
@@ -34,6 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-port
+        id: setup
         with:
           windows: true
           cache: false
@@ -46,9 +51,6 @@ jobs:
         env:
           OUTCOME: ${{ steps.canary.outcome }}
         run: |
-          if [ "$OUTCOME" != success ]; then
-            echo "::warning title=Upstream canary::$OUTCOME on upstream master; see the job summary"
-          fi
           {
             echo "### Upstream canary: $OUTCOME"
             echo '```'
@@ -62,6 +64,13 @@ jobs:
           path: canary.txt
           if-no-files-found: warn
           retention-days: 30
+      - name: Fail if a stage did
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 -I scripts/canary-verdict.py "Upstream canary" \
+            "$(grep -E '^(apply|check)=' canary.txt | paste -sd ' ')"
 
   # What changed in the files a compile error does not cover. The list of files
   # comes from a build at the pin, so it is there when master does not build.
@@ -69,23 +78,32 @@ jobs:
     name: Reused files, pin to master
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
+        id: apply
         run: scripts/apply-patches.sh
       - uses: ./.github/actions/setup-port
+        id: setup
         with:
           windows: true
           cache: false
       - name: Build for windows-gnu at the pin
+        id: build
         working-directory: bcachefs-tools
         run: cargo check --locked --target x86_64-pc-windows-gnu -p bcachefs-kernel
       - name: Changes since the pin
+        id: reused
         run: |
           pin=$(sed -n 's/^sha=//p' UPSTREAM)
           git -C bcachefs-tools fetch -q --unshallow origin master
           cargo xtask reused "$pin" "$(git -C bcachefs-tools rev-parse FETCH_HEAD)"
+      - name: Fail if a stage did
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 -I scripts/canary-verdict.py "Reused files, pin to master"
 
   # A change of behaviour compiles: the engine's tests on master find it.
   wine:
@@ -102,6 +120,7 @@ jobs:
         continue-on-error: true
         run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
       - uses: ./.github/actions/setup-port
+        id: setup
         if: steps.apply.outcome == 'success'
         with:
           windows: true
@@ -124,15 +143,20 @@ jobs:
         run: |
           if [ "$APPLY" != success ]; then
             result="not run: the series does not apply on upstream master (apply: $APPLY)"
+          elif [ "$TESTS" = skipped ]; then
+            result="not run: the series applies on upstream master, but the set-up failed"
           elif [ "$TESTS" != success ]; then
             result="the series applies on upstream master, but the tests do not build or pass (tests: $TESTS)"
           else
             result="passed on upstream master"
           fi
-          if [ "$TESTS" != success ]; then
-            echo "::warning title=Engine tests on upstream master::$result"
-          fi
           echo "### Engine tests under Wine: $result" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail if a stage did
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 -I scripts/canary-verdict.py "Engine tests on upstream master"
 
   # The front end and the fuzz crate on master: their own workspaces, locks and [patch]
   # tables, which the jobs above do not build (docs/agents/upstream-update.md, step 3).
@@ -152,6 +176,7 @@ jobs:
         continue-on-error: true
         run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
       - uses: ./.github/actions/setup-port
+        id: setup
         if: steps.apply.outcome == 'success'
         with:
           linux: true
@@ -214,6 +239,7 @@ jobs:
         if: always()
         env:
           APPLY: ${{ steps.apply.outcome }}
+          SETUP: ${{ steps.setup.outcome }}
           LOCKS: ${{ steps.locks.outcome }}
           MANIFEST: ${{ steps.manifest.outcome }}
           BCW_LINUX: ${{ steps.bcw_linux.outcome }}
@@ -225,24 +251,21 @@ jobs:
           word() {
             case "$1" in
               success) echo ok ;;
-              skipped) echo "not run: the series does not apply on upstream master" ;;
+              skipped) echo "not run: an earlier step failed" ;;
               failure) echo fail ;;
               *) echo "${1:-not run}" ;;
             esac
           }
-          failed=()
-          [ "$APPLY" = success ] || failed+=(apply)
           {
             echo "### Front end on upstream master"
             echo
             echo "| Stage | Result |"
             echo "|---|---|"
             echo "| apply | $(word "$APPLY") |"
-            for stage in locks:"$LOCKS" manifest:"$MANIFEST" bcw_linux:"$BCW_LINUX" \
+            for stage in setup:"$SETUP" locks:"$LOCKS" manifest:"$MANIFEST" bcw_linux:"$BCW_LINUX" \
                 bcw_windows:"$BCW_WINDOWS" bcw_wine:"$BCW_WINE" fuzz:"$FUZZ"; do
               name=${stage%%:*} outcome=${stage#*:}
               echo "| $name | $(word "$outcome") |"
-              [ "$outcome" = success ] || [ "$outcome" = skipped ] || failed+=("$name")
             done
             if [ -s "$RUNNER_TEMP/manifest.diff" ]; then
               echo
@@ -261,9 +284,6 @@ jobs:
             fi
           } > "$out"
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
-          if [ ${#failed[@]} -gt 0 ]; then
-            echo "::warning title=Front end on upstream master::failed: ${failed[*]}; see the job summary"
-          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -271,6 +291,12 @@ jobs:
           path: ${{ runner.temp }}/canary-frontend.md
           if-no-files-found: warn
           retention-days: 30
+      - name: Fail if a stage did
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 -I scripts/canary-verdict.py "Front end on upstream master"
 
   # The hostile corpus subset on master: an engine regression on a damaged image (up1b's
   # sb/io crash, now patch 0005) is seen the night upstream makes it. Results go to
@@ -294,6 +320,7 @@ jobs:
         continue-on-error: true
         run: APPLY_UPSTREAM_REF=master scripts/apply-patches.sh
       - uses: ./.github/actions/setup-port
+        id: setup
         if: steps.apply.outcome == 'success'
         with:
           linux: true
@@ -347,6 +374,7 @@ jobs:
         if: always()
         env:
           APPLY: ${{ steps.apply.outcome }}
+          SETUP: ${{ steps.setup.outcome }}
           LOCKS: ${{ steps.locks.outcome }}
           ORACLE: ${{ steps.oracle.outcome }}
           CORPUS: ${{ steps.corpus.outcome }}
@@ -363,10 +391,6 @@ jobs:
             esac
           }
           # the job runs bash -eo pipefail: a missing file or a grep without a match must not end it
-          count() { sed -n "s/^$1 = //p" "$RUNNER_TEMP/hostile-results.toml" 2>/dev/null || true; }
-          failed=()
-          [ "$APPLY" = success ] || failed+=(apply)
-          crash=$(count hostile_crash) hang=$(count hostile_hang)
           {
             echo "### Hostile corpus subset on upstream master"
             echo
@@ -375,10 +399,9 @@ jobs:
             if [ "$APPLY" = success ]; then echo "| apply | ok |"; else
               echo "| apply | ${APPLY:-not run}: the series does not apply on upstream master |"; fi
             prev=apply
-            for stage in locks:"$LOCKS" oracle:"$ORACLE" corpus:"$CORPUS" hostile:"$HOSTILE"; do
+            for stage in setup:"$SETUP" locks:"$LOCKS" oracle:"$ORACLE" corpus:"$CORPUS" hostile:"$HOSTILE"; do
               name=${stage%%:*} outcome=${stage#*:}
               echo "| $name | $(word "$outcome" "$prev") |"
-              [ "$outcome" = success ] || [ "$outcome" = skipped ] || failed+=("$name")
               prev=$name
             done
             echo
@@ -405,14 +428,6 @@ jobs:
           for s in oracle corpus hostile; do
             [ ! -f "$RUNNER_TEMP/$s.log" ] || tail -n 200 "$RUNNER_TEMP/$s.log" > "$dir/$s-tail.log"
           done
-          why=()
-          [ "${crash:-0}" = 0 ] || why+=("$crash crash")
-          [ "${hang:-0}" = 0 ] || why+=("$hang hang")
-          [ ${#failed[@]} -eq 0 ] || why+=("failed: ${failed[*]}")
-          if [ ${#why[@]} -gt 0 ]; then
-            msg=$(printf '%s, ' "${why[@]}")
-            echo "::warning title=Hostile corpus on upstream master::${msg%, }; see the job summary"
-          fi
       # the result files and the log tails; no images (64 MiB each): a crash is reproduced
       # locally from its row and variant (corpus.py hostile ... --rerun ROW)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -422,3 +437,10 @@ jobs:
           path: ${{ runner.temp }}/canary-hostile
           if-no-files-found: ignore
           retention-days: 30
+      - name: Fail if a stage did
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          python3 -I scripts/canary-verdict.py "Hostile corpus on upstream master" \
+            "$(grep -E '^hostile_(crash|hang) = [1-9]' "$RUNNER_TEMP/hostile-results.toml" | paste -sd ' ')"
