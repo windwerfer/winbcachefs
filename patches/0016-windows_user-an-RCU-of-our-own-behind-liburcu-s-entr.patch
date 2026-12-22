@@ -1,4 +1,4 @@
-From fafc9fc6f0836b58c889ce05701aeb3491884d80 Mon Sep 17 00:00:00 2001
+From 307184b5a04571d5b9801df003e8a56c013aa34e Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] windows_user: an RCU of our own behind liburcu's entry points
@@ -27,7 +27,7 @@ run it over its own.
 
 diff --git a/os/windows_user/exit_tests.rs b/os/windows_user/exit_tests.rs
 new file mode 100644
-index 000000000..722ab1b89
+index 0000000..722ab1b
 --- /dev/null
 +++ b/os/windows_user/exit_tests.rs
 @@ -0,0 +1,67 @@
@@ -99,7 +99,7 @@ index 000000000..722ab1b89
 +    assert_eq!(hung, 0, "of {EXITS} exits hung");
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index d55e43374..ef98978ef 100644
+index d55e433..ef98978 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -87,3 +87,8 @@ pub mod unicode;
@@ -113,7 +113,7 @@ index d55e43374..ef98978ef 100644
 +mod rcu_tests;
 diff --git a/os/windows_user/rcu_tests.rs b/os/windows_user/rcu_tests.rs
 new file mode 100644
-index 000000000..d54a4ea3e
+index 0000000..d54a4ea
 --- /dev/null
 +++ b/os/windows_user/rcu_tests.rs
 @@ -0,0 +1,271 @@
@@ -389,7 +389,7 @@ index 000000000..d54a4ea3e
 +    assert_eq!(noticed.into_inner().unwrap(), None);
 +}
 diff --git a/os/windows_user/shim_bindings.rs b/os/windows_user/shim_bindings.rs
-index 6e6d266d8..4bcf6f174 100644
+index 6e6d266..4bcf6f1 100644
 --- a/os/windows_user/shim_bindings.rs
 +++ b/os/windows_user/shim_bindings.rs
 @@ -1,10 +1,8 @@
@@ -443,7 +443,7 @@ index 6e6d266d8..4bcf6f174 100644
  pub const MAX_WBITS: u32 = 15;
 diff --git a/os/windows_user/urcu.rs b/os/windows_user/urcu.rs
 new file mode 100644
-index 000000000..01b2f18a7
+index 0000000..01b2f18
 --- /dev/null
 +++ b/os/windows_user/urcu.rs
 @@ -0,0 +1,160 @@
@@ -609,7 +609,7 @@ index 000000000..01b2f18a7
 +}
 diff --git a/os/windows_user/urcu_core.rs b/os/windows_user/urcu_core.rs
 new file mode 100644
-index 000000000..36a768752
+index 0000000..36a7687
 --- /dev/null
 +++ b/os/windows_user/urcu_core.rs
 @@ -0,0 +1,158 @@

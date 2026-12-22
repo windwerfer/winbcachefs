@@ -1,4 +1,4 @@
-From 1a715f9e6f4613d44f2071f23e96b426e9c30748 Mon Sep 17 00:00:00 2001
+From 652b59db036c3e8f48908e139d3da35a3eefbc79 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Fri, 18 Dec 2026 16:21:32 +0100
 Subject: [PATCH] windows_user: end the process with TerminateProcess
@@ -27,7 +27,7 @@ its 100 exits faulted under WINEDEBUG=warn+heap.
  create mode 100644 os/windows_user/process.rs
 
 diff --git a/os/windows_user/exit_tests.rs b/os/windows_user/exit_tests.rs
-index 722ab1b89..a4c88b9e3 100644
+index 722ab1b..a4c88b9 100644
 --- a/os/windows_user/exit_tests.rs
 +++ b/os/windows_user/exit_tests.rs
 @@ -5,7 +5,10 @@
@@ -124,7 +124,7 @@ index 722ab1b89..a4c88b9e3 100644
 +            "of {HEAP_EXITS} exits, {hung} hung, {} failed, first: {:?}", failed.len(), &failed[..failed.len().min(5)]);
 +}
 diff --git a/os/windows_user/mod.rs b/os/windows_user/mod.rs
-index de8d3d9ed..68b9bce62 100644
+index de8d3d9..68b9bce 100644
 --- a/os/windows_user/mod.rs
 +++ b/os/windows_user/mod.rs
 @@ -57,6 +57,7 @@ pub mod posix_acl;
@@ -137,7 +137,7 @@ index de8d3d9ed..68b9bce62 100644
  #[path = "../linux_user/rwsem.rs"]
 diff --git a/os/windows_user/process.rs b/os/windows_user/process.rs
 new file mode 100644
-index 000000000..c56601a10
+index 0000000..c56601a
 --- /dev/null
 +++ b/os/windows_user/process.rs
 @@ -0,0 +1,21 @@

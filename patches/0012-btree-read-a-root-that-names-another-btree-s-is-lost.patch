@@ -1,4 +1,4 @@
-From 94b1ceafdf8b3013697d6c6e5a9d6fad96596ff1 Mon Sep 17 00:00:00 2001
+From 29267d0827d4b5951876696b224e6b4fe04c4d38 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:28:31 +0100
 Subject: [PATCH] btree/read: a root that names another btree's is lost, not a
@@ -22,7 +22,7 @@ free the other btree's.
  3 files changed, 33 insertions(+), 4 deletions(-)
 
 diff --git a/fs/btree/read.rs b/fs/btree/read.rs
-index b01132b4d..deee4d454 100644
+index b01132b..deee4d4 100644
 --- a/fs/btree/read.rs
 +++ b/fs/btree/read.rs
 @@ -1001,8 +1001,8 @@ impl Fs {
@@ -37,7 +37,7 @@ index b01132b4d..deee4d454 100644
          let read = ReadInFlightNode::new(b, &held);
  
 diff --git a/fs/init/recovery.rs b/fs/init/recovery.rs
-index cf279d3a1..f7a98e8cf 100644
+index cf279d3..f7a98e8 100644
 --- a/fs/init/recovery.rs
 +++ b/fs/init/recovery.rs
 @@ -657,12 +657,21 @@ fn read_btree_roots(fs: &Fs) -> Result<(), BchError> {
@@ -65,7 +65,7 @@ index cf279d3a1..f7a98e8cf 100644
          }
      }
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index bd145e745..18611d986 100644
+index bd145e7..18611d9 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -485,4 +485,24 @@ mod tests {

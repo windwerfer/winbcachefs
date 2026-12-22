@@ -1,4 +1,4 @@
-From e461ebcfc935b36595777a5cc31053412a938a75 Mon Sep 17 00:00:00 2001
+From 08afca2cce19ee7c26db9c18ba9e3e20cd516a92 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Thu, 17 Dec 2026 11:46:31 +0100
 Subject: [PATCH] sb/io: repair() walks only the sections that fit
@@ -17,7 +17,7 @@ it.
  1 file changed, 35 insertions(+), 2 deletions(-)
 
 diff --git a/fs/sb/io.rs b/fs/sb/io.rs
-index 5eaf580ac..cb15e7923 100644
+index 5eaf580..cb15e79 100644
 --- a/fs/sb/io.rs
 +++ b/fs/sb/io.rs
 @@ -346,6 +346,15 @@ fn sb_field_drop_partial(sb: &mut Sb<Unvalidated>, f: usize, len: usize, end: us

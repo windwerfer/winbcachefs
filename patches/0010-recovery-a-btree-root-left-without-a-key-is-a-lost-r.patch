@@ -1,4 +1,4 @@
-From abe8149f9226fd82ab676a9168d4f90aa93e989a Mon Sep 17 00:00:00 2001
+From 9dfd40770998de7284c7fc7a11d9336927e959d5 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:21:33 +0100
 Subject: [PATCH] recovery: a btree root left without a key is a lost root
@@ -24,7 +24,7 @@ The test damages a root in the journal, and in the clean section.
  2 files changed, 117 insertions(+), 32 deletions(-)
 
 diff --git a/fs/init/recovery.rs b/fs/init/recovery.rs
-index fd1935c6a..cf279d3a1 100644
+index fd1935c..cf279d3 100644
 --- a/fs/init/recovery.rs
 +++ b/fs/init/recovery.rs
 @@ -561,7 +561,6 @@ fn btree_root_lost(fs: &Fs, btree: Btree) {
@@ -102,7 +102,7 @@ index fd1935c6a..cf279d3a1 100644
              }
          }
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 0611a407b..3ddc30f86 100644
+index 0611a40..3ddc30f 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -133,12 +133,13 @@ impl FsExt for Fs {

@@ -1,4 +1,4 @@
-From 3b9724bf216455e28dd61f3a0912a55a3bea46b9 Mon Sep 17 00:00:00 2001
+From 2d692da89821f7efad891276bdcf6fa21938fc14 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Wed, 16 Dec 2026 07:59:50 +0100
 Subject: [PATCH] windows_user: read raw disks and partitions
@@ -19,7 +19,7 @@ sectors, 4096-aligned, at most 1 MiB at a time.
  1 file changed, 169 insertions(+), 33 deletions(-)
 
 diff --git a/os/windows_user/blkdev.rs b/os/windows_user/blkdev.rs
-index 75cc41fc7..4b45b1180 100644
+index 75cc41f..4b45b11 100644
 --- a/os/windows_user/blkdev.rs
 +++ b/os/windows_user/blkdev.rs
 @@ -1,12 +1,14 @@

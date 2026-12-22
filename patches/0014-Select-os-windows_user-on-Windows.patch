@@ -1,4 +1,4 @@
-From 5e1561e89ee0dc6c9d245d9642490e450245282d Mon Sep 17 00:00:00 2001
+From 8910277fb60651f951c234adf7ef36a04de1f726 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Select os/windows_user on Windows
@@ -34,7 +34,7 @@ in the following patches.
  10 files changed, 38 insertions(+), 16 deletions(-)
 
 diff --git a/fs/errcode.rs b/fs/errcode.rs
-index d633f545d..b64326c30 100644
+index d633f54..b64326c 100644
 --- a/fs/errcode.rs
 +++ b/fs/errcode.rs
 @@ -1191,7 +1191,7 @@ impl From<std::io::Error> for BchError {
@@ -47,7 +47,7 @@ index d633f545d..b64326c30 100644
      #[track_caller]
      fn from(e: rustix::io::Errno) -> BchError {
 diff --git a/fs/mod.rs b/fs/mod.rs
-index b2d8cd183..34192e0f5 100644
+index b2d8cd1..34192e0 100644
 --- a/fs/mod.rs
 +++ b/fs/mod.rs
 @@ -226,7 +226,8 @@ pub mod types;
@@ -71,7 +71,7 @@ index b2d8cd183..34192e0f5 100644
  
  impl DataType {
 diff --git a/fs/posix/dev.rs b/fs/posix/dev.rs
-index 314ae42ef..d81085f0d 100644
+index 314ae42..d81085f 100644
 --- a/fs/posix/dev.rs
 +++ b/fs/posix/dev.rs
 @@ -66,7 +66,7 @@ impl fmt::Display for dev_t {
@@ -84,7 +84,7 @@ index 314ae42ef..d81085f0d 100644
      use super::*;
  
 diff --git a/fs/util/mod.rs b/fs/util/mod.rs
-index d16059d92..4282ae402 100644
+index d16059d..4282ae4 100644
 --- a/fs/util/mod.rs
 +++ b/fs/util/mod.rs
 @@ -20,7 +20,7 @@ pub mod once_either;
@@ -97,7 +97,7 @@ index d16059d92..4282ae402 100644
  mod printbuf;
  pub mod projections;
 diff --git a/fs/util/os_str.rs b/fs/util/os_str.rs
-index 88130457a..331226313 100644
+index 8813045..3312263 100644
 --- a/fs/util/os_str.rs
 +++ b/fs/util/os_str.rs
 @@ -1,20 +1,20 @@
@@ -129,7 +129,7 @@ index 88130457a..331226313 100644
  
      /// std::ffi::OsStr, as on unix: any bytes.
 diff --git a/fs/util/prompt.rs b/fs/util/prompt.rs
-index d10e339c0..df2d7b59e 100644
+index d10e339..df2d7b5 100644
 --- a/fs/util/prompt.rs
 +++ b/fs/util/prompt.rs
 @@ -16,7 +16,10 @@ use crate::util::Printbuf;
@@ -145,7 +145,7 @@ index d10e339c0..df2d7b59e 100644
  #[cfg(not(kernel))]
  pub use userspace::*;
 diff --git a/futex/lib.rs b/futex/lib.rs
-index da4b2d735..03dd7c83e 100644
+index da4b2d7..03dd7c8 100644
 --- a/futex/lib.rs
 +++ b/futex/lib.rs
 @@ -23,9 +23,12 @@ use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -163,7 +163,7 @@ index da4b2d735..03dd7c83e 100644
  pub use port::{jiffies, HZ, TASK_FREEZABLE, TASK_IDLE, TASK_INTERRUPTIBLE, TASK_KILLABLE, TASK_NOLOAD,
                 TASK_RUNNING, TASK_UNINTERRUPTIBLE, TASK_WAKEKILL};
 diff --git a/os/linux_kernel/file.rs b/os/linux_kernel/file.rs
-index d8d2c4252..8fe1940f2 100644
+index d8d2c42..8fe1940 100644
 --- a/os/linux_kernel/file.rs
 +++ b/os/linux_kernel/file.rs
 @@ -404,8 +404,13 @@ pub fn read_file(path: &CStr, buf: &mut [u8]) -> Result<usize, Errno> {
@@ -182,7 +182,7 @@ index d8d2c4252..8fe1940f2 100644
      }
  }
 diff --git a/os/linux_user/shim/build.rs b/os/linux_user/shim/build.rs
-index 73c6e0a15..71e17b990 100644
+index 73c6e0a..71e17b9 100644
 --- a/os/linux_user/shim/build.rs
 +++ b/os/linux_user/shim/build.rs
 @@ -27,6 +27,16 @@ fn main() {
@@ -203,7 +203,7 @@ index 73c6e0a15..71e17b990 100644
          .ancestors()
          .nth(3)
 diff --git a/os/linux_user/workqueue.rs b/os/linux_user/workqueue.rs
-index 3e7367f3c..7992945e8 100644
+index 3e7367f..7992945 100644
 --- a/os/linux_user/workqueue.rs
 +++ b/os/linux_user/workqueue.rs
 @@ -26,6 +26,7 @@

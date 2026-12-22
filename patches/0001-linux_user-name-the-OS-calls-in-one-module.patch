@@ -1,4 +1,4 @@
-From 6d8cfdcf76443099fb5dfefc9ef7423bb61e20bf Mon Sep 17 00:00:00 2001
+From 7ce1152e4ed5bcc36ee6df7ad88f4d972ef853a4 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] linux_user: name the OS calls in one module
@@ -16,7 +16,7 @@ of its own under the same names. No change in what is called.
  5 files changed, 20 insertions(+), 8 deletions(-)
 
 diff --git a/os/linux_user/kernel.rs b/os/linux_user/kernel.rs
-index 510ff0f9f..e2fa7d731 100644
+index 510ff0f..e2fa7d7 100644
 --- a/os/linux_user/kernel.rs
 +++ b/os/linux_user/kernel.rs
 @@ -5,7 +5,7 @@ mod common;
@@ -45,7 +45,7 @@ index 510ff0f9f..e2fa7d731 100644
  }
  
 diff --git a/os/linux_user/mod.rs b/os/linux_user/mod.rs
-index aecd6dab4..5679c7a9f 100644
+index aecd6da..5679c7a 100644
 --- a/os/linux_user/mod.rs
 +++ b/os/linux_user/mod.rs
 @@ -1,5 +1,17 @@
@@ -67,7 +67,7 @@ index aecd6dab4..5679c7a9f 100644
  pub mod alloc_tag;
  #[path = "../bio/mod.rs"]
 diff --git a/os/linux_user/sched.rs b/os/linux_user/sched.rs
-index ec98932e8..88a8a4273 100644
+index ec98932..88a8a42 100644
 --- a/os/linux_user/sched.rs
 +++ b/os/linux_user/sched.rs
 @@ -10,7 +10,7 @@ use core::ffi::{c_char, c_int, c_void};
@@ -98,7 +98,7 @@ index ec98932e8..88a8a4273 100644
          super::percpu::thread_init();
      }
 diff --git a/os/linux_user/shrinker.rs b/os/linux_user/shrinker.rs
-index b8a445427..ecdc05fc7 100644
+index b8a4454..ecdc05f 100644
 --- a/os/linux_user/shrinker.rs
 +++ b/os/linux_user/shrinker.rs
 @@ -142,7 +142,7 @@ pub fn run_shrinkers(gfp: Flags, allocation_failed: bool) {
@@ -111,7 +111,7 @@ index b8a445427..ecdc05fc7 100644
      /* Aim for 6% of physical RAM free without anything in swap */
      let want_shrink = (info.totalram >> 4) as i64 - info.freeram as i64
 diff --git a/os/linux_user/spinlock.rs b/os/linux_user/spinlock.rs
-index f66eb3527..761245b49 100644
+index f66eb35..761245b 100644
 --- a/os/linux_user/spinlock.rs
 +++ b/os/linux_user/spinlock.rs
 @@ -11,7 +11,7 @@ use crate::os::lockdep::LockClass;

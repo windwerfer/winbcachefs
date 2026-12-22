@@ -1,4 +1,4 @@
-From 8f05760e31f8653eb61dc438c5331880a46d3da9 Mon Sep 17 00:00:00 2001
+From 47bc51b951cf816e661fca7d77f5a10e3abf2f00 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:35 +0100
 Subject: [PATCH] sb/members: a first bucket past the last is no buckets
@@ -16,7 +16,7 @@ and the superblock is refused as for any member with too few.
  1 file changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/fs/sb/members.rs b/fs/sb/members.rs
-index 6dc07e19c..805166ca7 100644
+index 6dc07e1..805166c 100644
 --- a/fs/sb/members.rs
 +++ b/fs/sb/members.rs
 @@ -370,8 +370,7 @@ fn validate_member(err: &mut Printbuf, m: &Member, sb: &Sb<Unvalidated>, i: u32)

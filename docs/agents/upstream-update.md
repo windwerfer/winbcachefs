@@ -35,10 +35,10 @@ for p in patches/*.patch; do
 done
 ```
 
-- The first group ([layout.md](layout.md), today `0001`..`0013`) edits upstream files: read upstream's commits on
+- The first group ([layout.md](layout.md), today `0001`..`0014`) edits upstream files: read upstream's commits on
   each conflicting file
   (`git log $OLD..$NEW -- FILE`) before resolving. Keep the intent, take upstream's new shape.
-- The second group (today `0014`..`0022`) is new files under `os/windows_user/`: they apply clean; their breakage
+- The second group (today `0015`..`0023`) is new files under `os/windows_user/`: they apply clean; their breakage
   shows in step 2.
 - The last patch (Cargo tables and `Cargo.lock`) conflicts every time upstream touches a manifest. Rebuild its
   `Cargo.toml` hunks on upstream's layout by hand (`scripts/regen-lock-patch.sh` stops at the same conflict),
@@ -163,10 +163,10 @@ the hostile run the update would have looked clean: it is not optional.
 ## What will conflict again
 
 - `os/linux_user/percpu.rs` (0002, 0003): upstream reworks it often; 0003 had to be redesigned this time.
-- `Cargo.toml`, `fs/Cargo.toml`, `Cargo.lock` (now 0023): every time upstream touches a manifest.
+- `Cargo.toml`, `fs/Cargo.toml`, `Cargo.lock` (now 0024): every time upstream touches a manifest.
 - `fs/journal/read.rs` (0004): imports, until upstream fixes G25 and the patch goes.
 - `fs/sb/io.rs` (new 0005): upstream is reworking superblock validation (efb9417c8 and after).
-- `os/linux_user/sched.rs`, `mod.rs` (0001) and `fs/mod.rs` (now 0013): context drift.
+- `os/linux_user/sched.rs`, `mod.rs` (0001) and `fs/mod.rs` (now 0014): context drift.
 - Shared `os/*.rs` that `linux_user` takes by `#[path]`: each new one is a Windows build error. Next likely
   `os/iattr.rs` (30c91c19f: "the inode is about to be userspace's too").
 - `crates/bcw/src/engine.rs` against `fs/`'s API: options, superblock printing, dirents, errors.

@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -173,6 +173,42 @@ Fifth run (the same day and box, the same patches, the lower limit, both targets
 corpus of the runs before): `journal` 2602 inputs, `btree_node` 3582, no finding. The inputs saved from the runs and
 the review above, all of `journal`, were replayed one by one: each ends cleanly, within a second. `extent`, `dirent` and
 `superblock` have no recorded fuzz run since the first.
+
+## A pointer to another node (2026-12-22)
+
+A node pointer inside a btree says which node it means by its sequence number, and which range that node has. `fs/`
+checks a node against its pointer (sequence number, btree, level, `min_key`, `max_key`: `validate_bset()` in
+`fs/btree/validate.rs`) only when it reads the node from the disk, and then for the pointer it was read by. A node that
+is in the cache is found by the sequence number alone; `btree_check_header()` compares it with its *own* key. So a
+damaged pointer that has the sequence number of a cached node was followed without any check:
+
+- **Another range** (a copy of a sibling's pointer): the walk finds nothing at its position in that node, goes on
+  right behind the node's end, which is where it was, and gets the same pointer again.
+- **Another level** (the parent, the root, a node further down): `btree_node_get_slowpath()` took it for a node reused
+  while it waited for the lock, and looked it up again, for ever. With intent locks it waited for a lock of its own.
+- **Another btree**, same level: nothing compared the two. With the root of a btree without leaves the walk ended there,
+  without an error: 287 of 1202 names.
+
+Patch 0013 compares the pointer with the cached node in that function and ends the lookup with
+`btree_need_topology_repair`, naming both. A version 1 pointer has no `min_key`; there the position looked up has to be
+in the node, or the walk backwards loops before a gap. The lookup that hits the cache through the pointer's `mem_ptr` is
+unchanged: only a pointer that passed the check gets one.
+
+Tried on damaged pointers, the middle one of its node, in btrees of two and of three levels (`dirents`, `extents`,
+`xattrs`; 43 images, native debug build, `list` of the btree): a copy of an earlier or a later sibling's; the `seq` of an
+earlier or a later sibling, of two swapped, of the parent, the root, a node further down, another btree's node; another
+`min_key`; a version 1 pointer behind a gap. Each ends with an error within 5 s; the undamaged images take 1 to 6 s.
+Without the patch the copies of an earlier sibling's and the `seq` of the parent or the root ran until they were
+stopped after 20 s; where the node is not in the cache, the checks of the read refused the pointer already. A lookup by
+path below a pointer to its parent looped too (5 of 5), and is an error. The test, `child_pointer_to_another_node`
+in `src/wrappers/fs.rs`, walks seven such btrees both ways, with and without prefetch and with intent locks, a minute at
+most each; without the patch, six of the seven fail.
+
+`fsck` on Linux walks through the same function. On a copy of an earlier sibling's pointer and on the parent's `seq`,
+`fsck -y` and `fsck -n` of the unpatched build hung in `check_allocations` (stopped after 60 s; the copy tried three
+times). With the patch they end within seconds, with the topology error: `check_topology` stops there too and does not
+repair the pointer, so a repair is still missing. One earlier unpatched run did repair the copy: there the node was read
+from the disk for the damaged pointer, which is then dropped as unreadable. An undamaged image stays clean.
 
 ## What we do and do not change
 

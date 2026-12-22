@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0012) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -152,7 +152,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the whitelisted SD-card partitions and proves the reads wrote nothing
   ([test-images](contracts/test-images.md#real-devices-2026-12-13), results in
   `scorecard/realdev-results.toml`).
-- **Raw Windows devices (2026-12-16, patch 0013, Windows 11 VM):** `\\.\PhysicalDriveN` and
+- **Raw Windows devices (2026-12-16, patch 0022 today, Windows 11 VM):** `\\.\PhysicalDriveN` and
   `\\.\HarddiskNPartitionM` open for reading (sharing writes: Windows holds its disks open, so no
   exclusive open); size from `IOCTL_DISK_GET_LENGTH_INFO`, sector size from `IOCTL_DISK_GET_DRIVE_GEOMETRY`;
   a read that is not whole sectors at a sector offset into 4096-aligned memory goes through a bounce
@@ -371,9 +371,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   targets are where that would show.
 - **Found by the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
   formats 1.0 to 1.35, before and after the series).
-  - **An endless loop in `fs/`:** a child pointer that is a copy of an earlier sibling, or has its parent's `seq`, keeps
-    `list -R` at full load for ever (stopped after 90 s; the intact image takes 12 s). Older than the series; 0011 and 0012
-    cover roots only.
+  - **An endless loop in `fs/` (fixed by patch 0013):** a child pointer that is a copy of an earlier sibling, or has its
+    parent's `seq`, kept `list -R` at full load for ever. Older than the series; 0011 and 0012 cover roots only. Such a
+    lookup is an error now ([hardening](hardening.md#a-pointer-to-another-node-2026-12-22)). `fsck -y` ends as well, with
+    that error: it does not repair the btree.
   - **A damaged snapshots root refuses the whole image** (exit 4) since 0010, also when the filesystem has no
     snapshots and could be read before. `fsck -y` on Linux repairs it. To look at again with `--rescue`.
   - **A flipped bit in the length of a journal entry's part** drops the rest of that entry, roots included, and no btree
@@ -539,13 +540,13 @@ them after every upstream rebase and drop the ones that no longer apply.
   a broken canary was a green run: 51035022838 was, though the series did not apply on upstream master.
 
 ### G18. Upstream bugs the port found and fixed
-- **Status (2026-12-22):** nine patches. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
+- **Status (2026-12-22):** ten patches. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
   frees`: upstream frees a journal replay at another alignment than it allocated it with, undefined
   behaviour that glibc hides and Windows ends with `0xC0000374` (G2). Patch 0005 (from
   upstream efb9417c8 on; on main since the merge of 2026-12-18), `sb/io: repair() walks only the sections that fit`: a superblock section
   longer than the superblock, or empty, panics a read instead of being refused; found by the hostile corpus,
-  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Patches 0006 to 0012,
-  damage that panics or loses a btree without a record; the tests of 0007 to 0012 make their own images
+  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Patches 0006 to 0013,
+  damage that panics, loses a btree without a record or loops for ever; the tests of 0007 to 0013 make their own images
   (`src/wrappers/fs.rs`):
   - 0006 `sb/members`: a member's first bucket past its last;
   - 0007 `journal/validate`: keys and roots of a btree there can't be (ids of 63 and more);
@@ -553,7 +554,8 @@ them after every upstream rebase and drop the ones that no longer apply.
   - 0009 `recovery`: the entry replayed for want of a flush wasn't validated;
   - 0010 `recovery`: a root whose key validation dropped was an empty btree, not a lost one;
   - 0011 `btree`: a node pointer of a type or sequence number the node cache can't find a node by;
-  - 0012 `btree/read`: two roots that name one node.
+  - 0012 `btree/read`: two roots that name one node;
+  - 0013 `btree/cache`: a pointer inside a btree that names another node of the cache.
 
   The commit messages are written to be sent unchanged.
 - **Missing:** the report upstream, with the patch and its evidence (phase 4; the owner's call, AGENTS.md 7).

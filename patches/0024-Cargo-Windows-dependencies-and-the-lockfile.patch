@@ -1,4 +1,4 @@
-From b00da63a393023a4d6f8d18306a3af44dd7c9141 Mon Sep 17 00:00:00 2001
+From c3cc7be54932535f5d61091d367062d28f7ed3f1 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 22:15:44 +0100
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile
@@ -30,7 +30,7 @@ new dependencies, so cargo audit passes without ignores.
  4 files changed, 85 insertions(+), 34 deletions(-)
 
 diff --git a/Cargo.lock b/Cargo.lock
-index 99aa94aa0..0e73bd97c 100644
+index 99aa94a..0e73bd9 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -112,7 +112,7 @@ dependencies = [
@@ -224,7 +224,7 @@ index 99aa94aa0..0e73bd97c 100644
  
  [[package]]
 diff --git a/Cargo.toml b/Cargo.toml
-index 22fe58e71..0a8ada84f 100644
+index 22fe58e..0a8ada8 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -38,12 +38,9 @@ clap_complete = "4.3.2"
@@ -262,7 +262,7 @@ index 22fe58e71..0a8ada84f 100644
  version = "0.10"
  default-features = false
 diff --git a/fs/Cargo.toml b/fs/Cargo.toml
-index 6284f1f2a..2af88efc4 100644
+index 6284f1f..2af88ef 100644
 --- a/fs/Cargo.toml
 +++ b/fs/Cargo.toml
 @@ -68,17 +68,6 @@ zerocopy = "0.8"
@@ -315,7 +315,7 @@ index 6284f1f2a..2af88efc4 100644
 +ruzstd      = "0.9"
 +windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 diff --git a/futex/Cargo.toml b/futex/Cargo.toml
-index dcdf0ab2c..a78addc39 100644
+index dcdf0ab..a78addc 100644
 --- a/futex/Cargo.toml
 +++ b/futex/Cargo.toml
 @@ -13,10 +13,13 @@ unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kernel)"] }

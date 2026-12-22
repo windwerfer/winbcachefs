@@ -1,4 +1,4 @@
-From 1afa945731bc0f8d08683a2117e017e6328a7c22 Mon Sep 17 00:00:00 2001
+From ae90ea45a740999fcf5e1288092c619ed65b0f18 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] journal/validate: refuse keys of a btree there can't be
@@ -34,7 +34,7 @@ in use, with its journal entries edited.
  3 files changed, 231 insertions(+), 7 deletions(-)
 
 diff --git a/fs/init/recovery.rs b/fs/init/recovery.rs
-index 9c1a5a76e..7ee706f0d 100644
+index 9c1a5a7..7ee706f 100644
 --- a/fs/init/recovery.rs
 +++ b/fs/init/recovery.rs
 @@ -47,7 +47,7 @@ use crate::snapshots::subvolume::{self, SubvolInum};
@@ -96,7 +96,7 @@ index 9c1a5a76e..7ee706f0d 100644
              }
  
 diff --git a/fs/journal/validate.rs b/fs/journal/validate.rs
-index 351ed4dcf..b38e4bae3 100644
+index 351ed4d..b38e4ba 100644
 --- a/fs/journal/validate.rs
 +++ b/fs/journal/validate.rs
 @@ -7,7 +7,7 @@ use crate::btree::bkey::{bkey_val_to_text, bkey_validate, AnyKey, AnyKeySC, Bkey
@@ -125,7 +125,7 @@ index 351ed4dcf..b38e4bae3 100644
      while at < HEAD + head(e).u64s() * 8 {
          if journal_validate_key(&ctx, e, at)? == Key::Deleted {
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 7d8eb8776..0575afc47 100644
+index 7d8eb87..0575afc 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -126,3 +126,203 @@ impl FsExt for Fs {

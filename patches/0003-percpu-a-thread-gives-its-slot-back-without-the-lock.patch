@@ -1,4 +1,4 @@
-From 97037b202b8d981bf84d57c892334ac82e843d2f Mon Sep 17 00:00:00 2001
+From ef9b9d5f0f2a65eb3613fc2a6f732de51ea4be83 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 23:07:57 +0100
 Subject: [PATCH] percpu: a thread gives its slot back without the lock
@@ -16,7 +16,7 @@ allocation zeroing its copies.
  1 file changed, 23 insertions(+), 16 deletions(-)
 
 diff --git a/os/linux_user/percpu.rs b/os/linux_user/percpu.rs
-index 1e1dca458..7022607c2 100644
+index 1e1dca4..7022607 100644
 --- a/os/linux_user/percpu.rs
 +++ b/os/linux_user/percpu.rs
 @@ -71,7 +71,7 @@ use core::ffi::{c_uint, c_void};

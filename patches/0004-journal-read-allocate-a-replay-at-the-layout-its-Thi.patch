@@ -1,4 +1,4 @@
-From f67e9855ac54b6f512640183650672dce18e98ea Mon Sep 17 00:00:00 2001
+From 8638519132a16904ff256168d5d60e916f45e6e8 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 15 Dec 2026 17:33:04 +0100
 Subject: [PATCH] journal/read: allocate a replay at the layout its ThinBox
@@ -25,7 +25,7 @@ the only mismatches.
  1 file changed, 12 insertions(+), 7 deletions(-)
 
 diff --git a/fs/journal/read.rs b/fs/journal/read.rs
-index d5693770f..1b0cf00c1 100644
+index d569377..1b0cf00 100644
 --- a/fs/journal/read.rs
 +++ b/fs/journal/read.rs
 @@ -23,14 +23,14 @@ use crate::os::kernel::local_clock;

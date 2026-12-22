@@ -1,4 +1,4 @@
-From 7cae8d25e515ffffa0fd343830f743dc2b64e238 Mon Sep 17 00:00:00 2001
+From 0ec6693a9e14cd072399f8a18c2b702dfa4fc5a9 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:26:41 +0100
 Subject: [PATCH] btree: refuse a node pointer that the node cache can't find a
@@ -30,7 +30,7 @@ to btree_root_read(), which has no such check.
  5 files changed, 70 insertions(+), 5 deletions(-)
 
 diff --git a/fs/btree/cache/mod.rs b/fs/btree/cache/mod.rs
-index 10121b036..68f585c53 100644
+index 10121b0..68f585c 100644
 --- a/fs/btree/cache/mod.rs
 +++ b/fs/btree/cache/mod.rs
 @@ -404,6 +404,12 @@ pub fn btree_ptr_hash_val<V: ?Sized + BkeyVal>(k: BkeySC<'_, V>) -> u64 {
@@ -47,7 +47,7 @@ index 10121b036..68f585c53 100644
  /// whose key points nowhere, its btree's, past any a real pointer's could be.
  pub fn node_hash_val(b: &BtreeNode) -> u64 {
 diff --git a/fs/btree/node_scan.rs b/fs/btree/node_scan.rs
-index 0224f18f9..c3c1bc23c 100644
+index 0224f18..c3c1bc2 100644
 --- a/fs/btree/node_scan.rs
 +++ b/fs/btree/node_scan.rs
 @@ -4,7 +4,7 @@ use core::cmp::{Ordering, Reverse};
@@ -70,7 +70,7 @@ index 0224f18f9..c3c1bc23c 100644
          }
  
 diff --git a/fs/data/ptrs/ops.rs b/fs/data/ptrs/ops.rs
-index 3dd050412..50bdfe421 100644
+index 3dd0504..50bdfe4 100644
 --- a/fs/data/ptrs/ops.rs
 +++ b/fs/data/ptrs/ops.rs
 @@ -315,6 +315,7 @@ macro_rules! ptrs_ops {
@@ -92,7 +92,7 @@ index 3dd050412..50bdfe421 100644
                            "min_key > key")?;
  
 diff --git a/fs/journal/validate.rs b/fs/journal/validate.rs
-index e07b85adc..fd7140358 100644
+index e07b85a..fd71403 100644
 --- a/fs/journal/validate.rs
 +++ b/fs/journal/validate.rs
 @@ -5,6 +5,7 @@ use crate::alloc::{replicas::SbEntry, replicas_format::ReplicasEntryV1};
@@ -131,7 +131,7 @@ index e07b85adc..fd7140358 100644
  }
  
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 3ddc30f86..bd145e745 100644
+index 3ddc30f..bd145e7 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -137,8 +137,8 @@ mod tests {

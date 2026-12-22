@@ -1,4 +1,4 @@
-From 0e18a1c39e764350e6331003aba6f0b22a425431 Mon Sep 17 00:00:00 2001
+From a66ed75797c551209d48d52d2a2674c652918f2d Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] recovery: validate the journal entry replayed for want of a
@@ -20,7 +20,7 @@ Validate that entry as the ones journal_read() keeps are.
  3 files changed, 51 insertions(+), 17 deletions(-)
 
 diff --git a/fs/init/recovery.rs b/fs/init/recovery.rs
-index 7ee706f0d..fd1935c6a 100644
+index 7ee706f..fd1935c 100644
 --- a/fs/init/recovery.rs
 +++ b/fs/init/recovery.rs
 @@ -28,7 +28,7 @@ use crate::init::passes::{self, run_explicit_sb, RecoveryPass, RecoveryPassStabl
@@ -42,7 +42,7 @@ index 7ee706f0d..fd1935c6a 100644
              }
          }
 diff --git a/fs/journal/read.rs b/fs/journal/read.rs
-index 1b0cf00c1..97ff08620 100644
+index 1b0cf00..97ff086 100644
 --- a/fs/journal/read.rs
 +++ b/fs/journal/read.rs
 @@ -1468,28 +1468,33 @@ pub fn journal_read(fs: &Fs) -> Result<JournalStartInfo, BchError> {
@@ -96,7 +96,7 @@ index 1b0cf00c1..97ff08620 100644
          /*
           * Rewind state only from the entries we replay: one kept for the
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 355b94ec1..0611a407b 100644
+index 355b94e..0611a40 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -134,6 +134,7 @@ impl FsExt for Fs {
