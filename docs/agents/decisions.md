@@ -618,3 +618,9 @@ are the manager" knows its role, the state and the next step by itself.
 
 On the owner's decision (Thomas, 2026-12-22): `scripts/run-gated.sh`, its scorecard row TOOL-11 and its SonarCloud
 exception e9 are removed. It is kept outside this repository. Point 1 of the entry above called it unused.
+
+## 2026-12-22 (adopted, owner): pause at 90% of the 5-hour usage window
+
+On the owner's wish (Thomas, 2026-12-22): the Claude account is also used for studying. When the account's 5-hour
+window is at 90% or more, the manager pauses all work here and resumes once the next window opens. How it is
+measured: [manager](manager.md), *Delegating*.
