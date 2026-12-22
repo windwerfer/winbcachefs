@@ -81,8 +81,8 @@ rely on it as your only way to your data.
 2. **`bcw export disk.img folder`** copies every file that is whole. A damaged file is not copied; it is named at the
    end, and the exit code is 6.
 3. **`bcw export --rescue disk.img another-folder`** copies damaged files too, as far as they can be read. Such a file is
-   called `NAME.incomplete`, never by its own name. What could not be read is zeroes, and all the rest is at its place, so a
-   video often still plays. The summary says how many bytes are missing, for each file and in all.
+   called `NAME.incomplete`, never by its own name. What could not be read is zeroes, and all the rest is at its place.
+   The summary says how many bytes are missing, for each file and in all.
 
 `bcw` never overwrites a file, so give each export an empty folder. A place whose checksum is wrong counts as unreadable.
 
