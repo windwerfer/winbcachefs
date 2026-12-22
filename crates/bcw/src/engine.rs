@@ -3,7 +3,7 @@
 //! changes (no write is ever issued, the journal replays in memory), as
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
-use crate::damage::{Damage, Watch};
+use crate::damage::{Damage, Watch, missing_devices};
 use crate::unlock;
 use crate::walk::Tree;
 use bcachefs_kernel::btree::bkey::POS_MIN;
@@ -135,10 +135,17 @@ impl Image {
         let devs = devices(image)?;
         process_init();
         let key = unlock::user_key(&devs, &opts, source.passphrase_file.as_deref())?;
-        let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, key.as_ref()).map_err(
-            |e| engine_error(Class::Open, &format!("{}: not opened", image.display()), &e),
-        )?;
-        let watch = Watch::new(&fs);
+        let not_opened = |e: BchError| {
+            let what = format!("{}: not opened", image.display());
+            let mut e = engine_error(Class::Open, &what, &e);
+            if let Some(missing) = missing_devices(&devs, &read_only_opts()) {
+                e.msg += &format!("; {missing}");
+            }
+            e
+        };
+        let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, key.as_ref())
+            .map_err(not_opened)?;
+        let watch = Watch::new(&fs, &devs, &read_only_opts());
         Ok(Image { fs, devs, watch })
     }
 
@@ -146,12 +153,14 @@ impl Image {
         &self.fs
     }
 
-    /// What the reads so far may have missed, the image being damaged.
-    pub fn damage(&self) -> Option<Damage> {
-        self.watch.damage(&self.fs, &self.devs, &read_only_opts())
+    /// What the reads so far may have missed, the image being damaged or not
+    /// all of it given; @unread, whether one of them failed.
+    pub fn damage(&self, unread: bool) -> Option<Damage> {
+        self.watch
+            .damage(&self.fs, &self.devs, &read_only_opts(), unread)
     }
 
-    /// Whether the journal's newest entry was left out, its checksum wrong.
+    /// Whether the journal's newest entry was left out, as after a power cut.
     pub fn torn(&self) -> bool {
         self.watch.torn()
     }

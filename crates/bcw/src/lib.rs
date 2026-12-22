@@ -118,17 +118,9 @@ fn reading(
     let img = Image::open(source)?;
     let mut report = Report::new(err);
     let done = command(&img, &mut report);
-    let damage = img.damage();
-    if damage.is_none() && img.torn() {
-        report.say(TORN);
-    }
-    report.end(done, damage)
+    let unread = report.any_unread() || done.as_ref().is_err_and(|e| e.class == Class::Read);
+    report.end(done, img.damage(unread), img.torn())
 }
-
-/// A power cut leaves the last write to the journal half done, and leaving it
-/// out is right; a damaged one looks the same, so it is said and no error.
-const TORN: &str = "note: the last changes before a crash or power cut were incomplete and are \
-                    left out; this is the state just before them.";
 
 fn entry(img: &dyn Tree, path: Vec<u8>, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Entry> {
     let kind = kind(bi)?;
@@ -200,7 +192,7 @@ fn ended(command: impl FnOnce(&mut Report<'_>) -> Result<()>) -> (i32, String) {
     let mut err = Vec::new();
     let mut report = Report::new(&mut err);
     let done = command(&mut report);
-    let done = report.end(done, None);
+    let done = report.end(done, None, false);
     let code = exit_code(done, &mut err);
     (code, String::from_utf8_lossy(&err).into_owned())
 }

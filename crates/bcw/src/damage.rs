@@ -8,6 +8,7 @@
 use bcachefs_kernel::format::{Btree, JsetEntryType, SbFieldExt};
 use bcachefs_kernel::fs::{Fs, FsFlag};
 use bcachefs_kernel::journal::read::entry_type;
+use bcachefs_kernel::journal::seq_blacklist_format::SbFieldJournalSeqBlacklist;
 use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::os::rcu;
 use bcachefs_kernel::sb::io::read_super_silent;
@@ -15,6 +16,7 @@ use bcachefs_kernel::sb::members_format::MemberErrorType;
 use std::cell::Cell;
 use std::ffi::CString;
 use std::fmt;
+use std::ops::Range;
 use std::sync::atomic::Ordering::Relaxed;
 
 /// The btrees a superblock's lost data bits can name. A journal key's or a
@@ -76,22 +78,43 @@ fn bit(btree: Btree) -> u64 {
 struct Journal {
     /// Entries replayed whose checksum is wrong: their keys may be too.
     unverified: usize,
-    /// The newest entry was left out for its checksum, and the state before
-    /// it is what is read. A write cut off by a power cut looks the same.
+    /// An entry newer than all that are replayed was left out for its checksum,
+    /// or isn't there at all, and the state before it is what is read. A write
+    /// cut off by a power cut looks the same.
     torn: bool,
 }
 
 impl Journal {
     /// Of @entries, each as (seq, whether it is replayed, whether its checksum
     /// is right). One not replayed changes no answer, unless it is newer than
-    /// all that are.
-    fn new(entries: &[(u64, bool, bool)]) -> Self {
+    /// all that are. @unused gives the numbers no entry was ever written with.
+    fn new(entries: &[(u64, bool, bool)], unused: impl FnOnce() -> Vec<Range<u64>>) -> Self {
         let newest = entries.iter().filter(|e| e.1).map(|e| e.0).max();
+        let above: Vec<_> = entries.iter().filter(|e| Some(e.0) > newest).collect();
         Journal {
             unverified: entries.iter().filter(|e| e.1 && !e.2).count(),
-            torn: entries.iter().any(|e| !e.1 && !e.2 && Some(e.0) > newest),
+            torn: above.iter().any(|e| !e.2)
+                || newest.is_some_and(|n| gap(n, above.iter().map(|e| e.0).collect(), unused)),
         }
     }
+}
+
+/// Whether an entry between @newest and the last of @above is missing: one
+/// whose header is damaged is taken for empty space, and nothing is kept of it.
+fn gap(newest: u64, above: Vec<u64>, unused: impl FnOnce() -> Vec<Range<u64>>) -> bool {
+    let missing = |mut known: Vec<Range<u64>>| {
+        known.sort_by_key(|r| r.start);
+        let mut next = newest.saturating_add(1);
+        for r in known {
+            if r.start > next {
+                break;
+            }
+            next = next.max(r.end);
+        }
+        above.iter().any(|&seq| seq > next)
+    };
+    let found = || above.iter().map(|&seq| seq..seq.saturating_add(1));
+    missing(found().collect()) && missing(found().chain(unused()).collect())
 }
 
 /// Follows what one open filesystem loses.
@@ -110,15 +133,15 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Of @fs, just opened: before a read can add a repair of its own.
-    pub fn new(fs: &Fs) -> Self {
+    /// Of @fs, just opened from @devs: before a read can add a repair of its own.
+    pub fn new(fs: &Fs, devs: &[CString], opts: &OptsGiven) -> Self {
         // each btree that lost data is judged by itself, but a journal read
         // may have lost entries besides; a clean filesystem's isn't read
         let explained = fs.flags.get(FsFlag::clean_recovery)
             && (0..BTREES).any(|b| fs.btree_lost_data(Btree(b)));
         let watch = Watch {
             repaired: fs.flags.get(FsFlag::errors_fixed) && !explained,
-            journal: journal(fs),
+            journal: journal(fs, devs, opts),
             rootless: rootless(fs),
             unverified: Cell::new(0),
             checksums: Cell::new(checksum_errors(fs)),
@@ -131,10 +154,14 @@ impl Watch {
     /// To be called after each read: a node with an error is noted while it
     /// is in memory, which it need not stay.
     pub fn poll(&self, fs: &Fs) {
-        let errors = checksum_errors(fs);
-        if self.checksums.replace(errors) != errors {
+        if self.more_checksums(checksum_errors(fs)) {
             self.look(fs);
         }
+    }
+
+    /// Whether the @errors counted are others than when this was last asked.
+    fn more_checksums(&self, errors: i64) -> bool {
+        self.checksums.replace(errors) != errors
     }
 
     /// To be called for each file read, with the @sectors its inode counts.
@@ -165,16 +192,25 @@ impl Watch {
         }
     }
 
-    /// What is lost so far, if it can matter to what was read from @devs.
-    pub fn damage(&self, fs: &Fs, devs: &[CString], opts: &OptsGiven) -> Option<Damage> {
+    /// Whether data of @btree is lost by what was noted here.
+    fn noted(&self, btree: Btree) -> bool {
+        self.unverified.get() & bit(btree) != 0
+            || (NEVER_EMPTY.contains(&btree) && self.root_is_gone(btree))
+            || (btree == Btree::extents && self.extents_gone.get())
+    }
+
+    /// What is lost so far, if it can matter to what was read from @devs; if
+    /// something could not be read (@unread), that may be a missing device.
+    pub fn damage(
+        &self,
+        fs: &Fs,
+        devs: &[CString],
+        opts: &OptsGiven,
+        unread: bool,
+    ) -> Option<Damage> {
         self.look(fs);
-        let unverified = self.unverified.get();
-        let lost_now = |b: Btree| {
-            unverified & bit(b) != 0
-                || fs.btree.cache.roots.error(b.0).is_some()
-                || (NEVER_EMPTY.contains(&b) && self.root_is_gone(b))
-                || (b == Btree::extents && self.extents_gone.get())
-        };
+        let lost_now = |b: Btree| self.noted(b) || fs.btree.cache.roots.error(b.0).is_some();
+        let (given, devices) = (fs.online_members().count(), fs.members().count());
         let lost: Vec<Btree> = (0..BTREES)
             .map(Btree)
             .filter(|&b| matters(b, fs.nr_devices()) && (fs.btree_lost_data(b) || lost_now(b)))
@@ -188,7 +224,7 @@ impl Watch {
             btrees: lost.iter().map(|b| b.to_string()).collect(),
         };
         if !found.any() {
-            return None;
+            return nothing_lost(given, devices, unread);
         }
         let marked = marked(devs, opts);
         let earlier = |b: &Btree| marked & bit(*b) != 0;
@@ -197,12 +233,7 @@ impl Watch {
             || found.other
             || lost.iter().any(|b| !earlier(b) || lost_now(*b));
         Some(Damage {
-            cause: cause(
-                fs.online_members().count(),
-                fs.nr_devices() as usize,
-                lost.iter().any(earlier),
-                new,
-            ),
+            cause: cause(given, devices, lost.iter().any(earlier), new),
             found,
         })
     }
@@ -218,8 +249,9 @@ fn marked(devs: &[CString], opts: &OptsGiven) -> u64 {
         .fold(0, |bits, b| bits | 1 << b)
 }
 
-/// The journal's part of @fs, just opened: a clean filesystem's isn't read.
-fn journal(fs: &Fs) -> Journal {
+/// The journal's part of @fs, just opened from @devs: a clean filesystem's
+/// isn't read.
+fn journal(fs: &Fs, devs: &[CString], opts: &OptsGiven) -> Journal {
     let Some(keys) = fs.journal_keys_get() else {
         return Journal::default();
     };
@@ -228,7 +260,22 @@ fn journal(fs: &Fs) -> Journal {
         .all_replays()
         .map(|(i, j)| (j.seq.get(), !i.ignored(), i.csum_good))
         .collect();
-    Journal::new(&entries)
+    Journal::new(&entries, || skipped(devs, opts))
+}
+
+/// The journal sequence numbers the superblocks on @devs say an earlier
+/// recovery skipped. The open adds its own, in memory: not those.
+fn skipped(devs: &[CString], opts: &OptsGiven) -> Vec<Range<u64>> {
+    let mut skipped = Vec::new();
+    for h in devs
+        .iter()
+        .filter_map(|d| read_super_silent(d, &mut opts.clone()).ok())
+    {
+        if let Some(f) = h.sb().field::<SbFieldJournalSeqBlacklist>() {
+            skipped.extend(f.start.iter().map(|r| r.start.get()..r.end.get()));
+        }
+    }
+    skipped
 }
 
 fn checksum_errors(fs: &Fs) -> i64 {
@@ -329,6 +376,43 @@ fn cause(given: usize, devices: usize, marked: bool, new: bool) -> Cause {
     }
 }
 
+/// What a filesystem that did not open from @devs may lack: nothing if they are
+/// all its devices, as far as the superblock of one says.
+pub fn missing_devices(devs: &[CString], opts: &OptsGiven) -> Option<String> {
+    let devices = devs
+        .iter()
+        .find_map(|d| read_super_silent(d, &mut opts.clone()).ok())?
+        .sb()
+        .number_of_devices() as usize;
+    (devs.len() < devices).then(|| {
+        format!(
+            "{}\nbcw: {}",
+            missing_device(devs.len(), devices),
+            give_all()
+        )
+    })
+}
+
+fn missing_device(given: usize, devices: usize) -> String {
+    format!("a device of this filesystem is missing ({given} of {devices} found)")
+}
+
+fn give_all() -> String {
+    format!(
+        "Give all its image files together, joined by `{}`.",
+        if cfg!(windows) { ';' } else { ':' }
+    )
+}
+
+/// What to say when `fs/` lost nothing: something @unread may be on a device
+/// that was not given.
+fn nothing_lost(given: usize, devices: usize, unread: bool) -> Option<Damage> {
+    (unread && given < devices).then(|| Damage {
+        cause: Cause::DeviceMissing(given, devices),
+        found: Found::default(),
+    })
+}
+
 /// Why an answer may be incomplete or wrong.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Damage {
@@ -361,9 +445,9 @@ impl fmt::Display for Damage {
         match self.cause {
             Cause::DeviceMissing(given, devices) => write!(
                 f,
-                "a device of this filesystem is missing ({given} of {devices} found): {MAY}\n\
-                 bcw: Give all its image files together, joined by `{}`.",
-                if cfg!(windows) { ';' } else { ':' }
+                "{}: {MAY}\nbcw: {}",
+                missing_device(given, devices),
+                give_all()
             )?,
             Cause::Marked => write!(
                 f,
@@ -378,7 +462,10 @@ impl fmt::Display for Damage {
                 write!(f, "\nbcw: {REPAIR}")?;
             }
         }
-        write!(f, " (Damaged: {})", self.found)
+        if self.found.any() {
+            write!(f, " (Damaged: {})", self.found)?;
+        }
+        Ok(())
     }
 }
 
@@ -432,8 +519,93 @@ mod tests {
             (vec![(14, true, good), (15, false, bad)], of(0, true)),
             (vec![(15, false, bad)], of(0, true)),
         ] {
-            assert_eq!(Journal::new(&entries), want, "{entries:?}");
+            assert_eq!(Journal::new(&entries, Vec::new), want, "{entries:?}");
         }
+    }
+
+    #[test]
+    fn an_entry_missing_above_the_newest_replayed_is_a_torn_one() {
+        let torn = |above: &[u64], unused: &[(u64, u64)]| {
+            let mut entries = vec![(13, true, true), (14, true, true), (15, true, true)];
+            entries.extend(above.iter().map(|&seq| (seq, false, true)));
+            let unused = || unused.iter().map(|r| r.0..r.1).collect();
+            Journal::new(&entries, unused).torn
+        };
+        assert!(torn(&[17, 18], &[]), "16's header is destroyed");
+        assert!(torn(&[16, 18], &[]));
+        assert!(!torn(&[16, 17], &[]), "never flushed");
+        assert!(!torn(&[], &[]), "nothing shows a lost last one");
+        // an earlier recovery went on past what a crash may have left
+        assert!(!torn(&[16, 4200, 4201], &[(17, 4200)]));
+        assert!(!torn(&[4200], &[(100, 4200), (16, 101)]));
+        assert!(torn(&[16, 4200], &[(18, 4200)]));
+        assert!(torn(&[4200, 4202], &[(16, 4200)]));
+        assert!(torn(&[u64::MAX], &[]));
+        // one missing below the newest is an error of the open
+        let below = [(13, true, true), (15, true, true)];
+        assert!(!Journal::new(&below, Vec::new).torn);
+    }
+
+    fn watch() -> Watch {
+        Watch {
+            repaired: false,
+            journal: Journal::default(),
+            rootless: 0,
+            unverified: Cell::new(0),
+            checksums: Cell::new(3),
+            extents_gone: Cell::new(false),
+        }
+    }
+
+    #[test]
+    fn a_file_with_data_shows_that_the_extents_are_gone() {
+        let mut w = watch();
+        w.file(8);
+        assert!(!w.noted(Btree::extents), "their root is there");
+        w.rootless = bit(Btree::extents);
+        w.file(0);
+        assert!(!w.noted(Btree::extents), "no file has any data");
+        w.file(8);
+        assert!(w.noted(Btree::extents));
+        assert!(!w.noted(Btree::inodes));
+    }
+
+    #[test]
+    fn a_btree_is_lost_by_an_unverified_node_or_without_a_root() {
+        let mut w = watch();
+        w.unverified.set(bit(Btree::dirents));
+        w.rootless = bit(Btree::inodes) | bit(Btree::reflink);
+        for (b, lost) in [
+            (Btree::dirents, true),
+            (Btree::inodes, true),
+            (Btree::reflink, false),
+            (Btree::snapshots, false),
+        ] {
+            assert_eq!(w.noted(b), lost, "{b}");
+        }
+    }
+
+    #[test]
+    fn the_nodes_are_looked_at_after_each_new_checksum_error() {
+        let w = watch();
+        let asked = [3, 4, 4, 6].map(|errors| w.more_checksums(errors));
+        assert_eq!(asked, [false, true, false, true]);
+    }
+
+    #[test]
+    fn something_unread_without_all_devices_is_a_missing_device() {
+        assert_eq!(nothing_lost(2, 2, true), None);
+        assert_eq!(nothing_lost(1, 2, false), None);
+        let said = nothing_lost(1, 2, true).unwrap().to_string();
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        assert_eq!(
+            said,
+            format!(
+                "a device of this filesystem is missing (1 of 2 found): files may be missing or \
+                 wrong. What was read is still there.\n\
+                 bcw: Give all its image files together, joined by `{sep}`."
+            )
+        );
     }
 
     #[test]

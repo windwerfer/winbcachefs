@@ -8,8 +8,14 @@ use std::fmt::Display;
 use std::io::Write;
 
 /// The most lines that name an entry, of each kind: a hostile image can hold
-/// any number of unreadable ones.
+/// any number of unreadable ones. The engine's own log is not counted: `fs/`
+/// writes a line or more for each.
 const MAX_NAMED: u64 = 100;
+
+/// A power cut leaves the last write to the journal half done, and leaving it
+/// out is right; a damaged one looks the same, so it is said and no error.
+const TORN: &str = "note: the last changes before a crash or power cut were incomplete and are \
+                    left out; this is the state just before them.";
 
 pub struct Report<'a> {
     err: &'a mut dyn Write,
@@ -51,6 +57,11 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// Whether something of the image could not be read.
+    pub fn any_unread(&self) -> bool {
+        self.unread != 0
+    }
+
     /// What reading @path gave; an entry the image does not give is noted, for
     /// the command to go on with the next one. Any other error ends it.
     pub fn past_unread(&mut self, path: &str, r: Result<()>) -> Result<()> {
@@ -63,11 +74,15 @@ impl<'a> Report<'a> {
         }
     }
 
-    /// The end of a command that came to @done on an image with @damage. All
-    /// there is to say is said, but for the last, which is its error.
-    pub fn end(&mut self, done: Result<()>, damage: Option<Damage>) -> Result<()> {
+    /// The end of a command that came to @done on an image with @damage, or
+    /// whose newest changes were left out (@torn). All there is to say is said,
+    /// but for the last, which is its error.
+    pub fn end(&mut self, done: Result<()>, damage: Option<Damage>, torn: bool) -> Result<()> {
+        if damage.is_none() && torn {
+            self.say(TORN);
+        }
         let mut errors = Vec::new();
-        if self.unread != 0 {
+        if self.any_unread() {
             errors.push(Error::new(
                 Class::Read,
                 format!(
@@ -104,7 +119,11 @@ mod tests {
         if unread {
             report.unread("/f", "EIO");
         }
-        let r = report.end(done, damage.then(|| Damage::of_btrees(&["snapshots"])));
+        let r = report.end(
+            done,
+            damage.then(|| Damage::of_btrees(&["snapshots"])),
+            false,
+        );
         (r, String::from_utf8_lossy(&err).into_owned())
     }
 
@@ -132,12 +151,30 @@ mod tests {
     }
 
     #[test]
+    fn changes_left_out_as_after_a_power_cut_are_a_note() {
+        for (damage, torn, noted) in [
+            (false, true, true),
+            (false, false, false),
+            (true, true, false),
+        ] {
+            let mut err = Vec::new();
+            let damage = damage.then(|| Damage::of_btrees(&["inodes"]));
+            let good = damage.is_none();
+            let r = Report::new(&mut err).end(Ok(()), damage, torn);
+            assert_eq!(r.is_ok(), good);
+            let said = String::from_utf8(err).unwrap();
+            assert_eq!(said.starts_with("bcw: note: the last changes"), noted);
+            assert_eq!(said.lines().count(), usize::from(noted), "{said}");
+        }
+    }
+
+    #[test]
     fn only_what_the_image_does_not_give_is_gone_past() {
         let mut err = Vec::new();
         let mut report = Report::new(&mut err);
         let full = || Err(Error::new(Class::HostIo, "standard output: full"));
         assert_eq!(report.past_unread("/f", full()), full());
-        assert_eq!(report.end(Ok(()), None), Ok(()));
+        assert_eq!(report.end(Ok(()), None, false), Ok(()));
         assert!(err.is_empty());
     }
 }
