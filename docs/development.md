@@ -153,6 +153,24 @@ scripts/realdev.sh run --on nvme1,nvme2,nvme3 dev-ec   # a case takes the first 
 ../.devcontainer/host/test-nvme-testdrive.sh           # tests of the drive's scripts; no device, no root
 ```
 
+## Fuzzing
+
+What the targets are and what they found: [hardening](hardening.md#fuzz-targets-safe-4). By hand, 10 minutes of one
+target, as `fuzz.yml` does it (the corpus in WORK is used again; inputs that crash are in `WORK/findings`):
+
+```sh
+python3 -I fuzz/seed.py "$ORACLE" SEEDS
+(cd fuzz && cargo fuzz build --sanitizer none --features libfuzzer journal)   # prints where the program is
+BCW_FUZZ_SEEDS=SEEDS scripts/fuzz.sh PROGRAM 10 WORK
+```
+
+A finding of a `Fuzz` run on GitHub, replayed (the artifact holds the input and its seed image):
+
+```sh
+gh run download RUN -n fuzz-journal -D /var/tmp/finding
+cd fuzz && BCW_FUZZ_SEEDS=/var/tmp/finding cargo fuzz run --sanitizer none --features libfuzzer journal /var/tmp/finding/crash-...
+```
+
 ## The kit for a real Windows PC
 
 The test the owner runs on a Windows PC of his own ([real-windows-test](real-windows-test.md)); nothing here

@@ -102,8 +102,12 @@ cd fuzz && cargo run --release --bin superblock -- 100                    # with
 ```
 
 cargo-fuzz 0.13.2 builds them on stable Rust 1.100 with `--sanitizer none` (no AddressSanitizer: that
-needs nightly). `.github/workflows/fuzz.yml` (SAFE-7) runs each for 60 s, scheduled and on demand, and
-uploads findings as artifacts.
+needs nightly). `.github/workflows/fuzz.yml` (SAFE-7) runs daily and on demand, a job per target: `journal` and
+`btree_node` 30 minutes each, `extent` and `dirent` 10, `superblock` 5. `scripts/fuzz.sh` does it, there and by hand:
+it goes on after a finding, names each finding's panic, shrinks the corpus with `-merge=1`, and fails if there was
+any finding. The corpus and the seed images it belongs to are kept from day to day. An input is a region of its own
+seed image, and `seed.py` makes other images each time, so an input is replayed with the images it was found with:
+the upload `fuzz-<target>` holds both ([how](development.md#fuzzing)).
 
 First run (2026-12-06, this box, 61 s per target, no finding; evidence of that run only): superblock
 381 inputs, btree_node 363, journal 137, extent 363, dirent 360; about 6 inputs a second, as every
@@ -158,8 +162,8 @@ backend, name mapping) is held to the checklist and to the lint set in the works
 - **Regression rule.** A crash fix ships with the minimized image that crashed, plus provenance
   (which commit, what mutation, no personal data), added to the hostile corpus.
 - **Fuzz targets** (SAFE-4): superblock parse, btree node read, journal entry parse, extent and
-  dirent decode, each as its own `cargo-fuzz` crate outside the main workspace (it needs nightly and
-  sanitizers). A time-limited run with no findings is evidence of that run only, not proof the
-  parser is secure. Fuzzing runs on demand first, scheduled later.
+  dirent decode, each as its own `cargo-fuzz` crate outside the main workspace (stable Rust; an
+  AddressSanitizer run would need nightly). A time-limited run with no findings is evidence of that run only, not proof the
+  parser is secure. Fuzzing runs daily (`fuzz.yml`).
 - **Limits.** The front end sets maximum values for open handles, directory entries returned per
   call, path length and read size, and tests the boundaries.

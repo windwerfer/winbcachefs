@@ -56,4 +56,4 @@ target = "Fuzz CI workflow (cargo-fuzz), over the fuzz targets of SAFE-4"
 status = "partial"
 phase = 1
 gap = "G7"
-note = ".github/workflows/fuzz.yml: the five SAFE-4 targets, 60 s each, scheduled and on demand, findings uploaded as artifacts; actionlint clean; not yet run on a GitHub runner"
+note = ".github/workflows/fuzz.yml: a job per SAFE-4 target, 5 to 30 min, daily and on demand, red on any finding, uploaded with its seed image; the corpus kept between runs (2026-12-22); actionlint clean; this form not yet run on a GitHub runner"

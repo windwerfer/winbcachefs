@@ -1,9 +1,9 @@
 name: Fuzz
 
-# The image reader's fuzz targets (fuzz/, docs/hardening.md, scorecard SAFE-4 and SAFE-7):
-# scheduled and on demand, 60 s per target, findings uploaded as artifacts. Stable Rust with
-# `--sanitizer none` (cargo-fuzz 0.13.2 builds on stable that way), so no nightly is needed here;
-# an AddressSanitizer run would need nightly and is not set up.
+# The image reader's fuzz targets (fuzz/, docs/hardening.md, scorecard SAFE-4 and SAFE-7), daily and on
+# demand: a job per target, red on any finding, which it uploads with the seed image it needs to be replayed
+# (docs/development.md, Fuzzing). Stable Rust with `--sanitizer none` (cargo-fuzz 0.13.2 builds on stable that
+# way), so no nightly is needed here; an AddressSanitizer run would need nightly and is not set up.
 # A clean run is evidence of that run only, not that the parsers are safe.
 on:
   schedule:
@@ -17,11 +17,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  fuzz:
-    name: cargo-fuzz (60 s per target)
+  build:
+    name: Build the targets, make the seeds
     # ubuntu-26.04: the oracle's format needs libblkid >= 2.40.1, docs/gaps.md G17
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    outputs:
+      seeds: ${{ steps.pack.outputs.seeds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Apply the patch series on the pinned upstream (UPSTREAM, patches/)
@@ -36,30 +38,92 @@ jobs:
             fuzz
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --locked --version 0.13.2
+      # A corpus is only good with the seeds it was found with: seed.py makes a new filesystem each time, and
+      # its magic numbers are in every input.
+      - name: Yesterday's seed images
+        id: seeds
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/seeds
+          key: fuzz-seeds-${{ hashFiles('fuzz/seed.py', 'CORPUS', 'UPSTREAM') }}
       # Why the series' Linux bcachefs formats the seeds: docs/development.md, Test images. seed.py takes
       # the trees and the image maker of the pinned bcachefs-test-images (CORPUS), cloned beside the checkout.
       - name: Seed images
+        if: steps.seeds.outputs.cache-hit != 'true'
         run: |
           scripts/corpus-fetch.sh
           (cd bcachefs-tools && cargo build --locked --release --bin bcachefs)
           python3 -I fuzz/seed.py bcachefs-tools/target/release/bcachefs "$RUNNER_TEMP/seeds"
-      - name: Fuzz
+          rm -r "$RUNNER_TEMP/seeds/trees"
+      - name: Build the targets
         working-directory: fuzz
+        run: cargo fuzz build --sanitizer none --features libfuzzer
+      - name: Pack them
+        id: pack
+        run: |
+          mkdir "$RUNNER_TEMP/pack"
+          for t in $(cd fuzz && cargo fuzz list); do
+            cp "fuzz/target/x86_64-unknown-linux-gnu/release/$t" "$RUNNER_TEMP/pack/"
+          done
+          tar -C "$RUNNER_TEMP" --sparse -czf "$RUNNER_TEMP/fuzz.tar.gz" pack seeds
+          id=$(cd "$RUNNER_TEMP/seeds" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)
+          echo "seeds=${id:0:16}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-build
+          path: ${{ runner.temp }}/fuzz.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  fuzz:
+    name: cargo-fuzz (${{ matrix.target }})
+    needs: build
+    runs-on: ubuntu-26.04
+    # minutes, and what scripts/fuzz.sh allows beside them: 20 to read the corpus again, 20 to shrink it
+    timeout-minutes: ${{ matrix.limit }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: journal, minutes: 30, limit: 90 }
+          - { target: btree_node, minutes: 30, limit: 90 }
+          - { target: extent, minutes: 10, limit: 70 }
+          - { target: dirent, minutes: 10, limit: 70 }
+          - { target: superblock, minutes: 5, limit: 65 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the libraries the targets link
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libblkid-dev liblz4-dev liburcu-dev libzstd-dev zlib1g-dev
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fuzz-build
+          path: ${{ runner.temp }}
+      - name: Unpack
+        run: tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/fuzz.tar.gz"
+      - name: The corpus so far
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/work/corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ needs.build.outputs.seeds }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-${{ needs.build.outputs.seeds }}-
+      - name: Fuzz
         env:
           BCW_FUZZ_SEEDS: ${{ runner.temp }}/seeds
-        run: |
-          for t in $(cargo fuzz list); do
-            mkdir -p "corpus/$t" "artifacts/$t"
-            cp "$BCW_FUZZ_SEEDS/corpus/$t/seed" "corpus/$t/"
-            len=$(stat -c %s "$BCW_FUZZ_SEEDS/corpus/$t/seed")
-            cargo fuzz run --sanitizer none --features libfuzzer "$t" "corpus/$t" -- \
-              -max_total_time=60 -timeout=30 -rss_limit_mb=4096 -max_len="$len" \
-              -artifact_prefix="artifacts/$t/"
-          done
-      - name: Upload findings
+          TARGET: ${{ matrix.target }}
+          MINUTES: ${{ matrix.minutes }}
+        run: scripts/fuzz.sh "$RUNNER_TEMP/pack/$TARGET" "$MINUTES" "$RUNNER_TEMP/work" "$(nproc)"
+      - name: Keep the corpus
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/work/corpus
+          key: fuzz-corpus-${{ matrix.target }}-${{ needs.build.outputs.seeds }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload the findings, with their seed image
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-artifacts
-          path: fuzz/artifacts
+          name: fuzz-${{ matrix.target }}
+          path: ${{ runner.temp }}/work/findings
           if-no-files-found: ignore
