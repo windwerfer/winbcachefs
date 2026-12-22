@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (a damaged btree root is an error or a recorded loss; fuzzing per target in CI, findings with their seeds) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (a damaged btree root is an error or a recorded loss; fuzzing per target in CI, findings with their seeds; the fourth and fifth fuzz runs) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -105,7 +105,7 @@ cargo-fuzz 0.13.2 builds them on stable Rust 1.100 with `--sanitizer none` (no A
 needs nightly). `.github/workflows/fuzz.yml` (SAFE-7) runs daily and on demand, a job per target: `journal` and
 `btree_node` 30 minutes each, `extent` and `dirent` 10, `superblock` 5. `scripts/fuzz.sh` does it, there and by hand:
 it goes on after a finding, names each finding's panic, shrinks the corpus with `-merge=1`, and fails if there was
-any finding. The corpus and the seed images it belongs to are kept from day to day. An input is a region of its own
+any finding, or if a process was killed and left no input (libFuzzer only counts that; seen by killing one). The corpus and the seed images it belongs to are kept from day to day. An input is a region of its own
 seed image, and `seed.py` makes other images each time, so an input is replayed with the images it was found with:
 the upload `fuzz-<target>` holds both ([how](development.md#fuzzing)).
 
@@ -147,6 +147,16 @@ or of the superblock's clean section after a clean shutdown. What it found, and 
 A lost root is an error in the log, and the btree is flagged in the superblock's `btrees_lost_data`, in memory
 only, as our images are read-only. **Not caught:** a root entry whose type byte is damaged, or that is renamed to
 another valid btree, and that no other journal entry repeats: a btree that never had a root looks the same.
+
+Fourth run (2026-12-22, the same box, with patches 0006 to 0012): `journal`, 30 min, 5344 inputs, one finding, a timeout
+and no panic: a damaged inode claims 4.4 GB of holes, and `export` wrote their zeroes for 37 s, as its limit of 64 GiB
+allows. The harness now exports 256 MiB at most, so an export above that is refused before anything is written, and
+what it would have read is not fuzzed.
+
+Fifth run (the same day and box, the same patches, the lower limit, both targets at once, 15 min each, on from the
+corpus of the runs before): `journal` 2602 inputs, `btree_node` 3582, no finding. The inputs saved from the runs and
+the review above, all of `journal`, were replayed one by one: each ends cleanly, within a second. `extent`, `dirent` and
+`superblock` have no recorded fuzz run since the first.
 
 ## What we do and do not change
 

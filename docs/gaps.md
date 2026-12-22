@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: a damaged btree root is an error or a recorded loss; G18 lists patches 0006 to 0012) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: a damaged btree root is an error or a recorded loss; G18 lists patches 0006 to 0012; the fuzz runs with them) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -300,7 +300,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
   and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009. Damaged btree roots panicked in three
   more ways and lost a btree in silence in two: patches 0007 and 0010 to 0012
-  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). Still silent: a
+  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). With all of them `journal` and
+  `btree_node` ran 15 minutes each without a finding (2026-12-22); `fuzz.yml` in its new form has not run on GitHub yet. Still silent: a
   root entry whose type byte is damaged, or that names another valid btree, when no other entry repeats it; it looks
   like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
