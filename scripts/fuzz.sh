@@ -48,7 +48,8 @@ found=("$work"/findings/*)
 # GitHub shows ten annotations of a step, and one bug can leave hundreds of inputs
 for input in "${found[@]:0:9}"; do
   # the panic's place and message are two lines
-  said=$(timeout -k 10 120 "$program" "$input" 2>&1 | grep -a -m1 -A1 'panicked at' | tr '\n' ' ' | cut -c1-250) || true
+  said=$(timeout -k 10 120 "$program" -artifact_prefix="$TMPDIR/" "$input" 2>&1 |
+    grep -a -m1 -A1 'panicked at' | tr '\n' ' ' | cut -c1-250) || true
   note error "$(basename "$input"): ${said:-no panic when replayed alone}"
 done
 if [[ ${#found[@]} -gt 9 ]]; then note error "${#found[@]} findings; the first 9 are named above"; fi
@@ -57,8 +58,8 @@ if [[ ${#found[@]} -gt 0 ]]; then
 fi
 
 mkdir "$work/shrunk"
-if timeout -k 30 1200 "$program" -merge=1 -timeout=30 -rss_limit_mb=4096 "$work/shrunk" "$work/corpus" \
-    > "$work/merge.log" 2>&1; then
+if timeout -k 30 1200 "$program" -merge=1 -timeout=30 -rss_limit_mb=4096 -artifact_prefix="$TMPDIR/" \
+    "$work/shrunk" "$work/corpus" > "$work/merge.log" 2>&1; then
   echo "fuzz: $target: the corpus shrunk from $(find "$work/corpus" -type f | wc -l) inputs to" \
     "$(find "$work/shrunk" -type f | wc -l)"
   rm -rf "$work/corpus"
