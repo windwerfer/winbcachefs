@@ -16,7 +16,7 @@ Reads a bcachefs image file, read-only.
   bcw show-super <image>              the superblock
   bcw list [-R] <image> [path]        a directory's entries (-R: the whole tree below it)
   bcw cat [limit] <image> <path>      a file's contents, to stdout
-  bcw export [limit] <image> <dir> [path]
+  bcw export [limit] [--rescue] <image> <dir> [path]
                                       the tree below path (default: all), into dir
   bcw subvolumes <image>              every subvolume and snapshot: ID, flags,
                                       the subvolume it was made from, the one
@@ -36,8 +36,12 @@ skipped. If that is more than 100, a list of up to 16 MiB is in
 bcw-not-copied.txt in dir, or bcw-not-copied-2.txt and so on if the image or dir
 has that name; the summary says which. If the export stopped early (a full
 disk), both say where: what comes after that is in neither.
-If only the beginning of a file could be read, export keeps that as
-NAME.incomplete; so it does with a large file it was writing when it was killed.
+A damaged file, one whose data cannot all be read, is not copied, unless you ask
+with --rescue for what can be read of it. That is copied as NAME.incomplete, never
+under the file's own name: each part at its place, zeroes for what is missing, and
+the summary says how many bytes that is. The exit code stays 6. bcw repairs
+nothing: copy a dying disk with ddrescue first, then give bcw the copy.
+A large file that export was writing when it was killed is NAME.incomplete too.
 A file that claims more than the limit is left out too, so that the others are
 exported: its size may be the damage.
 
@@ -84,6 +88,7 @@ pub enum Command {
         dir: PathBuf,
         path: Vec<Vec<u8>>,
         max_output: u64,
+        rescue: bool,
     },
     Subvolumes {
         source: Source,
@@ -121,12 +126,14 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
     let cmd = cmd.to_str().unwrap_or("");
     let limited = matches!(cmd, "cat" | "export");
     let reads_image = matches!(cmd, "show-super" | "list" | "cat" | "export" | "subvolumes");
-    let (mut recursive, mut max_output, mut passphrase_file) = (false, DEFAULT_MAX_OUTPUT, None);
+    let (mut recursive, mut rescue) = (false, false);
+    let (mut max_output, mut passphrase_file) = (DEFAULT_MAX_OUTPUT, None);
     let mut args = rest.iter();
     let mut rest: Vec<&OsString> = Vec::new();
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("-R" | "--recursive") if cmd == "list" => recursive = true,
+            Some("--rescue") if cmd == "export" => rescue = true,
             Some("--no-limit") if limited => max_output = u64::MAX,
             Some("--max-output") if limited => {
                 let v = args.next().and_then(|v| v.to_str());
@@ -167,6 +174,7 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
             dir: PathBuf::from(rest[1]),
             path: path(2)?,
             max_output,
+            rescue,
         }),
         ("subvolumes", 1) => Ok(Command::Subvolumes { source: source() }),
         ("version" | "--version", 0) => Ok(Command::Version),
@@ -244,9 +252,14 @@ mod tests {
                 source: image("a.img"),
                 dir: "out".into(),
                 path: vec![],
-                max_output: DEFAULT_MAX_OUTPUT
+                max_output: DEFAULT_MAX_OUTPUT,
+                rescue: false
             })
         );
+        assert!(matches!(
+            parsed(&["export", "a.img", "--rescue", "out"]),
+            Ok(Command::Export { rescue: true, .. })
+        ));
     }
 
     #[test]
@@ -310,6 +323,7 @@ mod tests {
             &["show-super"],
             &["list", "-x", "a.img"],
             &["cat", "-R", "a.img", "p"],
+            &["cat", "--rescue", "a.img", "p"],
             &["cat", "a.img", "a/../b"],
             &["cat", "a.img", "bad\\q"],
             &["version", "x"],

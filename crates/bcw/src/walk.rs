@@ -10,7 +10,11 @@ use bcw_core::listing::{Kind, join};
 use bcw_core::names::{escape, escape_host, shorten};
 use bcw_core::winname;
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::Path;
+
+/// An inode, and what it says.
+pub type File<'a> = (SubvolInum, &'a InodeUnpacked);
 
 /// What the commands read of a filesystem: an Image, or a test's.
 pub trait Tree {
@@ -28,25 +32,35 @@ pub trait Tree {
     /// of them, or those before the error that comes with them.
     fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>);
 
-    /// The most read_file() gives at a time.
+    /// The most one read() is asked for.
     fn piece(&self) -> u64;
 
     /// Whether what was read so far may be wrong: also sizes, then.
     fn damaged(&self) -> bool;
 
-    /// The whole file, in pieces, to @sink.
-    fn read_file(
-        &self,
-        inum: SubvolInum,
-        bi: &InodeUnpacked,
-        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<()>;
+    /// @range of @file, from a multiple of piece() or one of its cuts(): all of
+    /// it, or an error.
+    fn read(&self, file: File<'_>, range: Range<u64>) -> Result<Vec<u8>>;
+
+    /// Where @range of @file, which could not be read() at once, may be cut to
+    /// get at what can be: between two cuts there is nothing more to gain.
+    fn cuts(&self, file: File<'_>, range: Range<u64>) -> Vec<u64>;
+
+    /// The whole of @file, in pieces, to @sink.
+    fn read_file(&self, file: File<'_>, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
+        pieces(file.1.bi_size, self.piece()).try_for_each(|range| sink(&self.read(file, range)?))
+    }
 
     /// A symlink's target.
     fn readlink(&self, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Vec<u8>>;
 
     /// Seconds and nanoseconds of @t, an inode time in the filesystem's units.
     fn time(&self, t: u64) -> (i64, u32);
+}
+
+/// The ranges of a file of @size bytes, each of @piece but the last.
+pub fn pieces(size: u64, piece: u64) -> impl Iterator<Item = Range<u64>> {
+    (0..size.div_ceil(piece)).map(move |i| i * piece..size.min((i + 1).saturating_mul(piece)))
 }
 
 /// @path of the image, for a message.
@@ -115,12 +129,7 @@ pub struct Entry {
 }
 
 /// The entry @name, at @path, of directory @dir.
-fn child(
-    img: &dyn Tree,
-    (dir, dir_u): (SubvolInum, &InodeUnpacked),
-    name: &[u8],
-    path: Vec<u8>,
-) -> Result<Entry> {
+fn child(img: &dyn Tree, (dir, dir_u): File<'_>, name: &[u8], path: Vec<u8>) -> Result<Entry> {
     let inum = img
         .lookup(dir, dir_u, name)?
         .ok_or_else(|| Error::new(Class::Read, "listed but not found"))?;
@@ -138,7 +147,8 @@ fn child(
 /// noted in @report and the walk goes on; but there is none without @top. Each
 /// directory is entered once: one reached twice is damage, not a reason to loop.
 /// The paths of deep ones would take memory by the square of the depth, so the
-/// walk ends where Windows' paths do.
+/// walk ends where Windows' paths do. The paths of the entries that could not be
+/// read are given back.
 pub fn walk(
     img: &dyn Tree,
     at: &[Vec<u8>],
@@ -146,13 +156,14 @@ pub fn walk(
     recursive: bool,
     report: &mut Report<'_>,
     visit: &mut dyn FnMut(&Entry) -> Result<()>,
-) -> Result<()> {
+) -> Result<Vec<Vec<u8>>> {
+    let mut unread = Vec::new();
     let mut seen = HashSet::from([(top.0.subvol, top.0.inum)]);
     let mut stack = vec![(Vec::new(), top.0, top.1)];
     while let Some((dir_path, dir, dir_u)) = stack.pop() {
         let (names, read) = img.readdir(dir, &dir_u);
         if dir_path.is_empty() && names.is_empty() {
-            return read.map_err(|e| of(at, e));
+            return read.map(|()| unread).map_err(|e| of(at, e));
         }
         report.past_unread(&below(at, &dir_path), read)?;
         let mut subdirs = Vec::new();
@@ -179,11 +190,14 @@ pub fn walk(
                 }
                 Ok(())
             });
+            if visited.is_err() {
+                unread.push(join(&dir_path, &name));
+            }
             report.past_unread(&shown, visited)?;
         }
         stack.extend(subdirs.into_iter().rev());
     }
-    Ok(())
+    Ok(unread)
 }
 
 /// The path from the root of @rel, below the directory @at, whole and escaped.
@@ -198,6 +212,21 @@ pub fn below(at: &[Vec<u8>], rel: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pieces_of_a_file_are_all_of_it() {
+        for (size, want) in [
+            (0, &[][..]),
+            (1, &[(0, 1)]),
+            (8, &[(0, 8)]),
+            (17, &[(0, 8), (8, 16), (16, 17)]),
+        ] {
+            let got: Vec<_> = pieces(size, 8).map(|r| (r.start, r.end)).collect();
+            assert_eq!(got, want);
+        }
+        let last = pieces(u64::MAX, 1 << 63).last();
+        assert_eq!(last, Some(1 << 63..u64::MAX));
+    }
 
     #[test]
     fn paths_are_shown_from_the_root() {

@@ -4,13 +4,15 @@
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
 use crate::damage::{Damage, Watch, missing_devices};
-use crate::walk::{Tree, host_shown};
+use crate::walk::{File, Tree, host_shown};
 use crate::{host, unlock};
-use bcachefs_kernel::btree::bkey::POS_MIN;
+use bcachefs_kernel::btree::bkey::{BkeySC, BkeyV, POS_MIN, pos};
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
+use bcachefs_kernel::data::reflink_format::ReflinkP;
 use bcachefs_kernel::data::{
     extents::ReadFlags,
+    ptrs::{BkeyVPtrs, Ptrs},
     read::{self, Rbio},
 };
 use bcachefs_kernel::errcode::BchError;
@@ -34,11 +36,15 @@ use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Subvol, SubvolState};
 use std::ffi::CString;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Once;
 
 /// The most one read asks for: as upstream's tools.
 const MAX_IO: u64 = 1 << 20;
+
+/// How far apart a part of a file is cut whose extents cannot be read.
+const UNKNOWN_STEP: usize = 64 << 10;
 
 /// The longest symlink target Linux writes (PATH_MAX): a symlink inode
 /// claiming more is damaged, and is not read into memory whole.
@@ -201,6 +207,65 @@ impl Image {
             ));
         }
         Ok(buf.to_string())
+    }
+
+    /// A damaged superblock can say 0, and next_multiple_of(0) panics.
+    fn block(&self) -> u64 {
+        self.fs().block_bytes().max(512)
+    }
+
+    /// Where the extents of @range of file @inum start and end, and every block
+    /// of those that `fs/` reads in parts, to @cuts.
+    fn extent_ends(
+        &self,
+        inum: SubvolInum,
+        range: &Range<u64>,
+        cuts: &mut Vec<u64>,
+    ) -> std::result::Result<(), BchError> {
+        let (fs, block) = (self.fs(), self.block());
+        let mut add = |k: BkeySC<'_>, at: Range<u64>| {
+            cuts.extend([at.start, at.end]);
+            let in_parts = |k: BkeySC<'_, Ptrs>| k.ptrs_decoded(fs).any(|d| !d.p.crc.is_encoded());
+            if k.arm::<Ptrs>().is_some_and(in_parts) {
+                cuts.extend(at.step_by(block as usize));
+            }
+        };
+        let trans = bcachefs_kernel::btree_trans!(fs);
+        let (first, end) = (range.start >> 9, range.end.div_ceil(512));
+        let mut shared = Vec::new();
+        let mut iter = BtreeIter::new(
+            &trans,
+            Btree::extents,
+            pos(inum.inum, first),
+            BtreeIterFlags::TRIM,
+        );
+        subvolume::for_each_in_subvolume_max(
+            &trans,
+            &mut iter,
+            pos(inum.inum, end),
+            inum.subvol,
+            BtreeIterFlags::TRIM,
+            |_, _, k| {
+                let at = k.k.start_offset() << 9..k.k.p.offset << 9;
+                if let Some(p) = k.arm::<ReflinkP>() {
+                    shared.push((at.start, p.v().idx(), u64::from(k.k.size)));
+                }
+                add(k, at);
+                Ok(())
+            },
+        )?;
+        drop(iter);
+        for (start, idx, size) in shared {
+            let mut iter =
+                BtreeIter::new(&trans, Btree::reflink, pos(0, idx), BtreeIterFlags::TRIM);
+            let end = idx.saturating_add(size);
+            iter.for_each_max(&trans, pos(0, end), |_, _, k| {
+                let at = |sector: u64| start + ((sector.clamp(idx, end) - idx) << 9);
+                add(k, at(k.k.start_offset())..at(k.k.p.offset));
+                Ok(())
+            })?;
+        }
+        Ok(())
     }
 
     /// @len bytes of the file from @offset, a multiple of the block size;
@@ -366,26 +431,25 @@ impl Tree for Image {
         self.damage(false).is_some()
     }
 
-    /// The whole file, in pieces of at most MAX_IO, to @sink.
-    fn read_file(
-        &self,
-        inum: SubvolInum,
-        bi: &InodeUnpacked,
-        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<()> {
-        // a damaged superblock can say 0, and next_multiple_of(0) panics
-        let block = self.fs().block_bytes().max(512);
+    fn read(&self, (inum, bi): File<'_>, range: Range<u64>) -> Result<Vec<u8>> {
         self.watch.file(bi.bi_sectors);
-        let size = bi.bi_size;
-        let mut off = 0;
-        while off < size {
-            let want = (size - off).min(MAX_IO);
-            let len = want.next_multiple_of(block);
-            let data = self.read_aligned(inum, bi, off, len as usize)?;
-            sink(&data[..want as usize])?;
-            off += want;
+        let len = (range.end - range.start) as usize;
+        let aligned = len.next_multiple_of(self.block() as usize);
+        let mut data = self.read_aligned(inum, bi, range.start, aligned)?;
+        data.truncate(len);
+        Ok(data)
+    }
+
+    /// The ends of its extents, as `fs/` checks one that has a checksum or is
+    /// compressed whole; every block of one that is neither. If the extents
+    /// cannot be read, some steps, to come near the end of the damaged node.
+    fn cuts(&self, (inum, _): File<'_>, range: Range<u64>) -> Vec<u64> {
+        let mut cuts = Vec::new();
+        if self.extent_ends(inum, &range, &mut cuts).is_err() {
+            cuts.extend(range.step_by(UNKNOWN_STEP));
         }
-        Ok(())
+        cuts.retain(|c| c % self.block() == 0);
+        cuts
     }
 
     /// A symlink's target: its data up to the first NUL, as fusemount's
@@ -393,7 +457,7 @@ impl Tree for Image {
     fn readlink(&self, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Vec<u8>> {
         check_symlink_size(bi.bi_size)?;
         let mut out = Vec::new();
-        self.read_file(inum, bi, &mut |d| {
+        self.read_file((inum, bi), &mut |d| {
             out.extend_from_slice(d);
             Ok(())
         })?;

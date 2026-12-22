@@ -179,7 +179,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   are counted at the end, and the exit code is 6. `export` ends with a summary: what was not copied, or not completely,
   once more with its reason, first what could not be read or written, then the symlinks and special files; more than 100
   go to `bcw-not-copied.txt` in the target folder, each with its kind (`not read`, `not written`, `skipped`), under a name
-  that no entry of the image has there; then the counts and the damage. An export that stopped early says so in both, with the path. A file read only in part is kept as `NAME.incomplete`. An error of
+  that no entry of the image has there; then the counts and the damage. An export that stopped early says so in both, with the path. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
   cannot hold still stops the export whole. If the image is damaged or something of it unread, a file that claims more
@@ -187,9 +187,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   files and `big-dir` flip-00 4996 of 5000, both nothing before. An undamaged image over the limit is refused whole (exit 8).
   A file larger than 1 MiB is written as `NAME.incomplete` and renamed when it is whole, so a killed `bcw` leaves no part
   under a file's own name; with 40 kills during a 150 MB file, 38 left a part under its own name before, none now.
+  **Damaged files (2026-12-22, two [decisions](agents/decisions.md)):** without a flag nothing of them is copied; `export --rescue`
+  copies all but the extents that cannot be read as `NAME.incomplete`, zeroes at their place, and says how many bytes are missing
+  ([plan](agents/plan-rescue.md); `corpus.py check`'s `parts` compares it byte for byte).
   **Open:**
-  - A file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
-    smaller file nothing is kept.
+  - `--rescue --ignore-checksums` is not built. The engine gives such data out ([plan](agents/plan-rescue.md), b).
+  - Next to a btree node of extents that cannot be read, `--rescue` can lose up to 64 KiB that are good. Shared (reflinked)
+    data and an image without data checksums are in no test image: their cuts are tried in no test.
   - A killed `bcw` can leave a file of at most 1 MiB cut short under its own name, and a larger one if `NAME.incomplete`
     is longer than the target takes. Between the look whether a name is free and the rename, another program can take it,
     and its file is then overwritten: std has no rename that refuses.

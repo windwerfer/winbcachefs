@@ -71,6 +71,21 @@ drives; nothing else in this repository writes to a disk.
 This is experimental software for a filesystem that is itself moving fast. Do not
 rely on it as your only way to your data.
 
+## A damaged image, or a dying disk
+
+`bcw` only reads. It repairs nothing: that is what `bcachefs fsck` on Linux is for, and only on a copy.
+
+1. **The disk itself has read errors, or makes noises:** copy it first, whole, with
+   [GNU ddrescue](https://www.gnu.org/software/ddrescue/) on Linux: `ddrescue /dev/sdX disk.img disk.map`. It reads the good
+   parts first and does not wear the disk out on the bad ones. Then work with `disk.img` only.
+2. **`bcw export disk.img folder`** copies every file that is whole. A damaged file is not copied; it is named at the
+   end, and the exit code is 6.
+3. **`bcw export --rescue disk.img another-folder`** copies damaged files too, as far as they can be read. Such a file is
+   called `NAME.incomplete`, never by its own name. What could not be read is zeroes, and all the rest is at its place, so a
+   video often still plays. The summary says how many bytes are missing, for each file and in all.
+
+`bcw` never overwrites a file, so give each export an empty folder. A place whose checksum is wrong counts as unreadable.
+
 ## Documents
 
 | Document | What it answers |

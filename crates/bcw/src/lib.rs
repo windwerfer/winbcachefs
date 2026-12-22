@@ -8,6 +8,7 @@ pub mod damage;
 pub mod engine;
 mod export;
 mod report;
+mod rescue;
 #[cfg(test)]
 mod test_tree;
 mod unlock;
@@ -19,7 +20,7 @@ use bcw_core::cli::{self, Command, Source};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Entry, Kind};
 use engine::Image;
-use export::{create, export};
+use export::{How, create, export};
 use report::Report;
 use std::ffi::OsString;
 use std::io::Write;
@@ -96,8 +97,10 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             dir,
             path,
             max_output,
+            rescue,
         } => reading(&source, err, |img, report| {
-            export(img, &create, &path, &dir, max_output, report)
+            let how = How { max_output, rescue };
+            export(img, &create, &path, &dir, how, report)
         }),
         Command::Subvolumes { source } => reading(&source, err, |img, _| {
             for s in img.subvolumes()? {
@@ -156,6 +159,7 @@ fn list(
         let line = entry(img, e.path.clone(), e.inum, &e.inode)?.line();
         write_out(out, format!("{line}\n").as_bytes())
     })
+    .map(drop)
 }
 
 /// What to do about @what a limit refuses, sizes of an image that is @damaged
@@ -187,7 +191,7 @@ fn cat(img: &dyn Tree, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -
         Kind::File => {
             let advice = advice(img.damaged(), "this size may be wrong");
             within_limit(&shown(path), bi.bi_size, max_output, &advice)?;
-            img.read_file(inum, &bi, &mut |d| write_out(out, d))
+            img.read_file((inum, &bi), &mut |d| write_out(out, d))
         }
         k => Err(Error::new(
             Class::Usage,

@@ -228,3 +228,11 @@ Entry shape:
   a list of names, as the dirents of older inodes may be in packed btree nodes only.
 - 2026-12-23, manager: `bcw cat` still prints a damaged file up to the bad place and ends with an error: the strict rule is about files that get
   a name on the user's disk.
+- 2026-12-22, session rescue (on the owner's decision "damaged files are copied only on request"; [plan](plan-rescue.md)): a file of
+  which nothing can be read leaves no file with `--rescue` either, as one of zeroes helps nobody; its bytes count as missing.
+  A part keeps the file's date. Where no `NAME.incomplete` can be made (a name of 255 bytes), nothing is kept and that is
+  said: never the real name. The same goes for an image's own `NAME.incomplete`, damaged or left out: a part takes another
+  name. The hint without a flag asks for another, empty folder, as an export ends at the first file that is there.
+  A small file is read before it is made, so a damaged one never exists under its own name.
+- 2026-12-22, session rescue: `cat` still prints what it reads of a damaged file up to the bad place and ends with exit 6; the
+  decision is about `export`.

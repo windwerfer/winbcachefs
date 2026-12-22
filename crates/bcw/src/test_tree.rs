@@ -3,7 +3,7 @@
 //! target disk of limited size.
 
 use crate::export::{Out, create};
-use crate::walk::Tree;
+use crate::walk::{File as Inode, Tree};
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::posix::mode::umode_t;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -27,8 +28,11 @@ struct Node {
     mode: u16,
     size: u64,
     data: Vec<u8>,
+    /// It is read in extents of this many bytes, of which these cannot be.
+    extent: usize,
+    bad: Vec<Range<usize>>,
     entries: Vec<(Vec<u8>, u64)>,
-    /// Reading it fails: a file after its data, a directory after its entries.
+    /// Reading a symlink's target fails, or a directory after its entries.
     fails: bool,
 }
 
@@ -37,6 +41,9 @@ pub struct TestTree {
     nodes: HashMap<u64, Node>,
     next: u64,
     damaged: bool,
+    reads: Cell<u64>,
+    /// What cuts() says, if not the truth.
+    cuts: Option<Vec<u64>>,
 }
 
 impl TestTree {
@@ -49,6 +56,8 @@ impl TestTree {
             nodes: HashMap::from([(SubvolInum::ROOT.inum, root)]),
             next: SubvolInum::ROOT.inum + 1,
             damaged: false,
+            reads: Cell::new(0),
+            cuts: None,
         }
     }
 
@@ -93,14 +102,42 @@ impl TestTree {
 
     /// A file of which only the first @good bytes can be read.
     pub fn file_cut(self, path: &str, data: &[u8], good: usize) -> Self {
+        self.file_in(path, data, PIECE, std::iter::once(good..data.len()))
+    }
+
+    /// A file in extents of @extent bytes; those numbered @bad cannot be read.
+    pub fn file_bad(self, path: &str, data: &[u8], extent: usize, bad: &[usize]) -> Self {
+        let bad = bad.iter().map(|b| b * extent..(b + 1) * extent);
+        self.file_in(path, data, extent, bad)
+    }
+
+    fn file_in(
+        self,
+        path: &str,
+        data: &[u8],
+        extent: usize,
+        bad: impl Iterator<Item = Range<usize>>,
+    ) -> Self {
         let node = Node {
             mode: FILE,
             size: data.len() as u64,
-            data: data[..good].to_vec(),
-            fails: good < data.len(),
+            data: data.to_vec(),
+            extent,
+            bad: bad.collect(),
             ..Node::default()
         };
         self.add(path, node)
+    }
+
+    /// cuts() says @cuts of every file.
+    pub fn cut_at(mut self, cuts: &[u64]) -> Self {
+        self.cuts = Some(cuts.to_vec());
+        self
+    }
+
+    /// How many reads of files there were.
+    pub fn reads(&self) -> u64 {
+        self.reads.get()
     }
 
     /// A file whose inode says @size, without data.
@@ -202,15 +239,19 @@ impl Tree for TestTree {
         self.damaged
     }
 
-    fn read_file(
-        &self,
-        inum: SubvolInum,
-        _: &InodeUnpacked,
-        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<()> {
-        let node = self.node(inum)?;
-        node.data.chunks(PIECE).try_for_each(sink)?;
-        unless(node.fails, "reading file data")
+    fn read(&self, file: Inode<'_>, range: Range<u64>) -> Result<Vec<u8>> {
+        self.reads.set(self.reads.get() + 1);
+        let node = self.node(file.0)?;
+        let range = range.start as usize..range.end as usize;
+        let meets = |b: &Range<usize>| b.start < range.end && range.start < b.end;
+        unless(node.bad.iter().any(meets), "reading file data")?;
+        Ok(node.data[range].to_vec())
+    }
+
+    fn cuts(&self, file: Inode<'_>, range: Range<u64>) -> Vec<u64> {
+        let extent = self.nodes[&file.0.inum].extent as u64;
+        let all = || (0..range.end).step_by(extent as usize);
+        self.cuts.clone().unwrap_or_else(|| all().collect())
     }
 
     fn readlink(&self, inum: SubvolInum, _: &InodeUnpacked) -> Result<Vec<u8>> {
