@@ -50,7 +50,9 @@ from steering new work.
    history included.
 8. **No special privileges.** No `sudo`, no udev rule install, no changing `/dev` permissions. What the owner is
    to run on a computer of theirs is a readable script with every step explained, never an encoded or
-   obfuscated command.
+   obfuscated command. **Nothing encoded or encrypted is passed on or committed, base64 included:** only what a person
+   can read ([decision](docs/agents/decisions.md), 2026-12-22). Checksums are fine. The one exception, as a last resort:
+   data a test cannot do without, with the reason and its origin explained beside it.
 9. **Our own Rust is `unsafe`-free** (`#![forbid(unsafe_code)]`). In the Windows port `unsafe` is allowed only
    where FFI needs it; every site has a safety comment and shows up in the `Unsafe` CI report.
 10. **Where we write.** This repository and `../bcachefs-test-images` (its own `AGENTS.md` applies there).

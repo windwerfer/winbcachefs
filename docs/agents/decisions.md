@@ -716,3 +716,11 @@ On the owner's decision (Thomas, 2026-12-22): long jobs on pushed code may go to
 by the rules in [cloud-jobs](cloud-jobs.md). It never pushes and has no login; its answer is a report to check. Until a full run
 there has matched one here, the local run counts. Reports to upstream are prepared in the separate folder
 `../bcachefs-upstream-reports`; nothing goes to upstream without the owner's yes.
+
+## 2026-12-22 (adopted, owner): nothing encoded, only what a person can read
+
+On the owner's decision (Thomas, 2026-12-22), a hard rule: no encrypted or encoded code, base64 included; only what a
+person can read, above all in the repository. It holds for what a cloud session sends back too. Checksums are fine.
+**Exception, a last resort:** encoded data that is part of a test, needs the encoding, and has a valid reason that is well
+explained beside it. It is a smell to whoever stumbles across it, who must be able to turn it into plain text or to make exactly
+the same bytes again. Three such samples exist, in the decompression patch: `scripts/codec-samples.py` does both.

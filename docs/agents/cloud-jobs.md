@@ -21,7 +21,23 @@ What the owner said on 2026-12-22; nothing of ours has been built there yet. Cor
 3. One job per task: the exact commit, the exact commands, a report of at most 60 lines. Long output goes to a file there,
    only its end into the report; failures word for word. No subagents.
 4. Pieces of at most 10 minutes, with what they found saved after each.
-5. A patch or a crash input comes back as text (base64) in the report. Check, test and commit it here.
+5. Files come back through the exchange (next section). Check, test and commit them here. A crash input comes back as a
+   recipe a person can read: the commit, target and seed that find it, or a short script that makes the image and names
+   each byte it changes.
+
+## Passing files
+
+Through one private Claude artifact per account, kept and reused; tested by the Android manager on 2026-12-22, not yet here.
+Both sessions must run on the same account. Its slug is in the manager's private notes, never in a repository.
+
+- **It holds** an `index.html` that lists each file with its sha256 and one sentence, and beside it the files.
+- **Cloud to here:** the task asks for `publish_files`, and for the slug and each sha256 in the report. Here `list_files`,
+  then `read_file` with `paths` (not `path`), which saves the files to disk. Compare the sha256, read the file through, test it.
+- **Replacing:** `publish_files` with the slug and `base_version` (from `get_artifact`); files not named stay. Removing: the same
+  call with `files` empty and the path in `remove`. It takes files only from folders the session may read.
+- **Never** share or delete it, and put nothing secret or private in it: old versions stay in its history.
+- **Only text a person can read**, code and data: nothing encoded, base64 included, and no executables.
+- About 4 MB for one `read_file`. Not tested: larger files, and the cloud replacing a file in an artifact made here.
 
 ## Rules
 

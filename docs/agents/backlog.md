@@ -3,10 +3,17 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
+## 0a. A check against encoded files
+
+`cargo xtask verify` should refuse encoded or binary files, `GIT binary patch` in `patches/` included, that are not on a
+short list with reasons (AGENTS.md 1.8). On that list today: the three codec samples
+([why](../contracts/test-images.md#codec-fixtures)).
+
 ## 0. The patch series on upstream master
 
 After section 2. The canary is red, and mails the owner every night, until the series applies on upstream's newest code.
-A trial first: what does not apply, and what it takes ([how](upstream-update.md)). Moving the pin needs the owner. The canary
+A trial first: what does not apply, and what it takes ([how](upstream-update.md)). Known on 2026-12-22: of patch 0005,
+one hunk of five fails on upstream `testing` too; the report on E2 needs a version that applies there. Moving the pin needs the owner. The canary
 may need a second set of patches for master if the pin stays.
 
 ## 1. Adopt the new test images
