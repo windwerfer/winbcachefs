@@ -13,7 +13,8 @@ manifest.py (schema v1) is imported, to read manifests.
         upstream's linux_user port) and ORACLE's show-super; then the refusal rows (future version,
         unknown feature): each must be refused with a clean exit code and a message; with the snapshots
         row, the damaged rows (copies of it broken by FIXTURE --damage), each command with its exit code
-        and message. bti's self-checks of each image (index.json) count as checks. Every image must be
+        and message; and copies of it with one btree's nodes damaged (LOST): a loss that can change an
+        answer must not end with exit 0. bti's self-checks of each image (index.json) count as checks. Every image must be
         unchanged by the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (lib.sh build_writer) writes the rows the pure oracle cannot write; without it they are
         BLOCKED, never passes. FIXTURE (bc-fixture, lib.sh build_fixture) adds the subvolumes and
@@ -29,7 +30,8 @@ manifest.py (schema v1) is imported, to read manifests.
   corpus.py hostile [--subset] WORK EXE RESULTS [STATE] [--rerun ROW]...
         `bti mutate`'s truncated and bit-flipped copies of every image row check built, read by list -R,
         export and subvolumes: each must end in a clean exit code (0 or bcw's error codes), never a
-        crash or a hang.
+        crash or a hang, and one that ends with exit 0 must have the undamaged image's answer: another
+        is a wrong answer.
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
         WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row; --rerun ROW
         runs that row again. RESULTS merges every shard of the current images and EXE. A hang
@@ -51,6 +53,7 @@ import platform
 import re
 import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -183,6 +186,22 @@ DAMAGED = {
         (["cat", IMGS, "/snaps/s2/keep/k"], Exit.NOT_FOUND, rb"(?m)^bcw: /snaps/s2: no such file or directory"),
     ],
 }
+
+
+# Copies of the DAMAGED_BASE image with every node of one btree damaged so that fs/ reads on past it, dropping
+# keys or trusting what the checksum does not vouch for, and only notes it: (btree, its number, what of the node
+# is changed, command, code). With the CHECKSUM of the node's header wrong nothing is lost: the answer is the
+# undamaged image's. With the size of a KEY wrong keys are: less is read. bcw must give what it read all the
+# same, and fail and say why; but not for a btree that no answer comes from.
+CHECKSUM, KEY = "checksum", "key"
+LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
+LOST = [
+    *(("snapshots", 9, CHECKSUM, args, Exit.READ) for args in (LIST, EXPORT, SUBVOLUMES)),
+    *(("dirents", 2, KEY, args, Exit.READ) for args in (LIST, EXPORT)),
+    ("subvolumes", 8, KEY, SUBVOLUMES, Exit.READ),
+    *(("accounting", 20, CHECKSUM, args, 0) for args in (LIST, EXPORT, SUBVOLUMES)),
+]
+LOST_LINE = rb"(?m)^bcw: the image is damaged: files may be missing or wrong \(damaged: btrees: %s\)\r?$"
 
 
 # bti, the image maker
@@ -680,6 +699,63 @@ def check_damaged(t, name, img, p, m):
     return good
 
 
+def damage_nodes(image, number, what):
+    """@image, a bytearray, with @what of every node of btree @number changed; how many nodes that are."""
+    uuid, = struct.unpack_from("<Q", image, 4096 + 40)  # the superblock's magic, which the nodes' is made from
+    magic = struct.pack("<Q", uuid ^ 0x90135c78b99e07f5)
+    nodes = 0
+    for node in range(0, len(image) - 4096 + 1, 4096):
+        if image[node + 16:node + 24] != magic:
+            continue
+        flags, = struct.unpack_from("<Q", image, node + 24)
+        if flags & 0xf | (flags >> 9 & 0xffff) << 4 != number:
+            continue
+        nodes += 1
+        at = node
+        if what == KEY:
+            # the first key of the last set of keys: the sets have the node's sequence number, a checksum before it
+            seq = image[node + 136:node + 144]
+            at = max(b for b in range(node, node + (64 << 10), 512) if image[b + 16:b + 24] == seq) + 40
+        image[at] ^= 1
+    return nodes
+
+
+def answered(a):
+    """What a reader's answer says of an image: its stdout and the files written, as two runs agree on them."""
+    return mask_fresh(a.stdout), a.files
+
+
+def lost_wanted(a, base, btree, what, code):
+    """Whether @a, an answer read from a LOST copy, is what it must be, @base being the undamaged image's."""
+    said = re.search(LOST_LINE % btree.encode(), a.stderr) is not None
+    got, whole = answered(a), answered(base)
+    if a.returncode != code or said != (code != 0):
+        return False
+    if what == CHECKSUM:
+        return got == whole
+    return got != whole and any(got) and set(got[0].splitlines()) <= set(whole[0].splitlines())
+
+
+def check_lost(t, img, p, scratch):
+    """The LOST copies of the undamaged image @img, by bcw.exe and by bcw on Linux."""
+    with open(img, "rb") as f:
+        whole = f.read()
+    good = True
+    copy = os.path.join(scratch, "lost.img")
+    for btree, number, what, args, code in LOST:
+        data = bytearray(whole)
+        nodes = damage_nodes(data, number, what)
+        with open(copy, "wb") as f:
+            f.write(data)
+        base = p.native(args, [img], out=copy + ".base")
+        w, n, _ = run_both(args, [copy], copy, p)
+        good &= t.check(nodes > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n)),
+                        "lost data: %s's %s: %s: exit %d (native %d), want %d; %d nodes changed: %s"
+                        % (btree, what, args[0], w.returncode, n.returncode, code, nodes, w.stderr[-300:]))
+    print("%-14s %s" % ("lost-data", ok(good)))
+    return good
+
+
 def check_limits(t, work, p, counts):
     """The output cap (bcw --max-output): over it, cat and export exit 8 and write nothing."""
     imgs = [os.path.join(work, "v1.40-plain", "v1.40-plain.img")]
@@ -871,7 +947,16 @@ def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, pro
     for row, why in built.blocked().items():
         print("%-14s BLOCKED: %s" % (row, why))
     t = Tally()
-    counts = check_images(t, built, programs(oracle, native, exe), work)
+    p = programs(oracle, native, exe)
+    counts = check_images(t, built, p, work)
+    counts["lost_data"] = 0
+    if DAMAGED_BASE in built.rows and DAMAGED_BASE not in built.blocked():
+        with tempfile.TemporaryDirectory(dir=work) as scratch:
+            try:
+                counts["lost_data"] += check_lost(t, built.row(DAMAGED_BASE)[0][0], p, scratch)
+            except STOPS as e:
+                t.check(False, "lost data: %s: %s" % (type(e).__name__, e))
+    counts["checks"], counts["passes"] = t.checks, t.passes
     write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
     return report(t, counts)
 
@@ -926,20 +1011,65 @@ def mutate(src, dst, how):
             f.write(bytes([b[0] ^ (1 << (bit % 8))]))
 
 
-def hostile_one(exe, imgs, scratch, timeout, key):
-    """'clean', or 'crash'/'hang' and what was seen."""
-    out = os.path.join(scratch, "out")
-    for cmd in (["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]):
-        try:
-            r = windows(exe)(cmd, imgs, key, timeout, out=out)
-        except subprocess.TimeoutExpired as e:
-            subprocess.run(["wineserver", "-k"], capture_output=True)
-            return "hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr))
-        if r.returncode not in CLEAN_CODES:
-            return "crash", "%s: exit %d: %s" % (cmd[0], r.returncode, r.stderr.decode(errors="replace")[-300:])
-        if r.returncode == Exit.OPEN:
+HOSTILE = (LIST, EXPORT, SUBVOLUMES)
+KINDS = ("clean", "wrong", "crash", "hang")  # how a hostile variant ends, the worst last
+
+
+def hostile_ask(exe, cmd, imgs, scratch, timeout, key):
+    """bcw.exe's answer to @cmd, None; or None, and what kind of failure was seen."""
+    try:
+        a = windows(exe)(cmd, imgs, key, timeout, out=os.path.join(scratch, "out"))
+    except subprocess.TimeoutExpired as e:
+        subprocess.run(["wineserver", "-k"], capture_output=True)
+        return None, ("hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr)))
+    if a.returncode not in CLEAN_CODES:
+        return None, ("crash", "%s: exit %d: %s" % (cmd[0], a.returncode, a.stderr.decode(errors="replace")[-300:]))
+    return a, None
+
+
+def hostile_base(exe, imgs, scratch, timeout, key):
+    """What bcw.exe answers to each command on the undamaged image: a list of answers, None; or None, and what
+    kind of failure was seen."""
+    answers = []
+    for cmd in HOSTILE:
+        a, failure = hostile_ask(exe, cmd, imgs, scratch, timeout, key)
+        if failure:
+            return None, failure
+        answers.append(a)
+    return answers, None
+
+
+def difference(got, base):
+    """How the answer @got, of exit 0, differs from the undamaged image's @base; None if it doesn't."""
+    if base.returncode:
+        return "exit 0, but %d on the undamaged image" % base.returncode
+    (text, files), (base_text, base_files) = answered(got), answered(base)
+    if (text, files) == (base_text, base_files):
+        return None
+    lines, base_lines = set(text.splitlines()), set(base_text.splitlines())
+    kinds = [("lines missing", sorted(base_lines - lines)),
+             ("lines added", sorted(lines - base_lines)),
+             ("files missing", sorted(set(base_files) - set(files))),
+             ("files added", sorted(set(files) - set(base_files))),
+             ("files with other data", sorted(f for f in set(files) & set(base_files) if files[f] != base_files[f]))]
+    said = ["%d %s, first %r" % (len(items), kind, items[0]) for kind, items in kinds if items]
+    return "; ".join(said) or "the same lines in another order or number"
+
+
+def hostile_one(exe, imgs, scratch, timeout, key, base):
+    """'clean', or 'wrong'/'crash'/'hang' and what was seen; @base: hostile_base()'s answers. A wrong answer
+    doesn't end the variant: a crash or a hang after it is worse."""
+    wrong = []
+    for cmd, undamaged in zip(HOSTILE, base):
+        a, failure = hostile_ask(exe, cmd, imgs, scratch, timeout, key)
+        if failure:
+            return failure
+        if a.returncode == Exit.OPEN:
             break  # refused at open: export opens the same way, so it would be refused the same
-    return "clean", None
+        what = difference(a, undamaged) if a.returncode == 0 else None
+        if what:
+            wrong.append("%s: %s" % (cmd[0], what))
+    return ("wrong", "wrong answer: " + " | ".join(wrong)) if wrong else ("clean", None)
 
 
 def tail(err, lines=8):
@@ -948,8 +1078,9 @@ def tail(err, lines=8):
 
 
 def shard_key(row, imgs, exe):
-    """A shard's result stands only for the same images and the same bcw.exe."""
-    return "%s %s %s" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+    """A shard's result stands only for the same images and the same bcw.exe; and for this way of judging
+    (answers: exit 0 is compared with the undamaged image's answer, since 2026-12-22)."""
+    return "%s %s %s answers" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
 
 
 def load_shards(state):
@@ -969,12 +1100,17 @@ def load_shards(state):
 
 def hostile_shard(row, imgs, exe, scratch, timeout):
     """One row's variants, from a seed of its own so a shard is the same whatever ran before it."""
-    s = {"row": row, "variants": 0, "clean": 0, "crash": 0, "hang": 0, "bad": []}
+    s = {"row": row, "variants": 0, **dict.fromkeys(KINDS, 0), "bad": []}
+    base, failure = hostile_base(exe, imgs, scratch, timeout, secret(row))
+    if failure:  # nothing to compare with: no variant runs, so the row is short of clean ones
+        s[failure[0]] += 1
+        s["bad"].append("%s/undamaged %s" % (row, failure[1]))
+        return s
     for name, how in variants(imgs[0], row):  # the first member damaged; the others as built
         v = os.path.join(scratch, "v.img")
         mutate(imgs[0], v, how)
         s["variants"] += 1
-        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout, secret(row))
+        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout, secret(row), base)
         if what:
             s["bad"].append("%s/%s %s" % (row, name, what))
         s[worst] += 1
@@ -1027,18 +1163,17 @@ def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120, subset=Fa
                 with open(state, "a") as f:
                     f.write(json.dumps(done[key]) + "\n")
             shards.append(done[key])
-    counts = {"hostile_variants": 0, "hostile_clean": 0, "hostile_crash": 0, "hostile_hang": 0}
+    counts = {"hostile_" + k: 0 for k in ("variants",) + KINDS}
     for s in shards:
-        for k in ("variants", "clean", "crash", "hang"):
+        for k in ("variants",) + KINDS:
             counts["hostile_" + k] += s[k]
     counts["hostile_rows"] = len(shards)
     write_results(results, counts, "hostile: truncated and bit-flipped corpus images, bcw.exe under Wine")
-    print("hostile: %d rows, %d variants, %d clean, %d crash, %d hang" % (
-        len(shards), counts["hostile_variants"], counts["hostile_clean"], counts["hostile_crash"],
-        counts["hostile_hang"]))
+    print("hostile: %d rows, %d variants, %s" % (
+        len(shards), counts["hostile_variants"], ", ".join("%d %s" % (counts["hostile_" + k], k) for k in KINDS)))
     bad = [b for s in shards for b in s["bad"]]
     for b in bad:
-        print("CRASH:", b)
+        print("BAD:", b)
     return 0 if not bad else 1
 
 

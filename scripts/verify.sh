@@ -63,7 +63,7 @@ case "$PHASE" in
       || fail "differential test failed (scripts/port-tests.sh corpus)"
     python3 -I scripts/corpus/corpus.py hostile "$IMAGES" \
         "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe" scorecard/hostile-results.toml \
-      || fail "hostile corpus: a crash or a hang (scripts/corpus/corpus.py hostile)"
+      || fail "hostile corpus: a crash, a hang or a wrong answer (scripts/corpus/corpus.py hostile)"
     # the floors, against the results just written
     cargo xtask verify --phase 1
     git --no-pager diff --stat -- scorecard/corpus-results.toml scorecard/hostile-results.toml

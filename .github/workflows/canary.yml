@@ -408,7 +408,7 @@ jobs:
             echo '```'
             if [ -f "$RUNNER_TEMP/hostile.log" ]; then
               grep -E '^(hostile: |not run: )' "$RUNNER_TEMP/hostile.log" || echo "hostile: no result line"
-              { grep '^CRASH:' "$RUNNER_TEMP/hostile.log" || true; } | head -n 20 | cut -c1-400
+              { grep '^BAD:' "$RUNNER_TEMP/hostile.log" || true; } | head -n 20 | cut -c1-400
             else
               echo "hostile: not run"
             fi
@@ -443,4 +443,4 @@ jobs:
           STEPS: ${{ toJSON(steps) }}
         run: |
           python3 -I scripts/canary-verdict.py "Hostile corpus on upstream master" \
-            "$(grep -E '^hostile_(crash|hang) = [1-9]' "$RUNNER_TEMP/hostile-results.toml" | paste -sd ' ')"
+            "$(grep -E '^hostile_(crash|hang|wrong) = [1-9]' "$RUNNER_TEMP/hostile-results.toml" | paste -sd ' ')"

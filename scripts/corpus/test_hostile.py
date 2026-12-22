@@ -41,9 +41,10 @@ def image(path):
 
 class FakeBcw:
     """bcw.exe by the damaged image's size: empty, refused at open; 511 bytes, a crash; 8191 bytes, a
-    hang; else read. @calls: (command, size, key, the other members)."""
-    def __init__(self, calls, healthy=False):
-        self.calls, self.healthy = calls, healthy
+    hang; else read, but of a size in @wrong without the last file. @calls: (command, size, key, the other
+    members)."""
+    def __init__(self, calls, healthy=False, wrong=()):
+        self.calls, self.healthy, self.wrong = calls, healthy, wrong
 
     def __call__(self, args, imgs, key=b"", timeout=600, **places):
         size = os.path.getsize(imgs[0])
@@ -55,7 +56,11 @@ class FakeBcw:
             code, err = 0xC0000005, b"access violation"
         elif not self.healthy and size == 8191:
             raise subprocess.TimeoutExpired(args, timeout, stderr=b"\n".join(b"step %d" % i for i in range(10)))
-        return corpus.Answer(code, b"", err, corpus.sha(b""), {})
+        files = [] if code else [b"a"] if size in self.wrong else [b"a", b"b"]
+        if args[0] == "export":
+            return corpus.Answer(code, b"", err, corpus.sha(b""), {f: corpus.sha(f) for f in files})
+        text = b"".join(b"f 0644 1 1.5 %s\n" % f for f in files if args[0] == "list")
+        return corpus.Answer(code, text, err, corpus.sha(text), {})
 
 
 KEEP_SHA = "50c6dc519122ee28540c3fa12b7203aa7546108e9ce254fed5611b9a4a871f46"
@@ -211,20 +216,46 @@ class HostileOne(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.calls = []
-        patch = mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls))
+        self.wrong = []
+        patch = mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, wrong=self.wrong))
         patch.start()
         self.addCleanup(patch.stop)
 
-    def one(self, size):
+    def image(self, size):
         img = os.path.join(self.dir.name, "v.img")
         with open(img, "wb") as f:
             f.truncate(size)
-        return corpus.hostile_one("bcw.exe", [img], self.dir.name, 7, b"key\n")
+        return img
+
+    def base(self, size=SIZE):
+        return corpus.hostile_base("bcw.exe", [self.image(size)], self.dir.name, 7, b"key\n")
+
+    def one(self, size):
+        base, failure = self.base()
+        self.assertIsNone(failure)
+        self.calls.clear()
+        return corpus.hostile_one("bcw.exe", [self.image(size)], self.dir.name, 7, b"key\n", base)
 
     def test_read_and_exported_is_clean(self):
         self.assertEqual(self.one(4096), ("clean", None))
         self.assertEqual(self.calls, [("list", 4096, b"key\n", ()), ("export", 4096, b"key\n", ()),
                                       ("subvolumes", 4096, b"key\n", ())])
+
+    def test_exit_0_with_another_answer_is_a_wrong_answer(self):
+        self.wrong.append(4096)
+        self.assertEqual(self.one(4096), ("wrong", "wrong answer: list: 1 lines missing, first b'f 0644 1 1.5 b' | "
+                                                   "export: 1 files missing, first b'b'"))
+        self.assertEqual([c[0] for c in self.calls], ["list", "export", "subvolumes"])
+
+    def test_a_crash_after_a_wrong_answer_is_a_crash(self):
+        answers = [corpus.Answer(0, b"", b"", "", {}), corpus.Answer(139, b"", b"boom", "", {})]
+        base, _ = self.base()
+        with mock.patch.object(corpus, "windows", lambda exe: lambda *a, **kw: answers.pop(0)):
+            got = corpus.hostile_one("bcw.exe", ["v.img"], self.dir.name, 7, b"", base)
+        self.assertEqual(got, ("crash", "export: exit 139: boom"))
+
+    def test_an_undamaged_image_that_crashes_gives_no_base(self):
+        self.assertEqual(self.base(511), (None, ("crash", "list: exit 3221225477: access violation")))
 
     def test_refused_at_open_is_clean_without_an_export(self):
         self.assertEqual(self.one(0), ("clean", None))
@@ -239,6 +270,36 @@ class HostileOne(unittest.TestCase):
         run.assert_called_once_with(["wineserver", "-k"], capture_output=True)
         self.assertEqual(worst, "hang")
         self.assertEqual(what, "list: no exit within 7s; last output: " + " | ".join("step %d" % i for i in range(2, 10)))
+
+
+class Difference(unittest.TestCase):
+    """What of exit 0 counts as the undamaged image's answer."""
+    LINES = b"d 0700 0 12.5 lost+found\nf 0644 1 1.5 a\n"
+
+    def differs(self, text=LINES, files=None, base_code=0):
+        base = corpus.Answer(base_code, self.LINES, b"", "", {b"a": "1", b"b": "2"})
+        got = corpus.Answer(0, text, b"a log line of this run", "", {b"a": "1", b"b": "2"} if files is None else files)
+        return corpus.difference(got, base)
+
+    def test_the_same_answer(self):
+        self.assertIsNone(self.differs())
+        # made in memory at each open: its time is the run's
+        self.assertIsNone(self.differs(self.LINES.replace(b"12.5", b"99.7")))
+
+    def test_what_differs_is_said(self):
+        for text, want in ((b"f 0644 1 1.5 a\n", "1 lines missing, first b'd 0700 0 - lost+found'"),
+                           (self.LINES + b"f 0644 1 1.5 c\n", "1 lines added, first b'f 0644 1 1.5 c'"),
+                           (self.LINES.replace(b"1.5", b"1.6"), "1 lines missing, first b'f 0644 1 1.5 a'; "
+                                                                "1 lines added, first b'f 0644 1 1.6 a'"),
+                           (self.LINES * 2, "the same lines in another order or number")):
+            self.assertEqual(self.differs(text), want)
+        for files, want in (({b"a": "1"}, "1 files missing, first b'b'"),
+                            ({b"a": "1", b"b": "2", b"c": "3"}, "1 files added, first b'c'"),
+                            ({b"a": "0", b"b": "2"}, "1 files with other data, first b'a'")):
+            self.assertEqual(self.differs(files=files), want)
+
+    def test_success_where_the_undamaged_image_is_refused(self):
+        self.assertEqual(self.differs(base_code=7), "exit 0, but 7 on the undamaged image")
 
 
 FULL = [r for r, kind in corpus.profile_rows(corpus.FULL) if kind == "image"]
@@ -268,9 +329,9 @@ class CmdHostile(unittest.TestCase):
     def imgs(self, row):
         return [os.path.join(self.work, row, n) for n in fakebti.image_names(row, fakebti.ROWS[row][0])]
 
-    def hostile(self, healthy=False, **kw):
+    def hostile(self, healthy=False, wrong=(), **kw):
         out = io.StringIO()
-        with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, healthy)), \
+        with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, healthy, wrong)), \
                 mock.patch.object(corpus.subprocess, "run", no_wineserver), contextlib.redirect_stdout(out):
             code = corpus.cmd_hostile(self.work, self.exe, self.results, **kw)
         with open(self.results) as f:
@@ -281,16 +342,16 @@ class CmdHostile(unittest.TestCase):
         n = len(self.rows)
         code, values, out = self.hostile()
         self.assertEqual(code, 1)
-        self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 30 * n, "hostile_crash": n,
-                                  "hostile_hang": n, "hostile_rows": n})
-        self.assertEqual(out.count("CRASH: "), 2 * n)
-        self.assertIn("CRASH: names/truncate-511 list: exit 3221225477: access violation\n", out)
+        self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 30 * n, "hostile_wrong": 0,
+                                  "hostile_crash": n, "hostile_hang": n, "hostile_rows": n})
+        self.assertEqual(out.count("BAD: "), 2 * n)
+        self.assertIn("BAD: names/truncate-511 list: exit 3221225477: access violation\n", out)
         self.assertNotIn("compress-lz4", out)  # a writer row bti could not build is left out
         # the multi-device row: only the first member damaged, the second as built
         second = self.imgs("multi-2dev")[1]
         self.assertEqual({c[3] for c in self.calls}, {(), (second,)})
-        # refused, crashed and hung: list alone; the 29 others: list, export and subvolumes
-        self.assertEqual(sum(c[3] == (second,) for c in self.calls), 3 + 29 * 3)
+        # refused, crashed and hung: list alone; the 29 others and the undamaged one: list, export and subvolumes
+        self.assertEqual(sum(c[3] == (second,) for c in self.calls), 3 + 30 * 3)
         # a locked row's variants are read with its passphrase
         self.assertEqual({c[2] for c in self.calls}, {b"", corpus.PASSPHRASE})
         state = os.path.join(self.work, "hostile-state.jsonl")
@@ -306,7 +367,33 @@ class CmdHostile(unittest.TestCase):
         # --rerun: that row again, its new line read last
         code, values, out = self.hostile(healthy=True, rerun=("names",))
         self.assertEqual((values["hostile_crash"], values["hostile_clean"]), (n - 1, 30 * n + 2))
-        self.assertEqual(len(self.calls), 96)
+        self.assertEqual(len(self.calls), 99)
+
+    def test_a_wrong_answer_is_counted_apart_and_fails_the_run(self):
+        n = len(SUBSET)
+        code, values, out = self.hostile(healthy=True, wrong=(BLOCK,), subset=True)
+        self.assertEqual(code, 1)
+        self.assertEqual((values["hostile_clean"], values["hostile_wrong"], values["hostile_crash"]), (31 * n, n, 0))
+        self.assertIn("BAD: names/truncate-4096 wrong answer: list: 1 lines missing", out)
+        self.assertIn(" %d clean, %d wrong, 0 crash, 0 hang\n" % (31 * n, n), out)
+
+    def test_an_undamaged_image_that_cannot_be_read_fails_its_row(self):
+        with mock.patch.object(corpus, "hostile_base", return_value=(None, ("crash", "list: exit 139: "))):
+            code, values, out = self.hostile(subset=True)
+        self.assertEqual(code, 1)
+        self.assertEqual((values["hostile_variants"], values["hostile_crash"]), (0, len(SUBSET)))
+        self.assertIn("BAD: names/undamaged list: exit 139: ", out)
+
+    def test_shards_judged_before_answers_were_compared_run_again(self):
+        self.hostile(healthy=True, subset=True)
+        state = os.path.join(self.work, "hostile-state.jsonl")
+        with open(state) as f:
+            old = f.read().replace(' answers"', '"')
+        with open(state, "w") as f:
+            f.write(old)
+        self.calls.clear()
+        self.hostile(healthy=True, subset=True)
+        self.assertEqual(len(self.calls), 99 * len(SUBSET))
 
     def test_a_new_exe_runs_every_shard_again(self):
         self.hostile(healthy=True)
@@ -314,7 +401,7 @@ class CmdHostile(unittest.TestCase):
             f.write(b"!")
         self.calls.clear()
         self.assertEqual(self.hostile(healthy=True)[0], 0)
-        self.assertEqual(len(self.calls), 96 * len(self.rows))
+        self.assertEqual(len(self.calls), 99 * len(self.rows))
 
     def test_a_shard_cut_off_by_a_stop_runs_again(self):
         state = os.path.join(self.work, "s.jsonl")
@@ -325,19 +412,19 @@ class CmdHostile(unittest.TestCase):
             f.writelines(lines[:-1] + [lines[-1][:20]])
         self.calls.clear()
         self.hostile(healthy=True, state=state)
-        self.assertEqual(len(self.calls), 96)
+        self.assertEqual(len(self.calls), 99)
         self.assertEqual(corpus.load_shards(os.path.join(self.work, "none.jsonl")), {})
 
     def test_the_subset_runs_exactly_the_subset_rows(self):
         n = len(SUBSET)
         code, values, out = self.hostile(healthy=True, subset=True)
         self.assertEqual(code, 0)
-        self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 32 * n, "hostile_crash": 0,
-                                  "hostile_hang": 0, "hostile_rows": n})
+        self.assertEqual(values, {"hostile_variants": 32 * n, "hostile_clean": 32 * n, "hostile_wrong": 0,
+                                  "hostile_crash": 0, "hostile_hang": 0, "hostile_rows": n})
         with open(os.path.join(self.work, "hostile-state.jsonl")) as f:
             self.assertEqual([json.loads(line)["row"] for line in f], SUBSET)
         self.assertNotIn("v1.0-empty", out)
-        self.assertEqual(len(self.calls), 96 * n)
+        self.assertEqual(len(self.calls), 99 * n)
 
     def test_the_subset_needs_only_its_own_images(self):
         for row in self.rows:

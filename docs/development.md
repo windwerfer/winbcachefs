@@ -93,8 +93,8 @@ fails a stage if bcw's or fuzz's `[patch.crates-io]` differs from upstream's ent
 the `canary-frontend` artifact). And a fourth, `hostile` (on `ubuntu-26.04`, G17): on master it refreshes the locks
 of `bcachefs-tools` and `crates/bcw`, builds the series' Linux `bcachefs` as oracle, runs `port-tests.sh corpus
 --subset` and then `corpus.py hostile --subset`, all into the runner's temporary directory (never `scorecard/`);
-the summary has a stage table, the hostile counts and up to 20 `CRASH:` lines, and a crash or a hang fails
-its stage; the `canary-hostile` artifact holds the result files and the log tails, no images (rerun a row locally
+the summary has a stage table, the hostile counts and up to 20 `BAD:` lines, and a crash, a hang or a wrong
+answer fails its stage; the `canary-hostile` artifact holds the result files and the log tails, no images (rerun a row locally
 with `corpus.py hostile ... --rerun ROW`).
 
 **Reused linux_user modules.** windows_user reuses linux_user's files by path, copying none. The

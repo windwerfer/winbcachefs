@@ -11,6 +11,7 @@ import contextlib
 import io
 import os
 import re
+import struct
 import sys
 import tempfile
 import textwrap
@@ -323,6 +324,71 @@ class CmdCheck(unittest.TestCase):
         self.assertIn("\nblocked_rows = 1\n", text)
         self.assertIn("\nimages = 1\n", text)
         self.assertTrue(text.startswith("# Written by scripts/corpus/corpus.py; do not edit."))
+
+
+def btree_image():
+    """An image with one node of btree 2, its last set of keys at 1024, and one of btree 9: header and sets as
+    corpus.damage_nodes() reads them."""
+    image = bytearray(64 << 10)
+    uuid = 0x1122334455667788
+    struct.pack_into("<Q", image, 4096 + 40, uuid)
+    for node, btree in ((8192, 2), (40960, 9)):
+        struct.pack_into("<QQ", image, node + 16, uuid ^ 0x90135c78b99e07f5, btree)
+        for at in (node + 136, node + 512 + 16, node + 1024 + 16):
+            struct.pack_into("<Q", image, at, 0xabcd00 + btree)
+    return image
+
+
+class Lost(unittest.TestCase):
+    """The copies of an image with one btree damaged (corpus.LOST)."""
+    WHOLE = b"f 0644 1 1.5 a\nf 0644 1 1.5 b\n"
+
+    def test_the_nodes_of_one_btree_are_changed(self):
+        for what, at in ((corpus.CHECKSUM, 8192), (corpus.KEY, 8192 + 1024 + 40)):
+            before, image = btree_image(), btree_image()
+            self.assertEqual(corpus.damage_nodes(image, 2, what), 1)
+            self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [at])
+        self.assertEqual(corpus.damage_nodes(btree_image(), 3, corpus.CHECKSUM), 0)
+
+    def wanted(self, what, code, text, said=True, want=Exit.READ):
+        line = b"bcw: the image is damaged: files may be missing or wrong (damaged: btrees: dirents)\n" if said else b""
+        return corpus.lost_wanted(answer(code, text, err=b"log\n" + line), answer(0, self.WHOLE), "dirents", what, want)
+
+    def test_the_answer_wanted(self):
+        part = self.WHOLE.splitlines(True)[0]
+        self.assertTrue(self.wanted(corpus.CHECKSUM, 6, self.WHOLE))
+        self.assertFalse(self.wanted(corpus.CHECKSUM, 6, part), "nothing was lost")
+        self.assertTrue(self.wanted(corpus.KEY, 6, part))
+        self.assertFalse(self.wanted(corpus.KEY, 6, b""), "what could be read is not given")
+        self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 c\n"), "made up")
+        self.assertFalse(self.wanted(corpus.KEY, 0, part, said=False), "bcw before the fix")
+        self.assertFalse(self.wanted(corpus.KEY, 6, part, said=False), "the damage not said")
+        self.assertTrue(self.wanted(corpus.CHECKSUM, 0, self.WHOLE, said=False, want=0))
+        self.assertFalse(self.wanted(corpus.CHECKSUM, 6, self.WHOLE, want=0))
+
+    def check(self, reader):
+        with tempfile.TemporaryDirectory() as d:
+            img = os.path.join(d, "a.img")
+            with open(img, "wb") as f:
+                f.write(btree_image())
+            t = corpus.Tally()
+            with mock.patch.object(corpus, "LOST", [("dirents", 2, corpus.KEY, corpus.LIST, Exit.READ)]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                good = corpus.check_lost(t, img, corpus.Programs(None, reader, reader, False), d)
+        return good, t, out.getvalue()
+
+    def test_both_readers_are_asked_about_the_copy(self):
+        def fixed(args, imgs, key=b"", timeout=600, **places):
+            if imgs[0].endswith("a.img"):
+                return answer(0, self.WHOLE)
+            return answer(6, self.WHOLE.splitlines(True)[0], err=b"bcw: the image is damaged: files may be missing "
+                          b"or wrong (damaged: btrees: dirents)\r\n")
+        good, t, out = self.check(fixed)
+        self.assertTrue(good, t.failures)
+        self.assertEqual(out, "lost-data      ok\n")
+        good, t, out = self.check(lambda args, imgs, *a, **kw: answer(0, self.WHOLE))
+        self.assertFalse(good)
+        self.assertIn("lost data: dirents's key: list: exit 0 (native 0), want 6; 1 nodes changed", t.failures[0])
 
 
 class BtiCalls(unittest.TestCase):
