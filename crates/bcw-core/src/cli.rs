@@ -31,7 +31,9 @@ a file: one that is there already ends it, and so does a full disk.
 What a damaged image does not give is left out: list and export name it on
 stderr (`not read: PATH: why`, the first 100), count it at the end, and exit
 with 6. If only the beginning of a file could be read, export keeps that as
-NAME.incomplete.
+NAME.incomplete; so it does with a large file it was writing when it was killed.
+A file that claims more than the limit is left out too, so that the others are
+exported: its size may be the damage.
 
 An encrypted filesystem's passphrase is asked for on the console, or read as one
 line from a pipe or file on stdin; --passphrase-file reads it from FILE.
@@ -40,7 +42,9 @@ An image on several files is given as a list, separated as in PATH (`;` on
 Windows, `:` elsewhere). Paths inside the image are /-separated; write a byte as \\xHH and a backslash as \\\\.
 Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error,
 or the image is damaged and files may be missing or wrong in what was read (stderr says
-so), 7 a name Windows cannot hold (export), 8 over the output limit.";
+so), 7 a name Windows cannot hold (export), 8 over the output limit: nothing written.
+If several apply: that of the error that ended the command early; else 3, a file that
+could not be written; else 6.";
 
 /// What cat or export may write without --max-output: a damaged inode can
 /// claim an exabyte, and its holes would be written out as zeroes.
