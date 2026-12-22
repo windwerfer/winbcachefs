@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read, within limits, and what of stderr is bounded; damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser

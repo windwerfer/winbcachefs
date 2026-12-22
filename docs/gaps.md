@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read, an absurd size and a kill included; damage no longer ends with exit 0; a journal entry without a header is noted; the end of an export; files a lost extent leaves as zeroes) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0012) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -315,7 +315,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   alike: that variant exits 4 (ENOSPC_disk_reservation), no crash, no hang, image unchanged; images made on purpose
   (checksums remade) exit 4 or 6, or 0 with wrong data (next entry). A native debug run over 597 of the 640
   hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
-  Fix, not made: `validate_member()` refuses such a member.
+  With patch 0006 `validate_member()` refuses such a member.
 - **Damage that ended with exit 0 (2026-12-22, closed but for the limits below):** `fs/` drops a key it finds invalid and
   reads on, and uses a btree node or a journal entry whose checksum is wrong. `bcw` now reads what `fs/` noted of that in
   its own state (`crates/bcw/src/damage.rs`), says so on stderr in two lines (what happened, what to do, last the damaged
@@ -359,8 +359,14 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   from the inode, as `fsck` starts from the extents and says nothing of a file that lost all of them; an inode with
   the flag `i_sectors_dirty` proves nothing; it says that data is missing, not where. By the code, not tried: if an
   older extent of the same length shows through from a snapshot, the sum is right and the data is not.
-- **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
-  mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
+- **Open (larger):** the btree-node and journal fuzz targets make the checksums again since 2026-12-22
+  ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
+  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009. Damaged btree roots panicked in three
+  more ways and lost a btree in silence in two: patches 0007 and 0010 to 0012
+  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). With all of them `journal` and
+  `btree_node` ran 15 minutes each without a finding (2026-12-22); `fuzz.yml` in its new form has not run on GitHub yet. Still silent: a
+  root entry whose type byte is damaged, or that names another valid btree, when no other entry repeats it; it looks
+  like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.
 - **Found by the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
