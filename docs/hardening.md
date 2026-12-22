@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (a damaged btree root is an error or a recorded loss; fuzzing per target in CI, findings with their seeds; the fourth and fifth fuzz runs) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -168,7 +168,11 @@ backend, name mapping) is held to the checklist and to the lint set in the works
 
 - **Hostile corpus.** Truncated, bit-flipped, oversized-count and future-version variants of the
   normal corpus images ([test-images](contracts/test-images.md)). Every one must end in a clean
-  error, within a time and memory limit, with a non-zero exit code and no panic (SAFE-2).
+  error, within a time and memory limit, with one of bcw's exit codes and no panic (SAFE-2). An exit 0
+  must come with the undamaged image's answer; another is a wrong answer, counted apart from crashes and hangs.
+- **Damaged btrees.** `corpus.py check` damages one btree of a copy of the `snapshots` image at a time: a loss that can
+  change the answer must end with exit 6 and name the btree, one that cannot must stay exit 0
+  ([G7](gaps.md#g7-hostile-images)).
 - **Regression rule.** A crash fix ships with the minimized image that crashed, plus provenance
   (which commit, what mutation, no personal data), added to the hostile corpus.
 - **Fuzz targets** (SAFE-4): superblock parse, btree node read, journal entry parse, extent and

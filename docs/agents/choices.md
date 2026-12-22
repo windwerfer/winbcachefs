@@ -161,3 +161,12 @@ Entry shape:
   and upstream's next one would collide with it.
 - 2026-12-22, fuzz-checksums: when two roots name one node, the node's own header decides whose it is; the other btree
   has lost its root, and its pointer is dropped without freeing the node.
+- 2026-12-22, session lost-data: damage that `fs/` reads past ends with exit 6 (`Class::Read`), no new code: its meaning,
+  "reading metadata or data failed", fits. Read are the btrees' lost-data bits, the nodes marked `need_rewrite_error`, the
+  root errors, and whether the open repaired something; never a log line. Not counted, because in `fs/` only writing, fsck
+  and accounting use them: `lru`, `freespace`, `need_discard`, `backpointers`, `stripe_backpointers`, `bucket_to_stripe`,
+  `accounting`, `quotas`, `logged_ops`, `deleted_inodes`, `snapshot_trees`, `subvolume_children`, `reconcile_*`, `damage`; and
+  `xattrs`, which bcw never shows. `alloc` and `bucket_gens` count only with several devices: `dev_ptr_stale()` compares
+  their generations, and a wrong one can pass off a stale cached copy, which lies on another device than the data. A
+  btree with an unknown ID counts. Strict on purpose: a node with a wrong checksum fails the command even if
+  the answer is right, because nothing vouches for it.

@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: a damaged btree root is an error or a recorded loss; G18 lists patches 0006 to 0012; the fuzz runs with them) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: damage no longer ends with exit 0, and what is still not noticed) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -170,8 +170,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   which names Windows cannot hold, the command line, exit codes, the listing format; in the root
   workspace, 16 unit tests) and `crates/bcw` (its own workspace, linking `bcachefs-tools/fs`, so the
   root workspace builds without the port tree; 4 unit tests; built, linted and tested by the port
-  jobs). Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error, 7 name
-  Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
+  jobs). Exit codes: 0 ok, 2 usage, 3 host I/O, 4 image refused, 5 not found, 6 read error or a
+  damaged image (G7), 7 name Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
   (no mangling until the phase 2 mapping, G8); symlinks and special files are skipped, each said
   on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
 - **Degraded listing:** `list` reads each symlink's target, which is file data, so with a member missing
@@ -288,22 +288,24 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   alike: that variant exits 4 (ENOSPC_disk_reservation), no crash, no hang, image unchanged; images made on purpose
   (checksums remade) exit 4 or 6, or 0 with wrong data (next entry). A native debug run over 597 of the 640
   hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
-  With patch 0006 `validate_member()` refuses such a member.
-- **Damage that ends with exit 0 (2026-12-22, open):** `fs/` deletes a key it finds invalid from the btree node in
-  memory, logs "flagging btree ... lost data" and goes on; `bcw` does not look at that flag. Seen in release:
-  `snapshots`, `flip-01-block736` (one bit) lists 51 of 53 paths and exports without the missing file, exit 0; two
-  devices with all file data on the second, its `first_bucket` set to 512, 1025 or 2048, export files of the right
-  size with zeroes in them, exit 0; `subvolumes` prints nothing, exit 0, when the subvolumes btree is lost.
-  Five of the 597 debug variants end with exit 0 and another answer than the undamaged image. The hostile run
-  counts exit 0 as clean and does not compare what was read.
-- **Open (larger):** the btree-node and journal fuzz targets make the checksums again since 2026-12-22
-  ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
-  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009. Damaged btree roots panicked in three
-  more ways and lost a btree in silence in two: patches 0007 and 0010 to 0012
-  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). With all of them `journal` and
-  `btree_node` ran 15 minutes each without a finding (2026-12-22); `fuzz.yml` in its new form has not run on GitHub yet. Still silent: a
-  root entry whose type byte is damaged, or that names another valid btree, when no other entry repeats it; it looks
-  like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
+  Fix, not made: `validate_member()` refuses such a member.
+- **Damage that ended with exit 0 (2026-12-22, closed but for the limits below):** `fs/` drops a key it finds invalid and
+  reads on, and uses a btree node whose checksum is wrong. `bcw` now reads what `fs/` noted of that in its own state
+  (`crates/bcw/src/damage.rs`): it gives everything it could read, says on stderr "the image is damaged: files may be
+  missing or wrong (damaged: btrees: ...)" and ends with exit 6. A btree no answer comes from does not count
+  ([choices](agents/choices.md), 2026-12-22). Before: `snapshots`, `flip-01-block736` (one bit) listed 51 of 53 paths, and
+  two devices with the second one's `first_bucket` set to 512, 1025 or 2048 exported zeroes, both with exit 0. The zeroes
+  are holes: the extents that point before the first bucket are invalid and dropped. The hostile run now compares
+  every exit 0 with the undamaged image's answer (`hostile_wrong`), and `corpus.py check` damages one btree at a time
+  (`LOST`).
+  **Not noticed, still exit 0:** a journal entry whose checksum is wrong is used as it is and only logged; the
+  newest journal entry damaged looks like a write torn by a crash, so the state before it is read; a crafted image
+  without a `reflink` root, or without an `extents` root when the inode counts no sectors; a node dropped from the
+  cache between its read and the look at it. The first needs a flag from `fs/`: `validate_kept()` noting in typed
+  state that it kept an entry with a wrong checksum.
+  An image flagged on disk as having lost data also ends with exit 6 until a repair on Linux clears the flag.
+- **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
+  mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.
 - **Found by the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
