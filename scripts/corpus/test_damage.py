@@ -31,13 +31,15 @@ def item(kind, btree, level=0, u64s=1):
 
 
 def btree_image():
-    """An image with one node of btree 2, its last set of keys at 1024, and one of btree 9."""
+    """An image with one node of btree 2, its last set of keys at 1024 and an empty one after that, and one of
+    btree 9."""
     image = bytearray(64 << 10)
     struct.pack_into("<Q", image, 4096 + 40, UUID)
     for node, btree in ((8192, 2), (40960, 9)):
         struct.pack_into("<QQ", image, node + 16, UUID ^ damage.BTREE_NODE_MAGIC, btree)
-        for at in (node + 136, node + 512 + 16, node + 1024 + 16):
+        for at, u64s in ((node + 136, 3), (node + 512 + 16, 3), (node + 1024 + 16, 3), (node + 1536 + 16, 0)):
             struct.pack_into("<Q", image, at, 0xabcd00 + btree)
+            struct.pack_into("<H", image, at + damage.SET_U64S, u64s)
     return image
 
 
@@ -79,6 +81,14 @@ class Btrees(unittest.TestCase):
             self.assertEqual(change(image, 2), 1)
             self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [at])
             self.assertEqual(change(btree_image(), 3), 0)
+
+    def test_a_key_of_an_older_set_is_changed(self):
+        before = btree_image()
+        for back, at in ((0, 1024 + 16), (1, 512 + 16), (2, 136)):
+            image = bytearray(before)
+            self.assertEqual(damage.break_keys(image, 2, back), 1)
+            self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [8192 + at + damage.SET_KEYS])
+        self.assertEqual(damage.break_keys(image, 2, 3), 0)
 
     def test_a_dirent_s_inode_number_is_changed(self):
         before = btree_image()
@@ -133,16 +143,11 @@ class Journal(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "entry 8: checksum type 2"):
             damage.entries(image)
 
-    def test_three_entries_are_replayed(self):
-        image = journal_image([(n, n == 13, 13, b"") for n in range(10, 15)])
-        self.assertEqual([e.seq for e in damage.replaying_three(image)], [11, 12, 13])
-        self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image)][1:4],
-                         [(11, True, 10), (12, False, 13), (13, True, 10)])
-
-    def test_a_replay_begins_where_the_last_flush_says(self):
-        # 23 and 24 start later: what is before their last_seq would be dropped
-        image = journal_image([(21, False, 0, b""), (22, True, 21, b""), (23, True, 23, b""), (24, True, 23, b"")])
-        self.assertEqual([e.seq for e in damage.replaying_three(image)], [22, 23, 24])
+    def test_a_replay_begins_where_the_flush_before_the_last_says(self):
+        # 23 starts later: what is before that would be dropped, and 22 needs it
+        image = journal_image([(20, False, 0, b""), (21, False, 0, b""), (22, True, 21, b""), (23, False, 0, b""),
+                               (24, True, 23, b""), (25, False, 0, b"")])
+        self.assertEqual([e.seq for e in damage.replaying_several(image)], [23, 24])
         self.assertEqual([(e.seq, e.last_seq) for e in damage.entries(image) if e.flush], [(22, 21), (24, 21)])
 
     def test_the_entry_not_replayed_is_older_than_all_that_are(self):
@@ -152,20 +157,29 @@ class Journal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no journal entry before"):
                 damage.not_replayed(journal_image(few))
 
-    def test_a_gap_or_too_few_are_an_error(self):
-        for seqs in ((10, 12, 13), (12, 13)):
-            with self.assertRaisesRegex(ValueError, "no three journal entries in a row"):
-                damage.replaying_three(journal_image([(n, True, n, b"") for n in seqs]))
-
     def test_the_newest_flushed_entry_is_gone(self):
-        for newest, want in ((13, [(12, True, 10), (14, False, 14)]), (14, [(12, True, 10), (14, False, 14)]),
-                             (12, [(11, True, 10), (13, False, 13), (14, False, 14)])):
-            image = journal_image([(n, n == newest, n, b"") for n in range(10, 15)])
+        for last, want in ((14, [(12, True), (14, False)]), (13, [(12, True), (14, False)])):  # 13's number is missing
+            image = journal_image([(n, n in (12, 13), n, b"") for n in range(10, last + 1)])
             damage.missing_newest(image)
-            self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image) if e.seq >= want[0][0]], want)
-        for seqs in ((10, 12, 13), (12, 13), ()):
-            with self.assertRaisesRegex(ValueError, "no three journal entries in a row"):
-                damage.missing_newest(journal_image([(n, True, n, b"") for n in seqs]))
+            self.assertEqual([(e.seq, e.flush) for e in damage.entries(image) if e.seq > 11], want)
+
+    def test_a_journal_that_holds_too_little(self):
+        def journal(seqs, flushes):
+            return journal_image([(n, n in flushes, flushes.get(n, 0), b"") for n in seqs])
+        self.assertTrue(damage.journal_will_do(journal(range(10, 16), {12: 11, 14: 14})))
+        for what, seqs, flushes, usable in (
+                ("one flush", range(10, 16), {14: 14}, False),
+                ("no entry", (), {}, False),
+                ("what the older flush needs is gone", (10, 12, 13, 14, 15), {12: 11, 14: 14}, False),
+                ("one between them is gone", (10, 11, 12, 14, 15), {12: 11, 14: 14}, False),
+                ("a killed writer's gap", (10, 11, 12, 13, 14, 16), {12: 11, 14: 14}, True),
+                ("all are replayed", range(11, 16), {12: 11, 14: 11}, True)):
+            with self.subTest(what):
+                self.assertFalse(damage.journal_will_do(journal(seqs, flushes)))
+                if not usable:
+                    for change in (damage.replaying_several, damage.missing_newest):
+                        with self.assertRaisesRegex(ValueError, "no two flushed journal entries"):
+                            change(journal(seqs, flushes))
 
     def test_a_btree_in_the_journal_alone(self):
         def of(*held, last_seq=3):
@@ -204,7 +218,7 @@ class CheckJournal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             img = os.path.join(d, "unclean.img")
             with open(img, "wb") as f:
-                f.write(journal_image([(n, n == 13, 13, b"") for n in range(10, 15)]))
+                f.write(journal_image([(n, n in (12, 13), 11 if n == 12 else 13, b"") for n in range(10, 15)]))
             t = corpus.Tally()
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
@@ -247,6 +261,39 @@ class CheckJournal(unittest.TestCase):
             failures = self.flawed((0, b""), answer)
             for what in ("nothing", "an entry not replayed"):
                 self.assertTrue(any(f.startswith("journal: %s wrong: bcw.exe" % what) for f in failures), failures)
+
+
+class UsableUnclean(unittest.TestCase):
+    """An unclean image whose journal holds too little is built again, and no reader is asked."""
+    GOOD = journal_image([(n, n in (12, 13), n, b"") for n in range(10, 15)])
+    POOR = journal_image([(n, n == 13, n, b"") for n in range(10, 15)])
+
+    def chosen(self, *images):
+        """Which of @images is taken: the first is there, each other what the next build makes."""
+        built = []
+
+        def bti_out(*args):
+            self.assertEqual((args[0], args[3:]), ("build", ("--row", "unclean", "--bcachefs-bin", "oracle")))
+            os.makedirs(os.path.join(args[2], "unclean"))
+            built.append(args[2])
+            with open(os.path.join(args[2], "unclean", "unclean.img"), "wb") as f:
+                f.write(images[len(built)])
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(corpus, "bti_out", bti_out), \
+                mock.patch.object(corpus, "UNCLEAN_TRIES", 3):
+            first = os.path.join(d, "a.img")
+            with open(first, "wb") as f:
+                f.write(images[0])
+            with open(corpus.usable_unclean(corpus.Program(["oracle"]), first, d), "rb") as f:
+                self.assertEqual(f.read(), self.GOOD)
+        return len(built)
+
+    def test_the_first_that_will_do_is_taken(self):
+        self.assertEqual(self.chosen(self.GOOD), 0)
+        self.assertEqual(self.chosen(self.POOR, self.POOR, self.GOOD), 2)
+
+    def test_none_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "no journal of 3 unclean images will do"):
+            self.chosen(*[self.POOR] * 4)
 
 
 EARLY = [(4, True, 4, item(KEYS, 1) + item(KEYS, 4) + item(ROOT, 4))]

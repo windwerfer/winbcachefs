@@ -206,3 +206,9 @@ Entry shape:
   a new build of `snapshots` (26,487 of 26,488 checks; the same with the bcw before this work): the lost key was the one that
   says `snaps/s2/.stage/d.v2` was deleted, so `fs/` showed the file of the snapshot before, exit 6 and the damage said. The
   check now takes such a line if the undamaged listing has the same entry (kind, size, time, name) in another directory.
+- 2026-12-22, session lost-data (final proof): `check_journal` and `LOST`'s damaged key failed on some builds of the images, with `bcw`
+  right each time. The state before a torn entry must be that of an entry the writer flushed: with any other made to look
+  flushed, `fs/` leaves out what the btrees got later while the journal no longer has it, and files are lost (exit 6). So the
+  check uses the last two real flushes, and builds `unclean` again when its journal lacks them (1 of 60 builds) or has a killed
+  writer's gap; that is decided from the image, before any reader is asked. A damaged key that another set of the node holds
+  too changes no answer; the check wants exit 6 for it all the same, and goes on to the next set until a loss does change it.

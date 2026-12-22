@@ -17,6 +17,7 @@ BTREE_NODE_MAGIC, BTREE_NODE = 0x90135c78b99e07f5, 64 << 10  # bytes, the defaul
 JSET_MAGIC = 0x245235c1a3625032
 CSUM, MAGIC, SEQ, FLAGS, U64S, LAST_SEQ, START = 0, 16, 24, 36, 40, 48, 56
 NO_FLUSH = 1 << 5
+SET_U64S, SET_KEYS = 22, 24  # in a set of keys: how long they are; the first one, which starts with its size
 DIRENTS, DT_REG = 2, 8  # the btree; a dirent's type, which its inode number is before and its name after
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
 
@@ -40,14 +41,24 @@ def break_nodes(image, number):
     return len(found)
 
 
-def break_keys(image, number):
-    """The size of a key in every node of btree @number made wrong; how many."""
-    found = list(nodes(image, number))
-    for node in found:
-        # the first key of the last set of keys: the sets have the node's sequence number, a checksum before it
-        seq = image[node + 136:node + 144]
-        image[max(b for b in range(node, node + BTREE_NODE, 512) if image[b + 16:b + 24] == seq) + 40] ^= 1
-    return len(found)
+def key_sets(image, node):
+    """Where each set of keys of @node that has any starts, the first written first."""
+    seq = image[node + 136:node + 144]
+    # each has the node's sequence number, all but the first with a checksum before it
+    starts = [node + 136] + [b + 16 for b in range(node + 512, node + BTREE_NODE, 512) if image[b + 16:b + 24] == seq]
+    return [at for at in starts if struct.unpack_from("<H", image, at + SET_U64S)[0]]
+
+
+def break_keys(image, number, back=0):
+    """The size of a key in every node of btree @number made wrong, the first one of its set @back before the last;
+    how many. The loss of a key that is in another set too changes nothing."""
+    changed = 0
+    for node in nodes(image, number):
+        starts = key_sets(image, node)
+        if back < len(starts):
+            image[starts[-1 - back] + SET_KEYS] ^= 1
+            changed += 1
+    return changed
 
 
 def break_dirent(image, name):
@@ -173,41 +184,30 @@ def break_header(image, entry):
     image[entry.at + MAGIC] ^= 1
 
 
-def replay_start(found, entry):
-    """Where a replay up to @entry, one of the entries @found, has to begin: at the last_seq of the newest one flushed
-    by then, or the oldest there is. What is before that is in the btrees; without a later one keys are missing."""
-    oldest = entry.seq
-    seqs = {e.seq for e in found}
-    while oldest - 1 in seqs:
-        oldest -= 1
-    return max([oldest] + [e.last_seq for e in found if e.flush and e.seq <= entry.seq])
+def last_two_flushed(found):
+    """The newest flushed one of the entries @found, and the flushed one before it: what a recovery without the newest
+    starts from. fs/ needs all entries from that one's last_seq on. No other entry will do in its place, flushed or
+    not: what the btrees got since has the numbers of later entries, and fs/ leaves it out."""
+    flushes, seqs = [e for e in found if e.flush], {e.seq for e in found}
+    if len(flushes) < 2 or not set(range(flushes[-2].last_seq, flushes[-1].seq + 1)) <= seqs:
+        raise ValueError("no two flushed journal entries with all they need: %s" % sorted(seqs))
+    return flushes[-2], flushes[-1]
 
 
-def newest_flushed(found):
-    """The number in @found of the newest flushed entry."""
-    return max((i for i, e in enumerate(found) if e.flush), default=0)
-
-
-def replaying_three(image):
-    """@image, a bytearray of an unclean image, made to replay the last three entries up to its newest flushed
-    one, which are returned; should the newest be unreadable, all up to the first of the three are replayed. No entry
-    may name a later start than another: fs/ drops what is before the latest, even if a wrong checksum says it."""
+def replaying_several(image):
+    """@image, a bytearray of an unclean image, made to replay all that a recovery without its newest flushed entry
+    needs, and up to that one; the last two entries replayed. The newest may not name a later start than the one
+    before: fs/ drops what is older, even if a wrong checksum says it."""
     found = entries(image)
-    end = newest_flushed(found) + 1
-    last = found[max(end - 3, 0):end]
-    if len(last) < 3 or last[2].seq - last[0].seq != 2:
-        raise ValueError("no three journal entries in a row: %s" % [e.seq for e in found])
-    start = replay_start(found, last[0])
-    flushed(image, last[0], start)
-    unflushed(image, last[1])
-    flushed(image, last[2], start)
-    return last
+    before, newest = last_two_flushed(found)
+    flushed(image, newest, before.last_seq)
+    return next(e for e in found if e.seq == newest.seq - 1), newest
 
 
 def not_replayed(image):
     """The newest entry of an unclean @image that is older than all its recovery replays."""
     found = entries(image)
-    start = found[newest_flushed(found)].last_seq if found else 0
+    start = max((e.last_seq for e in found if e.flush), default=0)
     older = [e for e in found if e.seq < start]
     if not older:
         raise ValueError("no journal entry before %d: %s" % (start, [e.seq for e in found]))
@@ -215,16 +215,27 @@ def not_replayed(image):
 
 
 def missing_newest(image):
-    """@image, a bytearray of an unclean image, made to replay up to the entry before its newest flushed one: that
-    one has no header any more, and the next was never flushed. Without a next one, all three are one older."""
+    """@image, a bytearray of an unclean image, without its newest flushed entry: that one has no header any more. If
+    none follows it to show the gap, it is made the next one instead, never flushed: its own number is missing."""
     found = entries(image)
-    at = min(newest_flushed(found), len(found) - 2)
-    three = found[max(at - 1, 0):at + 2]
-    if len(three) < 3 or three[2].seq - three[0].seq != 2:
-        raise ValueError("no three journal entries in a row: %s" % [e.seq for e in found])
-    flushed(image, three[0], replay_start(found, three[0]))
-    break_header(image, three[1])
-    unflushed(image, three[2])
+    _, newest = last_two_flushed(found)
+    if found[-1].seq > newest.seq:
+        break_header(image, newest)
+    else:
+        struct.pack_into("<Q", image, newest.at + SEQ, newest.seq + 1)
+        unflushed(image, newest)
+
+
+def journal_will_do(image):
+    """Whether the journal of the unclean @image holds what replaying_several(), not_replayed() and missing_newest()
+    need, and has no gap above its newest flushed entry, as a killed writer can leave one."""
+    seqs = [e.seq for e in entries(image)]
+    try:
+        _, newest = last_two_flushed(entries(image))
+        not_replayed(image)
+    except ValueError:
+        return False
+    return seqs[-1] - newest.seq == len(seqs) - 1 - seqs.index(newest.seq)
 
 
 def btrees(image, entry, kind):

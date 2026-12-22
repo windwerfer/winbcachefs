@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import damage  # noqa: E402
 import fakebti  # noqa: E402
 from test_damage import btree_image  # noqa: E402
 from test_hostile import damaged_reply, listing  # noqa: E402
@@ -387,6 +388,33 @@ class Lost(unittest.TestCase):
             good, t, _ = self.check(windows, native)
             self.assertFalse(good)
             self.assertIn("lost data: dirents's key: list: %s, want 6; 1 places changed" % codes, t.failures[0])
+
+    def test_a_lost_key_that_changes_nothing_is_followed_by_another(self):
+        def reader(harmless):
+            def read(args, imgs, key=b"", timeout=600, **places):
+                if imgs[0].endswith("a.img"):
+                    return answer(0, self.WHOLE)
+                with open(imgs[0], "rb") as f:
+                    image = f.read()
+                back = next(b for b in range(3) if image == self.broken(b))
+                asked.append(back)
+                return answer(6, self.WHOLE if back in harmless else self.PART, err=damaged_line(b"btrees: dirents"))
+            return read
+        for harmless, tried, passes in (((), [0], True), ((0,), [0, 1], True), ((0, 1), [0, 1, 2], True),
+                                        ((0, 1, 2), [0, 1, 2], False)):
+            asked = []
+            good, t, _ = self.check(reader(harmless), reader(harmless))
+            self.assertEqual((good, asked[::2]), (passes, tried), t.failures)
+        # one that is not noticed ends it, whatever another set would give
+        asked = []
+        good, t, _ = self.check(self.unfixed, reader(()))
+        self.assertEqual((good, asked), (False, [0]))
+
+    @staticmethod
+    def broken(back):
+        image = btree_image()
+        damage.break_keys(image, 2, back)
+        return image
 
     def test_a_copy_in_which_nothing_was_damaged_proves_nothing(self):
         good, t, _ = self.check(self.fixed, self.fixed, number=3)

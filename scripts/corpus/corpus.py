@@ -50,6 +50,7 @@ import dataclasses
 import enum
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -765,7 +766,19 @@ def as_elsewhere(line, listing):
     return entry(line) in map(entry, listing.splitlines())
 
 
-DAMAGE = {CHECKSUM: damage.break_nodes, KEY: damage.break_keys, ROOT: damage.drop_root, MARK: damage.mark_lost}
+DAMAGE = {CHECKSUM: damage.break_nodes, ROOT: damage.drop_root, MARK: damage.mark_lost}
+
+
+def lost_copies(whole, number, what):
+    """(how many places are changed, the bytes) of a copy of the image @whole whose btree @number is damaged as LOST's
+    @what says; for KEY of one for each set of keys, the newest first."""
+    for back in itertools.count():
+        data = bytearray(whole)
+        changed = damage.break_keys(data, number, back) if what == KEY else DAMAGE[what](data, number)
+        if changed or not back:
+            yield changed, data
+        if what != KEY or not changed:
+            return
 
 
 def check_lost(t, img, p, scratch):
@@ -775,13 +788,17 @@ def check_lost(t, img, p, scratch):
     good = True
     copy = os.path.join(scratch, "lost.img")
     for btree, number, what, args, code in LOST:
-        data = bytearray(whole)
-        changed = DAMAGE[what](data, number)
-        with open(copy, "wb") as f:
-            f.write(data)
         base = p.native(args, [img], out=copy + ".base")
-        w, n, _ = run_both(args, [copy], copy, p)
-        good &= t.check(changed > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n)),
+        for changed, data in lost_copies(whole, number, what):
+            with open(copy, "wb") as f:
+                f.write(data)
+            w, n, _ = run_both(args, [copy], copy, p)
+            wanted = changed > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n))
+            # how the keys lie in sets depends on the build: a lost one that another set has too is damage that
+            # changes no answer. That is right, but then the loss of another key must change it
+            if wanted or what != KEY or not all(lost_wanted(a, base, btree, CHECKSUM, code) for a in (w, n)):
+                break
+        good &= t.check(wanted,
                         "lost data: %s's %s: %s: exit %d (native %d), want %d; %d places changed: %s"
                         % (btree, what, args[0], w.returncode, n.returncode, code, changed, w.stderr[-300:]))
     print("%-14s %s" % ("lost-data", ok(good)))
@@ -792,7 +809,7 @@ def journal_copies(whole):
     """Copies of @whole, the bytes of an unclean image, that replay several journal entries: (what is wrong,
     its bytes, the code wanted, the line wanted on stderr or None, whether the answer is the undamaged one's)."""
     base = bytearray(whole)
-    _, middle, newest = damage.replaying_three(base)
+    middle, newest = damage.replaying_several(base)
     yield "nothing", base, 0, None, True
     # replayed as it is: what it says is right here, but nothing vouches for it
     bad = bytearray(base)
@@ -812,8 +829,25 @@ def journal_copies(whole):
     yield "the newest entry's header", bad, 0, TORN_LINE, False
 
 
+UNCLEAN_TRIES = 10
+
+
+def usable_unclean(oracle, img, scratch):
+    """The unclean image @img; or if its journal, which is as the kill left it, has too few entries to damage, another
+    build of it. No reader is asked."""
+    for i in range(UNCLEAN_TRIES):
+        with open(img, "rb") as f:
+            if damage.journal_will_do(f.read()):
+                return img
+        d = os.path.join(scratch, "unclean%d" % i)
+        bti_out("build", "--out", d, "--row", "unclean", "--bcachefs-bin", *oracle.cmd)
+        img = os.path.join(d, "unclean", "unclean.img")
+    raise RuntimeError("no journal of %d unclean images will do" % UNCLEAN_TRIES)
+
+
 def check_journal(t, img, p, scratch):
     """The unclean image @img with one journal entry's checksum wrong, by bcw.exe and by bcw on Linux."""
+    img = usable_unclean(p.oracle, img, scratch)
     with open(img, "rb") as f:
         whole = f.read()
     good, copy = True, os.path.join(scratch, "journal.img")
