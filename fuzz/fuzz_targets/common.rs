@@ -6,6 +6,9 @@
 //! btree is walked, the journal when an unclean image is opened, extents and
 //! dirents as files and directories are read.
 //!
+//! The checksums inside a btree_node or journal region are made again first
+//! (`bcw_fuzz`), except in one input of eight, by the input's own bytes.
+//!
 //! The seeds are made by `fuzz/seed.py` (with the Linux oracle) into
 //! `$BCW_FUZZ_SEEDS` (seed.py prints it): `<target>.img` and
 //! `<target>.region` ("offset length", bytes). Only bcw's own error exits
@@ -14,11 +17,17 @@
 // each target uses one() or replay(), not both
 #![allow(dead_code)]
 
+use bcachefs_kernel::format::SbHead;
+use bcachefs_kernel::sb::members_format::MemberErrorType;
+use bcw::engine::Image;
+use bcw_core::cli::Source;
 use bcw_core::error::Class;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::mem::offset_of;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Mutex, OnceLock};
 
 struct Seed {
@@ -26,6 +35,8 @@ struct Seed {
     out: PathBuf,
     offset: u64,
     original: Vec<u8>,
+    /// The filesystem's block size, in bytes.
+    block: usize,
     file: File,
 }
 
@@ -59,6 +70,16 @@ fn load(target: &str) -> Seed {
         .write(true)
         .open(&image)
         .unwrap_or_else(|e| fail(format!("{}: {e}", image.display())));
+    let mut sectors = [0u8; 2];
+    file.seek(SeekFrom::Start(
+        SB_OFFSET + offset_of!(SbHead, block_size) as u64,
+    ))
+    .and_then(|_| file.read_exact(&mut sectors))
+    .unwrap_or_else(|e| fail(format!("{target}: superblock: {e}")));
+    let block = usize::from(u16::from_le_bytes(sectors)) << 9;
+    if block == 0 {
+        fail(format!("{target}.img: a block size of 0"));
+    }
     let mut original = vec![0u8; len as usize];
     file.seek(SeekFrom::Start(offset))
         .and_then(|_| file.read_exact(&mut original))
@@ -68,6 +89,7 @@ fn load(target: &str) -> Seed {
         image,
         offset,
         original,
+        block,
         file,
     }
 }
@@ -90,6 +112,7 @@ fn bcw(args: &[&std::ffi::OsStr]) -> i32 {
     bcw::run(&args, &mut std::io::sink(), &mut std::io::sink())
 }
 
+const SB_OFFSET: u64 = 4096;
 // struct bch_sb, as bcachefs-test-images' lib/bti/superblock.py names it (CORPUS)
 const SB_VERSION: usize = 16;
 const SB_U64S: usize = 124;
@@ -131,26 +154,65 @@ fn fix_sb_checksum(sb: &mut [u8]) {
     sb[..4].copy_from_slice(&c.to_le_bytes());
 }
 
-/// @data over the start of @target's region (the rest as it was), the image
-/// read through bcw, the region put back.
-pub fn one(target: &'static str, data: &[u8]) {
-    let mut s = seed(target).lock().unwrap_or_else(|p| p.into_inner());
+/// What fs/ makes of the checksums of an image's region, reading it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Passed,
+    Refused,
+    NotOpened,
+}
+
+/// Opening reads the journal and every btree's root, and counts each checksum
+/// error against the device it was read from.
+fn check(s: &Seed) -> Check {
+    let source = Source {
+        image: s.image.clone(),
+        passphrase_file: None,
+    };
+    let Ok(image) = Image::open(&source) else {
+        return Check::NotOpened;
+    };
+    let errors: i64 = image
+        .fs()
+        .online_members()
+        .map(|ca| ca.errors[MemberErrorType::checksum].load(Relaxed))
+        .sum();
+    if errors == 0 {
+        Check::Passed
+    } else {
+        Check::Refused
+    }
+}
+
+/// @data over the start of @target's region (the rest as it was), its
+/// checksums made again.
+fn region(target: &str, s: &Seed, data: &[u8]) -> Vec<u8> {
     let n = data.len().min(s.original.len());
     let mut region = s.original.clone();
     region[..n].copy_from_slice(&data[..n]);
-    if target == "superblock" {
-        fix_sb_checksum(&mut region);
+    match target {
+        "superblock" => fix_sb_checksum(&mut region),
+        _ if bcw_fuzz::left_as_is(data) => {}
+        "btree_node" => bcw_fuzz::repair_node(&mut region, s.block),
+        "journal" => {
+            if let Some(magic) = bcw_fuzz::journal_magic(&s.original) {
+                bcw_fuzz::repair_journal(&mut region, s.block, magic);
+            }
+        }
+        _ => {}
     }
-    put(&mut s, &region);
+    region
+}
+
+fn read_through_bcw(s: &Seed) {
     match std::fs::remove_dir_all(&s.out) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("{}: {e}", s.out.display()),
         _ => {}
     }
-    let image = s.image.clone().into_os_string();
-    let out = s.out.clone().into_os_string();
+    let (image, out) = (s.image.as_os_str(), s.out.as_os_str());
     for args in [
-        vec!["list".as_ref(), "-R".as_ref(), image.as_os_str()],
-        vec!["export".as_ref(), image.as_os_str(), out.as_os_str()],
+        vec!["list".as_ref(), "-R".as_ref(), image],
+        vec!["export".as_ref(), image, out],
     ] {
         let code = bcw(&args);
         assert!(
@@ -158,9 +220,24 @@ pub fn one(target: &'static str, data: &[u8]) {
             "bcw {args:?}: exit {code}"
         );
     }
+}
+
+/// @data as the target's region, the image given to @read, the region put
+/// back.
+fn with_region<T>(target: &'static str, data: &[u8], read: impl FnOnce(&Seed) -> T) -> T {
+    let mut s = seed(target).lock().unwrap_or_else(|p| p.into_inner());
+    let region = region(target, &s, data);
+    put(&mut s, &region);
+    let ret = read(&s);
     let original = std::mem::take(&mut s.original);
     put(&mut s, &original);
     s.original = original;
+    ret
+}
+
+/// @data as the target's region, and the image read through bcw.
+pub fn one(target: &'static str, data: &[u8]) {
+    with_region(target, data, read_through_bcw)
 }
 
 /// The seed's own region bytes: libFuzzer's first input, and replay()'s.
@@ -170,7 +247,8 @@ pub fn original(target: &'static str) -> Vec<u8> {
 }
 
 /// Without libFuzzer: @iterations seeded mutations of the region (bit flips,
-/// overwritten bytes, zeroed tails), each read as one() reads it.
+/// overwritten bytes, zeroed tails), each read as one() reads it; and how many
+/// of them fs/ found a wrong checksum in.
 pub fn replay(target: &'static str) {
     let iterations: u64 = match std::env::args().nth(1) {
         None => 100,
@@ -188,7 +266,16 @@ pub fn replay(target: &'static str) {
         (x >> 33) % m.max(1)
     };
     let len = base.len() as u64;
-    one(target, &base);
+    let read = |d: &[u8]| {
+        with_region(target, d, |s| {
+            read_through_bcw(s);
+            check(s)
+        })
+    };
+    if read(&base) != Check::Passed {
+        fail(format!("{target}: the seed itself has a wrong checksum"));
+    }
+    let (mut passed, mut refused, mut not_opened) = (0u64, 0u64, 0u64);
     for i in 0..iterations {
         let mut d = base.clone();
         match next(4) {
@@ -214,10 +301,17 @@ pub fn replay(target: &'static str) {
                 d[at] = [0x00, 0xff, 0x7f, 0x80][next(4) as usize];
             }
         }
-        one(target, &d);
+        match read(&d) {
+            Check::Passed => passed += 1,
+            Check::Refused => refused += 1,
+            Check::NotOpened => not_opened += 1,
+        }
         if (i + 1) % 25 == 0 {
             eprintln!("bcw-fuzz {target}: {} of {iterations}", i + 1);
         }
     }
     println!("bcw-fuzz {target}: {iterations} seeded mutations, every one a clean exit");
+    println!(
+        "bcw-fuzz {target}: {passed} without a checksum error, {refused} with one, {not_opened} not opened"
+    );
 }

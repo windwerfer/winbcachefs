@@ -154,6 +154,7 @@ version = "0.1.0"
 name = "bcw-fuzz"
 version = "0.0.0"
 dependencies = [
+ "bcachefs-kernel",
  "bcw",
  "bcw-core",
  "libfuzzer-sys",
