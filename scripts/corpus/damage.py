@@ -157,8 +157,20 @@ def flushed(image, entry, last_seq):
     struct.pack_into("<I", image, entry.at + CSUM, crc32c(image[entry.at + MAGIC:entry.end]))
 
 
+def unflushed(image, entry):
+    """@entry of @image, a bytearray, made one that was not flushed, which recovery leaves out."""
+    flags, = struct.unpack_from("<I", image, entry.at + FLAGS)
+    struct.pack_into("<I", image, entry.at + FLAGS, flags | NO_FLUSH)
+    struct.pack_into("<I", image, entry.at + CSUM, crc32c(image[entry.at + MAGIC:entry.end]))
+
+
 def break_checksum(image, entry):
     image[entry.at + CSUM] ^= 1
+
+
+def break_header(image, entry):
+    """@entry's magic is wrong: fs/ takes it for empty space."""
+    image[entry.at + MAGIC] ^= 1
 
 
 def replaying_three(image):
@@ -173,6 +185,20 @@ def replaying_three(image):
     flushed(image, last[0], last[0].seq)
     flushed(image, last[2], last[0].seq)
     return last
+
+
+def missing_newest(image):
+    """@image, a bytearray of an unclean image, made to replay the entry before its newest flushed one alone: that
+    one has no header any more, and the next was never flushed. Without a next one, all three are one older."""
+    found = entries(image)
+    newest = max((i for i, e in enumerate(found) if e.flush), default=0)
+    at = min(newest, len(found) - 2)
+    three = found[max(at - 1, 0):at + 2]
+    if len(three) < 3 or three[2].seq - three[0].seq != 2:
+        raise ValueError("no three journal entries in a row: %s" % [e.seq for e in found])
+    flushed(image, three[0], three[0].seq)
+    break_header(image, three[1])
+    unflushed(image, three[2])
 
 
 def btrees(image, entry, kind):

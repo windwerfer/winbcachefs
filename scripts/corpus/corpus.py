@@ -796,6 +796,10 @@ def journal_copies(whole):
     bad = bytearray(base)
     damage.break_checksum(bad, newest)
     yield "the newest entry", bad, 0, TORN_LINE, False
+    # nothing but its missing number shows it
+    bad = bytearray(whole)
+    damage.missing_newest(bad)
+    yield "the newest entry's header", bad, 0, TORN_LINE, False
 
 
 def check_journal(t, img, p, scratch):
@@ -880,7 +884,7 @@ def unexplained(a, base):
     if a.returncode not in (0, Exit.READ):
         return ["exit %d, but files written" % a.returncode] if a.files else []
     damaged = any(re.search(line % rb".*", a.stderr) for line in (LOST_LINE, MARKED_LINE))
-    wrong = []
+    wrong = [] if a.returncode or a.files == base.files else ["exit 0, but not the undamaged image's files"]
     for f, data in sorted(a.files.items()):
         part_of = PART.sub(b"", f)
         if named(a, f):

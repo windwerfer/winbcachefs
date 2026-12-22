@@ -144,6 +144,16 @@ class Journal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no three journal entries in a row"):
                 damage.replaying_three(journal_image([(n, True, n, b"") for n in seqs]))
 
+    def test_the_newest_flushed_entry_is_gone(self):
+        for newest, want in ((13, [(12, True, 12), (14, False, 14)]), (14, [(12, True, 12), (14, False, 14)]),
+                             (12, [(11, True, 11), (13, False, 13), (14, False, 14)])):
+            image = journal_image([(n, n == newest, n, b"") for n in range(10, 15)])
+            damage.missing_newest(image)
+            self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image) if e.seq >= want[0][0]], want)
+        for seqs in ((10, 12, 13), (12, 13), ()):
+            with self.assertRaisesRegex(ValueError, "no three journal entries in a row"):
+                damage.missing_newest(journal_image([(n, True, n, b"") for n in seqs]))
+
     def test_a_btree_in_the_journal_alone(self):
         def of(*held, last_seq=3):
             return damage.unwritten(journal_image([(2, True, 2, item(KEYS, 5)), (3, True, 3, item(KEYS, 1)),
@@ -186,7 +196,7 @@ class CheckJournal(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
         self.assertEqual(out.getvalue(), "lost-journal   %s\n" % ("ok" if good else "FAIL"))
-        self.assertEqual(t.checks, 8)
+        self.assertEqual(t.checks, 10)
         return good, t.failures
 
     def test_a_reader_that_notices(self):
@@ -211,12 +221,13 @@ class CheckJournal(unittest.TestCase):
                 (damaged, reply(0, WHOLE, DAMAGED), "journal: a replayed entry wrong: %s: exit 0, want 6"),
                 (damaged, reply(6, WHOLE), "journal: a replayed entry wrong: %s: exit 6, want 6"),
                 (damaged, reply(6, OLDER, DAMAGED), "journal: a replayed entry wrong: %s: exit 6, want 6; answer another"),
-                (torn, reply(0, OLDER), "journal: the newest entry wrong: %s: exit 0, want 0; answer another"),
-                (torn, reply(6, OLDER, DAMAGED), "journal: the newest entry wrong: %s: exit 6, want 0")):
+                (torn, reply(0, OLDER), "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer another"),
+                (torn, reply(6, OLDER, DAMAGED), "journal: the newest entry%s wrong: %%s: exit 6, want 0")):
+            wants = [want % what for what in ("", "'s header")] if was == torn else [want]
             failures = self.flawed(was, now)
-            self.assertEqual(len(failures), 2, failures)
-            for f, who in zip(failures, ("bcw.exe", "native")):
-                self.assertTrue(f.startswith(want % who), f)
+            self.assertEqual(len(failures), 2 * len(wants), failures)
+            for f, start in zip(failures, [w % who for who in ("bcw.exe", "native") for w in wants]):
+                self.assertTrue(f.startswith(start), f)
 
     def test_an_alarm_on_an_undamaged_or_unused_entry_is_a_failure(self):
         for answer in (reply(6, WHOLE, DAMAGED), reply(0, WHOLE, TORN)):

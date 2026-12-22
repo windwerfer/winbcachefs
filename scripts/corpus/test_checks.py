@@ -403,6 +403,7 @@ class Unexplained(unittest.TestCase):
     def test_all_that_is_not_named_must_be_there_and_right(self):
         rest = {b"a": "1", b"d/c": "3"}
         self.assertEqual(self.of(self.BASE, code=0), [])
+        self.assertEqual(self.of(rest, not_read(b"d/b"), code=0), ["exit 0, but not the undamaged image's files"])
         self.assertEqual(self.of(rest, not_read(b"d/b")), [])
         self.assertEqual(self.of({b"a": "1"}, not_read(b"d")), [])
         self.assertEqual(self.of({}, b"bcw: not read: /: EIO\n"), [])
@@ -442,8 +443,9 @@ class Rescue(unittest.TestCase):
         with open(path, "wb") as f:
             f.write(image)
 
-    def reader(self, before=False, silent=False):
-        """bcw, or as it was @before: an unreadable file ends the export, under its own name; @silent: names none."""
+    def reader(self, before=False, silent=False, code=6):
+        """bcw, or as it was @before: an unreadable file ends the export, under its own name; @silent: names none;
+        @code: how it ends when something is unread."""
         def read(args, imgs, key=b"", timeout=600, **places):
             with open(imgs[0], "rb") as f:
                 image = f.read()
@@ -457,8 +459,8 @@ class Rescue(unittest.TestCase):
                 rest = {gone[0]: corpus.sha(b"")}
             err = b"" if silent else not_read(*gone)
             if args == corpus.LIST:
-                return answer(6 if gone else 0, b"".join(b"f 644 1 1.5 %s\n" % p for p in rest), err)
-            return answer(6 if gone else 0, err=err, files=rest)
+                return answer(code if gone else 0, b"".join(b"f 644 1 1.5 %s\n" % p for p in rest), err)
+            return answer(code if gone else 0, err=err, files=rest)
         return read
 
     def check(self, windows, native):
@@ -486,7 +488,34 @@ class Rescue(unittest.TestCase):
                     "rescue: a file's data: export: ", "rescue: an inode: list: ", "rescue: an inode: export: ",
                     "rescue: flip-00: "])
 
-    def halfway(self, name=corpus.BIG + b".incomplete", size=corpus.MIB):
+    def test_success_with_something_unread(self):
+        good, failures = self.check(self.reader(code=0), self.reader())
+        self.assertFalse(good)
+        self.assertEqual([f.split("bcw.exe")[0] for f in failures], [
+            "rescue: a file's data: export: ", "rescue: an inode: list: ", "rescue: an inode: export: ",
+            "rescue: flip-00: "])
+
+    def test_copies_in_which_nothing_was_damaged_prove_nothing(self):
+        def unread(args, imgs, *a, **kw):
+            """Says what is wanted of the damaged copies, whatever is in them."""
+            got = self.reader()(args, imgs)
+            if args[0] == "cat" or imgs[0].endswith("a.img"):
+                return got
+            gone = {b"snaps/s1/.stage/d.v2"} if self.copies.pop(0) else {b"keep/k", b"snaps/s1/keep/k"}
+            rest = {p: s for p, s in self.whole.items() if p not in gone}
+            lines = b"".join(b"f 644 1 1.5 %s\n" % p for p in rest) if args == corpus.LIST else b""
+            return answer(6, lines, not_read(*gone), {} if args == corpus.LIST else rest)
+        self.whole = {p: corpus.sha(d) for p, d in self.FILES.items()}
+        self.copies = [False, False, True, True, True, True, False, False]
+        with mock.patch.object(corpus.damage, "break_data", lambda *a: 0), \
+                mock.patch.object(corpus.damage, "break_dirent", lambda *a: 0):
+            good, failures = self.check(unread, unread)
+        self.assertFalse(good)
+        self.assertEqual(len(failures), 6, failures)
+        for f in failures:
+            self.assertIn("; 0 places changed", f)
+
+    def halfway(self, name=corpus.BIG + b".incomplete", size=corpus.MIB, said_size=None, changed=None):
         big = bytes(corpus.MIB) + b"x" * corpus.EXTENT + bytes(range(256)) + bytes(256)
 
         def read(args, imgs, key=b"", timeout=600, **places):
@@ -494,13 +523,15 @@ class Rescue(unittest.TestCase):
                 return answer(0, big)
             if imgs[0].endswith("a.img"):
                 return answer(0, files={b"a": "1", corpus.BIG: corpus.sha(big)})
-            said = b"bcw: not read: /%s: EIO; its first %d of %d bytes are in x\n" % (corpus.BIG, size, len(big))
+            said = b"bcw: not read: /%s: EIO; its first %d of %d bytes are in x\n" % (corpus.BIG, said_size or size, len(big))
             return answer(6, err=said, files={b"a": "1", name: corpus.sha(big[:size])})
         t = corpus.Tally()
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             img = os.path.join(d, "a.img")
             self.image(img, big[corpus.MIB + corpus.EXTENT:])
-            return corpus.check_halfway(t, img, corpus.Programs(None, read, read, False), d), t.failures
+            with mock.patch.object(corpus.damage, "break_data", lambda *a: changed) if changed is not None \
+                    else contextlib.nullcontext():
+                return corpus.check_halfway(t, img, corpus.Programs(None, read, read, False), d), t.failures
 
     def test_a_part_must_have_its_own_name_and_all_that_was_read(self):
         self.assertEqual(self.halfway(), (True, []))
@@ -509,6 +540,16 @@ class Rescue(unittest.TestCase):
             self.assertFalse(good)
             self.assertEqual(len(failures), 2)
             self.assertTrue(failures[0].startswith("halfway: bcw.exe: exit 6, want 6; 1 places changed"), failures[0])
+
+    def test_how_much_of_a_part_was_read_must_be_said(self):
+        good, failures = self.halfway(said_size=4096)
+        self.assertFalse(good)
+        self.assertEqual(len(failures), 2)
+
+    def test_a_part_of_an_undamaged_copy_proves_nothing(self):
+        good, failures = self.halfway(changed=0)
+        self.assertFalse(good)
+        self.assertTrue(failures[0].startswith("halfway: bcw.exe: exit 6, want 6; 0 places changed"), failures[0])
 
 
 class Losses(unittest.TestCase):
