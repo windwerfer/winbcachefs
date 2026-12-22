@@ -3,23 +3,6 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
-## 0. Two managers take turns
-
-Decided on 2026-12-22 ([decisions](decisions.md)); build this first, in a worktree. One result: `scripts/manager-turn.sh`,
-with tests, and the rule in [manager](manager.md) (start-up, usage, ending). The design:
-
-- **State** in `$(git rev-parse --git-common-dir)/manager/`, so every worktree sees the same: the turn (holder, since,
-  last sign of life, a one-line note) and an append-only log of handovers. Taking it is atomic (`flock`).
-- **The holder's name** is the base name of `CLAUDE_CONFIG_DIR` (default `.claude`); it is written only to that
-  folder. The limit comes from the manager's private notes as an argument; the script has no default and stores none.
-- **Commands:** `status`; `take` (refused while the other holds it and is alive); `release NOTE` (refused with uncommitted
-  changes or a worktree left over, unless the note names them); `hold LIMIT` (background: sign of life and a
-  usage reading every 5 minutes, ends at the limit, or after three failed readings); `wait LIMIT` (background: reads usage
-  only when the turn is free or stale, ends when this account may take it).
-- **Stale** is 20 minutes without a sign of life: `take` then works only with `--after-crash`, once leftovers were looked at.
-- **After `take`** a manager reads HANDOFF, the backlog and `git log` again: what it remembers is out of date.
-- **Tests** use a fake `claude` and a fake clock: two takes at once, a stale turn, the limit, no reading, a refused release.
-
 ## 1. Adopt the new test images
 
 S5 is merged in `../bcachefs-test-images` (85b09c3): `symlinks`, `damaged-dirent`, `partition-gpt`, `partition-mbr`,

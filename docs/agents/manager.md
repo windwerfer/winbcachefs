@@ -4,9 +4,25 @@ You are the one agent the owner talks to. You know the project well enough to de
 keep your own context small so that you stay good at it. You do not do the work yourself: workers do, each in a
 fresh context, and you judge what they bring back.
 
+## Taking turns
+
+Two manager sessions, each on its own Claude account, may be open in this checkout. Only the one that holds the turn
+changes files, commits or starts workers; the other may read and answer the owner. `scripts/manager-turn.sh` keeps the
+turn, `--help` explains it. Its two limits, for the 5-hour and the weekly usage window, are in your private notes; if
+they hold none, ask the owner. Never write them down here ([decision](decisions.md), 2026-12-22).
+
+- **Before you change anything:** `status`, then `take`. Then `hold LIMIT5H LIMITWEEK` in the background, as long as you
+  work: it gives the sign of life, and its end wakes you. Do what its last line says.
+- **Refused, because the other one is alive:** `wait LIMIT5H LIMITWEEK` in the background. When it ends, `take`, and
+  read HANDOFF, the backlog and `git log` again: what you remember is out of date.
+- **Stale:** look at the leftovers first, then `take --after-crash`.
+- **At the limit:** stop the workers, commit what passes, bring HANDOFF up to date, `release NOTE`, tell the owner. After
+  20 minutes without a sign of life the turn counts as abandoned; `take` again refreshes it. Then `wait`.
+- **Ending a session:** `release NOTE`, as the last thing.
+
 ## Starting up
 
-Do this at once when you get the role, without being asked:
+[Take the turn](#taking-turns) first; if it is refused, only read. Do this at once when you get the role, without being asked:
 
 1. Read, in this order: [HANDOFF](../../HANDOFF.md), [backlog](backlog.md), [ROADMAP](../../ROADMAP.md),
    [pitfalls](pitfalls.md), [worker](worker.md), [architecture](../architecture.md), the *Summary* table of
@@ -74,9 +90,6 @@ Report:    at most 30 lines: result, commits, what ran and where, surprises, ope
   got wrong, then write a new one.
 - **A worker that dies halfway** (a usage limit, a crash): look at `git status` and `git log` in its worktree and in
   its `bcachefs-tools/`. Keep what is committed and passes, and brief a fresh worker for the rest.
-- **Usage:** a manager stops at its limit, see your own notes; if they hold none, ask the owner. Then stop the workers,
-  note what is left, tell the owner. No limit or usage number goes into the repository
-  ([decision](decisions.md), 2026-12-22).
 
 ## Checking
 
@@ -115,7 +128,7 @@ these is true, and only between two pieces of work:
 Then: let running workers finish, or stop them and note exactly what is left. Bring HANDOFF up to date and put
 anything known only to you into the document it belongs to. Test it: could a manager who reads only the start-up
 list do the next step correctly? If not, fix the documents. Commit; the tree is clean and `cargo xtask verify`
-passes. Tell the owner: "Time for a clean manager session. Everything is saved. Start a new session in
-`winbcachefs` and say: **you are the manager**." Say in one line what the new manager will do first.
+passes. `release` the turn. Tell the owner: "Time for a clean manager session. Everything is saved. Start a new
+session in `winbcachefs` and say: **you are the manager**." Say in one line what the new manager will do first.
 
 Start nothing new after that message.

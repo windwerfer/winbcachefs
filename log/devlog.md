@@ -108,3 +108,4 @@ Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo che
 - 2026-12-22 kit plan: docs/agents/plan-alpha-kit.md (one zip, W1/W5 rows in the bundle, 640 hostile variants as base images plus changes, briefs B1-B5); found: debug bcw panics at buckets.rs:1032 on v1.24-empty flip-05-block16128, the bundle's answers come from a debug build. Open: three owner questions.
 - 2026-12-22 manager: owner decisions recorded (two managers take turns, Python in the kit); design of scripts/manager-turn.sh in the backlog, not built. Open: item 0, W7 question, owner push.
 - 2026-12-22 manager: usage limits and numbers removed from the documents (owner); each manager keeps its own in private notes. Open: nothing.
+- 2026-12-22 manager-turn: scripts/manager-turn.sh (init, status, take, release, hold, wait) with tests and the rule in manager.md; backlog item 0 done. Open: run `init` once in the main checkout; a hold in a real session.
