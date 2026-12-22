@@ -10,18 +10,19 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 - Last full gate: `scripts/verify.sh 1` on the box on 2026-12-21, 26404 of 26404 checks, hostile 640 of 640 clean.
 - To push (2026-12-22): `bcachefs-test-images` (three commits, S5) first, then this repository. CI on GitHub is green
   at c7eb11e.
-- Two manager sessions on two accounts take turns ([decision](docs/agents/decisions.md), 2026-12-22). The script for it is
-  not built yet: until then the owner says who works. The first manager stopped on 2026-12-22 at its usage limit, with
-  no worker running and no worktree left.
+- Two manager sessions on two accounts take turns with `scripts/manager-turn.sh` ([how](docs/agents/manager.md#taking-turns)).
+  Its background `hold` has not run in a real session yet.
+- The nightly canary is green on GitHub but fails inside: on 2026-12-22 the patch series did not apply on upstream master.
 
 ## Exact next step
-Item 0 of the [backlog](docs/agents/backlog.md): the script with which two managers take turns. It does not wait for the
-owner. Then B1 of the [kit plan](docs/agents/plan-alpha-kit.md), once its open question is answered. Adopting the new
-images waits for the push of `bcachefs-test-images`.
+Running on 2026-12-22, one worktree each under `/var/tmp`: `fuzz-checksums` (the btree and journal fuzz targets repair
+checksums), `flip05-crash` (the known panic, in a release build), `ci-findings` (item 0 of the
+[backlog](docs/agents/backlog.md)). After them: longer runs in `fuzz.yml`, then B1 of the
+[kit plan](docs/agents/plan-alpha-kit.md), whose questions are answered. Adopting the new images waits for the push of
+`bcachefs-test-images`.
 
 ## Open questions to the owner
-1. Is W7 `yes` when all 640 hostile variants pass on the real PC (recommended, with the limit written into the row)?
-2. Not urgent: which drive replaces the retired SD card as the correctness drive?
+1. Not urgent: which drive replaces the retired SD card as the correctness drive?
 
 ## Uncommitted work
 None.

@@ -109,3 +109,4 @@ Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo che
 - 2026-12-22 manager: owner decisions recorded (two managers take turns, Python in the kit); design of scripts/manager-turn.sh in the backlog, not built. Open: item 0, W7 question, owner push.
 - 2026-12-22 manager: usage limits and numbers removed from the documents (owner); each manager keeps its own in private notes. Open: nothing.
 - 2026-12-22 manager-turn: scripts/manager-turn.sh (init, status, take, release, hold, wait) with tests and the rule in manager.md; backlog item 0 done. Open: run `init` once in the main checkout; a hold in a real session.
+- 2026-12-22 manager: manager-turn.sh merged and in use; W7 decision recorded; fuzzing and the flip-05 panic moved ahead of the kit; found: canary green on GitHub although the series does not apply on upstream master. Open: a check that reads the GitHub jobs, the real `hold`.

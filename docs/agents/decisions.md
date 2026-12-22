@@ -645,3 +645,16 @@ On the owner's instruction (Thomas, 2026-12-22): no usage percentages or numbers
 the Claude accounts in this repository. Each manager keeps its limit in its own private notes; the repository says only
 how the turn works and that a manager stops at its limit. The numbers in older entries here, in the devlog and in the
 session table were removed for this, an exception to "superseded, never edited". Git history is not rewritten.
+
+## 2026-12-22 (adopted, owner): W7 is `yes` when all 640 hostile variants pass on the real PC
+
+On the owner's decision (Thomas, 2026-12-22), for the [kit plan](plan-alpha-kit.md):
+
+1. W7 becomes `yes` when all 640 variants run clean on the owner's real Windows PC, by the plan's definition of clean.
+   The row says that this covers these variants, not every damaged image.
+2. The search for other crashes goes on separately, with random damage in CI, and does not hold up W7. The 640
+   variants are fixed (a set seed), so repeating them finds nothing new; the random part is the scheduled fuzz workflow
+   ([G7](../gaps.md#g7-hostile-images)). A crash it finds is fixed with a regression test.
+   That workflow is improved now, ahead of the queue (checksums repaired after the damage, longer runs), and the known
+   debug-build panic on `v1.24-empty`, `flip-05-block16128` is checked in the release build.
+3. The test-images contract may now be changed to match the kit, as the entry on Python in the kit foresaw.

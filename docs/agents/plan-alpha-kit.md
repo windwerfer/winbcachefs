@@ -1,8 +1,8 @@
 # Plan: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned on 2026-12-22 by reading only; nothing here
-is built yet. Delete this file when the kit has run and its results are recorded. The question at the end needs
-the owner first.
+is built yet. Delete this file when the kit has run and its results are recorded. The owner has
+answered its questions (at the end).
 
 ## The kit
 
@@ -55,9 +55,7 @@ the script asks for 4 GB.
 
 How long the hostile part takes on Windows is not measured; B4 measures it.
 
-## Questions to the owner
+## Answered by the owner
 
-Open: is W7 `yes` when all 640 variants pass, with the note that this covers this corpus and not every image?
-
-Answered on 2026-12-22 ([decisions](decisions.md)): the kit may contain the pinned Python; the test-images contract may
-change once the open question is decided.
+On 2026-12-22 ([decisions](decisions.md)): the kit may contain the pinned Python; W7 is `yes` when all 640 variants pass,
+with the note that this covers these variants and not every image; the test-images contract may change to match.

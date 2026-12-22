@@ -3,6 +3,12 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
+## 0. Findings of the GitHub jobs reach someone
+
+The owner does not look at them daily (2026-12-22). One command that reads every workflow's newest result, also failures
+hidden behind `continue-on-error`, and that a manager runs at start-up and daily. The canary shows why: green, while the
+series did not apply on upstream master. What to do about upstream is the rebase trial in section 4.
+
 ## 1. Adopt the new test images
 
 S5 is merged in `../bcachefs-test-images` (85b09c3): `symlinks`, `damaged-dirent`, `partition-gpt`, `partition-mbr`,
@@ -19,10 +25,12 @@ androidbcachefs switches its image script to `bti` itself. That is that project'
 ## 2. Alpha: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned: [plan](plan-alpha-kit.md), briefs B1 to B5.
-Next is B1, once the owner has answered the plan's open question.
+Next is B1.
 
 ## 3. Small and independent
 
+- **Fuzzing, next after `fuzz-checksums`:** `fuzz.yml` runs longer and keeps its corpus between days
+  ([G7](../gaps.md#g7-hostile-images)).
 - **Mounted-disk check:** `scripts/corpus/prepare_nvme.py` does not see a mounted btrfs partition
   ([pitfalls](pitfalls.md#this-machine)); it should also compare the mount's source device. With a test.
 - **Windows CI gates:** the two "tests on Windows" jobs passed on `main` at 3d89994. Once the bundle job has passed
@@ -37,6 +45,5 @@ Next is B1, once the owner has answered the plan's open question.
 - **D1:** cross-check `snapshots.img` against the kernel's bcachefs, on a Linux host that has it.
 - **W12, W13:** `replicas=2` with all members and 4096-byte sectors on a real PC
   ([how](../real-windows-test.md#the-nvme-4k-test)). The drive now also holds `/var/tmp`: needs the owner.
-- **Fuzzing:** checksum-aware btree and journal targets ([G7](../gaps.md#g7-hostile-images)).
 - **Upstream rebase trial:** a newer upstream than the pin ([how](upstream-update.md)).
 - **Phase 2, the read-only mount** ([G9](../gaps.md#g9-read-only-winfsp-mount-and-its-licence)): after alpha.
