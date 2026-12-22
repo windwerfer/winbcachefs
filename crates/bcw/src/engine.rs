@@ -3,6 +3,7 @@
 //! changes (no write is ever issued, the journal replays in memory), as
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
+use crate::damage::{Damage, Watch};
 use crate::unlock;
 use bcachefs_kernel::btree::bkey::POS_MIN;
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
@@ -109,6 +110,7 @@ fn read_only_opts() -> OptsGiven {
 
 pub struct Image {
     fs: OpenFs,
+    watch: Watch,
 }
 
 impl Image {
@@ -134,11 +136,23 @@ impl Image {
         let fs = OpenFs::open(devs.iter().map(|d| d.as_c_str()), &mut opts, key.as_ref()).map_err(
             |e| engine_error(Class::Open, &format!("{}: not opened", image.display()), &e),
         )?;
-        Ok(Image { fs })
+        let watch = Watch::new(&fs);
+        Ok(Image { fs, watch })
     }
 
     pub fn fs(&self) -> &Fs {
         &self.fs
+    }
+
+    /// What the reads so far may have missed, the image being damaged.
+    pub fn damage(&self) -> Option<Damage> {
+        self.watch.damage(&self.fs)
+    }
+
+    /// @r, a read's: whether it met damage noted.
+    fn noted<T>(&self, r: T) -> T {
+        self.watch.poll(&self.fs);
+        r
     }
 
     /// The superblock, as upstream's show-super prints it above the member
@@ -174,13 +188,14 @@ impl Image {
     }
 
     pub fn inode(&self, inum: SubvolInum) -> Result<InodeUnpacked> {
-        inode::find_by_inum(self.fs(), inum).map_err(|e| {
-            engine_error(
-                Class::Read,
-                &format!("inode {}:{}", inum.subvol, inum.inum),
-                &e,
-            )
-        })
+        self.noted(inode::find_by_inum(self.fs(), inum))
+            .map_err(|e| {
+                engine_error(
+                    Class::Read,
+                    &format!("inode {}:{}", inum.subvol, inum.inum),
+                    &e,
+                )
+            })
     }
 
     /// @name in directory @dir, if it is there.
@@ -193,7 +208,7 @@ impl Image {
         let fs = self.fs();
         let hash = str_hash::hash_info_init(fs, dir_u)
             .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
-        match dirent::lookup(fs, dir, &hash, OsStr::from_bytes(name)) {
+        match self.noted(dirent::lookup(fs, dir, &hash, OsStr::from_bytes(name))) {
             Ok(i) => Ok(Some(i)),
             Err(e) if e.matches(Errno::ENOENT) => Ok(None),
             Err(e) => Err(engine_error(Class::Read, "a lookup", &e)),
@@ -206,7 +221,7 @@ impl Image {
         let mut hash = str_hash::hash_info_init(fs, dir_u)
             .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
         let mut names = Vec::new();
-        dirent::readdir(
+        self.noted(dirent::readdir(
             fs,
             dir,
             &mut hash,
@@ -215,7 +230,7 @@ impl Image {
                 pos: 2,
                 names: &mut names,
             },
-        )
+        ))
         .map_err(|e| engine_error(Class::Read, "reading a directory", &e))?;
         names.sort();
         Ok(names)
@@ -257,7 +272,7 @@ impl Image {
                 waiter::Sync::current(),
             )
             .map_err(|e| Error::new(Class::Read, format!("starting a read: {e}")))?;
-        match wait.wait_sync(Sleep::UNINTERRUPTIBLE) {
+        match self.noted(wait.wait_sync(Sleep::UNINTERRUPTIBLE)) {
             Some(Ok(())) => {}
             Some(Err(e)) => return Err(engine_error(Class::Read, "reading file data", &e)),
             None => {
@@ -279,6 +294,7 @@ impl Image {
     ) -> Result<()> {
         // a damaged superblock can say 0, and next_multiple_of(0) panics
         let block = self.fs().block_bytes().max(512);
+        self.watch.file(self.fs(), bi.bi_sectors);
         let size = bi.bi_size;
         let mut off = 0;
         while off < size {

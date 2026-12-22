@@ -4,17 +4,19 @@
 //! `fs/`. Every failure is an error with a stable exit code
 //! (`bcw_core::error::Class`), never a panic of ours.
 
+pub mod damage;
 pub mod engine;
 mod unlock;
 
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
-use bcw_core::cli::{self, Command};
+use bcw_core::cli::{self, Command, Source};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Entry, Kind, join};
 use bcw_core::names::escape;
 use bcw_core::sparse::SparseFile;
 use bcw_core::winname;
+use damage::Damage;
 use engine::Image;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -73,25 +75,52 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             source,
             path,
             recursive,
-        } => list(&Image::open(&source)?, &path, recursive, out),
+        } => reading(&source, err, |img, _| list(img, &path, recursive, out)),
         Command::Cat {
             source,
             path,
             max_output,
-        } => cat(&Image::open(&source)?, &path, max_output, out),
+        } => reading(&source, err, |img, _| cat(img, &path, max_output, out)),
         Command::Export {
             source,
             dir,
             path,
             max_output,
-        } => export(&Image::open(&source)?, &path, &dir, max_output, err),
-        Command::Subvolumes { source } => {
-            for s in Image::open(&source)?.subvolumes()? {
+        } => reading(&source, err, |img, err| {
+            export(img, &path, &dir, max_output, err)
+        }),
+        Command::Subvolumes { source } => reading(&source, err, |img, _| {
+            for s in img.subvolumes()? {
                 write_out(out, format!("{}\n", s.line()).as_bytes())?;
             }
             Ok(())
-        }
+        }),
     }
+}
+
+/// @command on @source's filesystem. What it could read it gives; but if
+/// `fs/` lost data on the way, it fails.
+fn reading(
+    source: &Source,
+    err: &mut dyn Write,
+    command: impl FnOnce(&Image, &mut dyn Write) -> Result<()>,
+) -> Result<()> {
+    let img = Image::open(source)?;
+    let done = command(&img, err);
+    outcome(done, img.damage(), err)
+}
+
+/// A command's result on an image with @damage: an error it ended with stays
+/// its error, the damage said before it.
+fn outcome(done: Result<()>, damage: Option<Damage>, err: &mut dyn Write) -> Result<()> {
+    let Some(damage) = damage else {
+        return done;
+    };
+    if done.is_err() {
+        let _ = writeln!(err, "bcw: {damage}");
+        return done;
+    }
+    Err(Error::new(Class::Read, damage.to_string()))
 }
 
 fn shown(path: &[Vec<u8>]) -> String {
@@ -473,6 +502,21 @@ mod tests {
             assert_eq!(code, Class::HostIo.exit_code(), "{cmd:?}: {err}");
             assert!(err.contains("bcw-test-no-such-image.img"));
         }
+    }
+
+    #[test]
+    fn a_damaged_image_never_ends_well() {
+        let damage = || Damage::of_btrees(&["snapshots"]);
+        let mut err = Vec::new();
+        assert_eq!(outcome(Ok(()), None, &mut err), Ok(()));
+        let e = outcome(Ok(()), damage(), &mut err).unwrap_err();
+        assert_eq!(e.class, Class::Read);
+        assert!(e.msg.contains("damaged: btrees: snapshots"), "{}", e.msg);
+        assert!(err.is_empty(), "run() says the error");
+
+        let missing = || Error::new(Class::NotFound, "/a: no such file or directory");
+        assert_eq!(outcome(Err(missing()), damage(), &mut err), Err(missing()));
+        assert!(String::from_utf8_lossy(&err).starts_with("bcw: the image is damaged"));
     }
 
     #[test]
