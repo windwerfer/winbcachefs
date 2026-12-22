@@ -198,3 +198,7 @@ Entry shape:
 - 2026-12-22, session lost-data (review of the rescue): which exit code wins: the error that ended the command (2, 3, 4, 5, 6,
   7, 8), else 3 for an entry not written, else 6. The walk ends at 32,767 UTF-16 units of a path; a printed path keeps
   1024 characters, so that one name of 255 bytes is whole even if each byte is escaped (`\xHH`).
+- 2026-12-22, session lost-data (summary, on the owner's decision "export saves what can be read"): the list is stderr's 100
+  lines and, if there are more, the whole of it in the file, so that nobody has to join two; if `bcw-not-copied.txt` is taken it is
+  `bcw-not-copied-2.txt` and so on. Skipped symlinks and special files are in it, and stay exit 0. The damage message
+  comes after both counts, whichever exit code wins. `DAMAGED`'s patterns for `export` changed with the message ("unreadable: ").

@@ -176,7 +176,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
 - **Rescue (2026-12-22):** an entry that cannot be read (its inode, a directory, a symlink's target, a file's data)
   no longer ends `list` or `export`: it is named on stderr (`bcw: not read: PATH: why`, at most 100 lines), all of them
-  are counted at the end, and the exit code is 6. A file read only in part is kept as `NAME.incomplete`. An error of
+  are counted at the end, and the exit code is 6. `export` ends with a summary: all that was not copied, or not completely,
+  once more with its reason, symlinks and special files too; more than 100 go to `bcw-not-copied.txt` in the target
+  folder; then the counts and the damage. A file read only in part is kept as `NAME.incomplete`. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
   cannot hold still stops the export whole. If the image is damaged or something of it unread, a file that claims more
@@ -191,6 +193,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
     is longer than the target takes. Between the look whether a name is free and the rename, another program can take it,
     and its file is then overwritten: std has no rename that refuses.
   - Errors at closing a file are not seen (a network drive may report a failed write only there): `File`'s drop ignores them.
+  - The files a full disk or a file that is there already left out are not in the summary: it says that nothing after that
+    point was copied. A killed `bcw` gives no summary.
   - `export` keeps every path in memory twice before it writes. 1200 nested directories with names of 250 bytes took
     399 MB, growing with the square of the depth; since the walk ends at 32,767 UTF-16 units, Windows' own limit (the
     directory is named as not read), the same image takes 19 MB. Many entries in one deep directory still cost up to
