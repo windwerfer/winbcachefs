@@ -178,6 +178,21 @@ class Found(CiFindings):
                       line)
         self.assertNotIn(EXIT_ONE, line)
 
+    def test_red_canary_is_one_line_per_job(self):
+        """A failed stage, then canary-verdict.py's error and exit: the cause stands there once."""
+        self.runs[1]["conclusion"] = "failure"
+        self.jobs[21] = [job(211, "Series", "failure", 3), job(212, "Front end", "failure", 3),
+                         job(213, "Reused files")]
+        for ident, title in ((211, "Upstream canary"), (212, "Front end on upstream master")):
+            self.answers[f"/check-runs/{ident}/"] = [
+                note("failure", "", EXIT_ONE), note("failure", title, "failed: apply; not run: setup"),
+                note("failure", "", EXIT_ONE)]
+        series, front = self.lines(1, "FINDING")
+        self.assertIn("Canary: Series: ended as failure | Upstream canary: failed: apply; "
+                      f"not run: setup; {LINK}1/job/211", series)
+        self.assertEqual(front.count("failed: apply"), 1)
+        self.assertNotIn(EXIT_ONE, series + front)
+
     def test_failed_step_without_a_warning(self):
         self.jobs[21] = [job(211, annotations=1)]
         self.answers["/check-runs/211/"] = [note("failure", "", EXIT_ONE)]
