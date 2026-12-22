@@ -1,0 +1,17 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0
+# Refuses a commit message that breaks AGENTS.md section 4. Git calls it with the message file, once
+# `git config core.hooksPath .githooks` was run in the clone. `cargo xtask verify` refuses the same lines.
+# usage: .githooks/commit-msg FILE
+set -euo pipefail
+ASSISTED_RE='^Assisted-by: [A-Za-z][A-Za-z0-9 .-]* \([a-z][a-z ,-]*\)$'
+body=$(grep -v '^#' "$1" || true)
+fail=0
+problem() { echo "commit message: $*" >&2; fail=1; }
+
+! grep -qiE '^co-authored-by:.*(claude|anthropic|gpt|openai|copilot|cursor|gemini|grok)|^claude-session:|generated with' \
+  <<< "$body" || problem "no AI Co-Authored-By, Claude-Session or Generated-with lines (AGENTS.md section 4)"
+while IFS= read -r line; do
+  [[ "$line" =~ $ASSISTED_RE ]] || problem "not 'Assisted-by: MODEL via TOOL (what it did)': $line"
+done < <(grep -i '^assisted-by:' <<< "$body" || true)
+exit "$fail"
