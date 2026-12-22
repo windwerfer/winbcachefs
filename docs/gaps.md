@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read, an absurd size and a kill included; damage no longer ends with exit 0; a journal entry without a header is noted) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -179,13 +179,23 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   are counted at the end, and the exit code is 6. A file read only in part is kept as `NAME.incomplete`. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
-  cannot hold still stops the export whole.
-  **Open:** one damaged inode that claims an absurd size puts the sum over the output limit, and then nothing is
-  exported (exit 8; two of the 640 hostile variants, `compress-lz4` flip-01 and `big-dir` flip-00, before exit 6 and
-  nothing exported either); the other files are reached by `cat`, or by `export` of a directory without that file;
-  a file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
-  smaller file nothing is kept; if `bcw` is killed or crashes, the file it was writing stays under its own name; on
-  Windows a file too large for a FAT32 target looks like a full disk and ends the export.
+  cannot hold still stops the export whole. If the image is damaged or something of it unread, a file that claims more
+  than the output limit is named and left out, and the sum of the others is checked: `compress-lz4` flip-01 gives 6 of 9
+  files and `big-dir` flip-00 4996 of 5000, both nothing before. An undamaged image over the limit is refused whole (exit 8).
+  A file larger than 1 MiB is written as `NAME.incomplete` and renamed when it is whole, so a killed `bcw` leaves no part
+  under a file's own name; with 40 kills during a 150 MB file, 38 left a part under its own name before, none now.
+  **Open:**
+  - A file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
+    smaller file nothing is kept.
+  - A killed `bcw` can leave a file of at most 1 MiB cut short under its own name, and a larger one if `NAME.incomplete`
+    is longer than the target takes. Between the look whether a name is free and the rename, another program can take it,
+    and its file is then overwritten: std has no rename that refuses.
+  - Errors at closing a file are not seen (a network drive may report a failed write only there): `File`'s drop ignores them.
+  - `export` keeps every path in memory twice before it writes. 1200 nested directories with names of 250 bytes took
+    399 MB, growing with the square of the depth; since the walk ends at 32,767 UTF-16 units, Windows' own limit (the
+    directory is named as not read), the same image takes 19 MB. Many entries in one deep directory still cost up to
+    twice that length each; not measured.
+  - On Windows a file too large for a FAT32 target looks like a full disk and ends the export.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
   needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; speed (G16).
 - **Subvolumes (2026-12-20, W6 S3):** `bcw subvolumes <image>` lists every subvolume and snapshot
@@ -317,12 +327,15 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   **The newest entry damaged, exit 0:** it looks like a write torn by a power cut, so `fs/` leaves it out and the state
   before it is read; in one case that was 164 of 218 lines of the listing. If its checksum is wrong, `fs/` keeps the
   entry as ignored and `bcw` prints a note, exit 0. If its header is damaged (the magic, or a size that cannot be), `fs/`
-  takes the place for empty and keeps nothing of it: no note.
-  **Not noticed, still exit 0:** a crafted image without a `reflink` root, or without an `extents` root when the inode
+  takes the place for empty and keeps nothing of it, but its number is missing: 13, 14, 15, 17, 18. A gap above the
+  newest replayed entry gives the same note, unless the superblock says that an earlier recovery skipped those numbers.
+  **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
+  show the gap; a crafted image without a `reflink` root, or without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a
   filesystem killed soon after its format looks; a node dropped from the cache between its read and the look at it.
   An image marked on disk as having lost data also ends with exit 6 until a repair on Linux clears the mark; the
-  message says that. With a device missing, the message says that and not "damaged".
+  message says that. With a device missing, the message says that and not "damaged", also if only a file's data
+  could not be read or the filesystem did not open; a device removed from the filesystem is not missing.
 - **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
   mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz

@@ -187,3 +187,14 @@ Entry shape:
   see a pattern, and the count is exact.
 - 2026-12-22, session lost-data (rescue): of a directory that cannot be read to its end, the names read before the error are
   given and the directory is named; if the directory asked for gives no name at all, the command ends as before.
+- 2026-12-22, session lost-data (review of the rescue): supersedes "written under its own name and renamed on failure" above
+  for files read in more than one piece (over 1 MiB): they get their name when they are whole, because a killed `bcw`
+  must not leave a part that looks like the file. Small ones are still written at once: a rename for each costs time.
+  A rename that fails is tried again for a second (a virus scanner), then the file keeps the part's name and is said to
+  be whole, exit 3.
+- 2026-12-22, manager: one file over the output limit is left out if the image is damaged or something is unread, and the
+  sum of the rest is checked; an undamaged image is refused whole. `--no-limit` is not advised for a damaged image:
+  it would write the absurd size.
+- 2026-12-22, session lost-data (review of the rescue): which exit code wins: the error that ended the command (2, 3, 4, 5, 6,
+  7, 8), else 3 for an entry not written, else 6. The walk ends at 32,767 UTF-16 units of a path; a printed path keeps
+  1024 characters, so that one name of 255 bytes is whole even if each byte is escaped (`\xHH`).

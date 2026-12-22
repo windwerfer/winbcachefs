@@ -122,7 +122,7 @@ that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` co
 | `snapshots` | one btree's node checksums, a key in each node, its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from |
 | `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged |
 | `v1.40-plain` | the data of a 1.5 MB file, past its first MiB | exit 6; that MiB kept as `NAME.incomplete`, every other file right |
-| `unclean` | three journal entries replayed; then one of them with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0; the newest: exit 0 and a note, as after a power cut |
+| `unclean` | three journal entries replayed; then one of them with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0; the newest, or its header alone: exit 0 and a note, as after a power cut |
 | nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
 
 Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
@@ -252,4 +252,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-20 | minor | `snapshots` and `snapshots-deep` through the fixture writer, the damaged subvolume rows, FIXTURE in `check` and `bundle`, `testdrive.sh` outside the repository (decision 2026-12-20) |
 | 2026-12-21 | major | Generator, manifests, fixture and writer build move to bcachefs-test-images, pinned by `CORPUS`; goldens to `scripts/corpus/expect/`; manifest in place of an image hash (decision 2026-12-21) |
 | 2026-12-22 | minor | `hostile` compares every exit 0 with the undamaged image's answer, and that image must be readable; `check`'s copies with lost data (decisions 2026-12-22: "W7 is `yes` when all 640 hostile variants pass on the real PC", point 3, and "W7 also asks that damage never looks like success") |
-| 2026-12-22 | minor | The damaged subvolume rows and `check`'s copies with damaged files: `list -R` and `export` give all that can be read, equal to the undamaged image, and name the rest (part of the work on W7, decisions 2026-12-22 as above, point 3) |
+| 2026-12-22 | minor | The damaged subvolume rows and `check`'s copies with damaged files: `list -R` and `export` give all that can be read, equal to the undamaged image, and name the rest; a journal entry without a header (part of the work on W7, decisions 2026-12-22 as above, point 3) |

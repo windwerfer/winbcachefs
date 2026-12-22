@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read, within limits; damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read, within limits, and what of stderr is bounded; damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -73,9 +73,11 @@ a hostile image from using that:
 | Where | Input-sized value | Bound | Result |
 |---|---|---|---|
 | `walk.rs` `walk` | entries that fail | each dirent is looked at once and each directory entered once, whether it fails or not: the work is bounded by the image, as for an undamaged one | ok |
-| `report.rs` `Report` | lines on stderr | 100 that name an unread entry and 100 an unwritten one, then one that says so; the count goes on | ok |
-| `export.rs` `export` | names, total size | both checked over all that was found before anything is written: a name Windows cannot hold exits 7, a sum over the output limit 8, with nothing written | ok |
-| `export.rs` `part_name` | the name of a file read in part | `.incomplete`, then `-2` to `-100`, never one an entry of the export or a file on the disk has; without one the part is removed | ok |
+| `report.rs` `Report` | lines on stderr | `bcw`'s own that name an unread entry: 100, an unwritten one: 100, then one that says so; the count goes on. A path in them is cut in the middle to 1024 characters. **Not bounded:** the log of `fs/`, a line or more for each failure (100,000 dirents without an inode: 14.2 MB, all but 100 lines of it the engine's), and `export`'s line for each symlink or special file it skips and each time out of the host's range. All are bounded by the entries the image holds | partly |
+| `names.rs` `escape_host` | control characters in host paths | an exported name may hold U+007F to U+009F, which a terminal can take as a command: escaped in every path `bcw` prints, as in the image's own. The log of `fs/` is not ours and not filtered | ok |
+| `walk.rs` `walk` | path length | a directory whose path is over 32,767 UTF-16 units, Windows' limit, is not entered and named as not read: the memory for nested ones is not the square of any depth | ok |
+| `export.rs` `export` | names, total size | both checked over all that was found before anything is written: a name Windows cannot hold exits 7, a sum over the output limit 8, with nothing written. Of a damaged image a single file over the limit is left out and named first | ok |
+| `export.rs` `part_file` | the name of a file read in part | `.incomplete`, then `-2` to `-100`, never one an entry of the export or a file on the disk has; without one the part is removed | ok |
 
 ## Fuzz targets (SAFE-4)
 
