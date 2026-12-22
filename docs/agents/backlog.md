@@ -3,16 +3,18 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
-## 1. The shared test images, S5
+## 1. Adopt the new test images
 
-Add the kinds `symlinks`, `damaged-dirent`, `partition-gpt`, `partition-mbr` and the profile `android-next` to
-`../bcachefs-test-images`: [plan](plan-shared-corpus.md), sections 6 and 9 ("S5"), with its gate. S1 to S4 are done.
-`symlinks` should also cover the kind `links` of androidbcachefs's image script (that repository's S4 handoff says
-why). Afterwards, each on its own:
+S5 is merged in `../bcachefs-test-images` (85b09c3): `symlinks`, `damaged-dirent`, `partition-gpt`, `partition-mbr`,
+profile `android-next`. Once the owner has pushed that repository, move the `CORPUS` pin and adopt the rows we want;
+each raises a floor. That repository's HANDOFF, section S5, describes the rows. To know here:
 
-- move the `CORPUS` pin to the new commit and adopt the rows we want here; each raises a floor. The owner must push
-  `bcachefs-test-images` before this repository's `main`;
-- androidbcachefs switches its image script to `bti`. That is that project's work, not ours.
+- name the rows with `--row`; `corpus.py` assumes that a damaged row has the base `snapshots`, `damaged-dirent` has
+  `smoke-mixed`, and `bcw` refuses its directory with exit 6 (`ENOENT_inode`);
+- `bcw` refuses a whole partitioned disk (exit 4), so cut partition 2 out as `partitions.json` says;
+- `bcw export` skips symlinks; only `list -R` shows their targets.
+
+androidbcachefs switches its image script to `bti` itself. That is that project's work, not ours.
 
 ## 2. Alpha: one kit for one run on the real Windows PC
 
