@@ -33,6 +33,7 @@ There is **no** clean-room rule: reading and following upstream bcachefs-tools
 | This file | the rules that must not be broken |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | set-up, build and test, the patch series, the code rules, how a change is checked |
 | [ROADMAP.md](ROADMAP.md) | one page: phases, stage gates, current focus |
+| [docs/agents/backlog.md](docs/agents/backlog.md) | active work queue and follow-ups not yet in a standalone plan |
 | [docs/gaps.md](docs/gaps.md) | every known shortfall, ranked: the work list to pick from |
 | [docs/scorecard.md](docs/scorecard.md) | generated checklist: what is `done`, `partial`, `missing`, with evidence |
 | [docs/parity.md](docs/parity.md) | bcachefs capabilities against upstream Linux userspace, and our approach |
@@ -161,8 +162,10 @@ A red `main` is fixed before anything else.
   write operations, tags or releases from a Claude session. The owner
   pushes straight to `main` (his decision, no PRs). Never force-push,
   never rewrite pushed history.
-- Use a `git worktree` under `/workspace` if the main checkout is dirty,
-  and your own `CARGO_TARGET_DIR` (never under `/workspace`).
+- Each session works in its own `git worktree` on its own branch (for
+  example under `/var/tmp/<name>/wt`), with `CARGO_TARGET_DIR` outside
+  `/workspace`. After gates pass, fast-forward `main` and remove the
+  worktree and branch.
 - Upstream rebase is a dedicated session. The pin is `UPSTREAM`; record
   it with a dated entry in `docs/agents/decisions.md`.
 
