@@ -1,4 +1,4 @@
-From 2403621f35f4c9c37094734e00d5a4aa1865010a Mon Sep 17 00:00:00 2001
+From 9a81fa522b7cee0ce4b34936d474473fa1faeaf6 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 13 Dec 2026 22:15:44 +0100
 Subject: [PATCH] Cargo: Windows dependencies and the lockfile

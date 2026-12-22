@@ -38,17 +38,21 @@ effect, adapted (where), or open; open ones also go to [G1](../gaps.md#g1-fs-doe
 
 Three kinds of patch, in this order, so a rebase conflicts in as few places as possible:
 
-1. `0001`..`0006`: every edit to an existing upstream file, no new files, no Cargo changes. The
-   patches upstream has to read closely. The first five are valid on Linux alone:
+1. `0001`..`0010`: every edit to an existing upstream file, no new files, no Cargo changes. The
+   patches upstream has to read closely. The first nine are valid on Linux alone:
    - `0001` linux_user names its OS calls in one module, `sys` in `os/linux_user/mod.rs`;
    - `0002` percpu reserves address space and commits what is used;
    - `0003` percpu gives a thread's slot back without the lock (a better-design exception);
    - `0004` a journal replay is allocated at the layout its `ThinBox` frees (an upstream bug, gaps G25);
    - `0005` a superblock's read-time repair walks only the sections that fit (an upstream bug, G18, since
      upstream efb9417c8);
-   - `0006` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
-2. `0007`..`0015`: files under `os/windows_user/` only (`0014`, raw disks, edits `0010`'s `blkdev.rs`;
-   `0015`, the process's end by `TerminateProcess`, adds a test to `0008`'s `exit_tests.rs`).
+   - `0006`..`0009` damage that panicked is refused, a cause each (gaps G7): a member's first bucket past its last;
+     journal keys of a btree there can't be; a journal entry that ends partway through an element; the entry
+     replayed for want of a flush, not validated. Their tests for the journal open images they make, in
+     `src/wrappers/fs.rs`, so they run in `scripts/port-tests.sh native` without `-p` (CI's native job);
+   - `0010` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
+2. `0011`..`0019`: files under `os/windows_user/` only (`0018`, raw disks, edits `0014`'s `blkdev.rs`;
+   `0019`, the process's end by `TerminateProcess`, adds a test to `0012`'s `exit_tests.rs`).
 3. The last patch: the Cargo tables (`Cargo.toml`, `fs/Cargo.toml`, `futex/Cargo.toml`) and
    `Cargo.lock`. It is regenerated, not rebased: on a rebase, apply every patch but the last, run
    `scripts/regen-lock-patch.sh` (it re-applies the Cargo.toml hunks, keeps the lockfile hunks if
