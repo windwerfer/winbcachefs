@@ -36,6 +36,7 @@ struct Node {
 pub struct TestTree {
     nodes: HashMap<u64, Node>,
     next: u64,
+    damaged: bool,
 }
 
 impl TestTree {
@@ -47,6 +48,7 @@ impl TestTree {
         TestTree {
             nodes: HashMap::from([(SubvolInum::ROOT.inum, root)]),
             next: SubvolInum::ROOT.inum + 1,
+            damaged: false,
         }
     }
 
@@ -99,6 +101,22 @@ impl TestTree {
             ..Node::default()
         };
         self.add(path, node)
+    }
+
+    /// A file whose inode says @size, without data.
+    pub fn file_of(self, path: &str, size: u64) -> Self {
+        let node = Node {
+            mode: FILE,
+            size,
+            ..Node::default()
+        };
+        self.add(path, node)
+    }
+
+    /// `fs/` lost something of it.
+    pub fn damaged(mut self) -> Self {
+        self.damaged = true;
+        self
     }
 
     /// A symlink whose target cannot be read.
@@ -176,6 +194,14 @@ impl Tree for TestTree {
         (names, unless(node.fails, "reading a directory"))
     }
 
+    fn piece(&self) -> u64 {
+        PIECE as u64
+    }
+
+    fn damaged(&self) -> bool {
+        self.damaged
+    }
+
     fn read_file(
         &self,
         inum: SubvolInum,
@@ -197,16 +223,17 @@ impl Tree for TestTree {
     }
 }
 
-/// A file on a disk with @room bytes left.
+/// A file on a disk with @room bytes left, and what a write past them meets.
 struct Limited {
     out: Box<dyn Out>,
     room: Rc<Cell<usize>>,
+    full: io::ErrorKind,
 }
 
 impl Out for Limited {
     fn write(&mut self, data: &[u8]) -> io::Result<()> {
         let left = self.room.get().checked_sub(data.len());
-        self.room.set(left.ok_or(io::ErrorKind::StorageFull)?);
+        self.room.set(left.ok_or(self.full)?);
         self.out.write(data)
     }
 
@@ -215,13 +242,13 @@ impl Out for Limited {
     }
 }
 
-/// create() on a disk with @room bytes left.
-pub fn disk_with(room: usize) -> impl Fn(&Path) -> io::Result<Box<dyn Out>> {
+/// create() on a disk with @room bytes left, and @full past them.
+pub fn disk_with(room: usize, full: io::ErrorKind) -> impl Fn(&Path) -> io::Result<Box<dyn Out>> {
     let room = Rc::new(Cell::new(room));
     move |path| {
         let out = create(path)?;
         let room = room.clone();
-        Ok(Box::new(Limited { out, room }))
+        Ok(Box::new(Limited { out, room, full }))
     }
 }
 

@@ -4,6 +4,8 @@
 //! passphrase file, as upstream's `mount --passphrase-file` reads one, and
 //! the bound on what a damaged superblock may have scrypt do.
 
+use crate::host;
+use crate::walk::host_shown;
 use bcachefs_kernel::format::Key;
 use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::sb::io::read_super_silent;
@@ -46,7 +48,7 @@ pub fn user_key(devs: &[CString], opts: &OptsGiven, file: Option<&Path>) -> Resu
         if sb_key.is_encrypted() {
             return Err(Error::new(
                 Class::Open,
-                format!("{}: incorrect passphrase", file.display()),
+                format!("{}: incorrect passphrase", host_shown(file)),
             ));
         }
         key = Some(derived);
@@ -57,7 +59,7 @@ pub fn user_key(devs: &[CString], opts: &OptsGiven, file: Option<&Path>) -> Resu
 fn read(file: &Path) -> Result<Zeroizing<String>> {
     std::fs::read_to_string(file)
         .map(Zeroizing::new)
-        .map_err(|e| Error::new(Class::HostIo, format!("{}: {e}", file.display())))
+        .map_err(|e| host(host_shown(file), &e))
 }
 
 /// The parameters are the superblock's, as powers of two: an allocation that

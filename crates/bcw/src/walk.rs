@@ -7,8 +7,10 @@ use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Kind, join};
-use bcw_core::names::escape;
+use bcw_core::names::{escape, escape_host, shorten};
+use bcw_core::winname;
 use std::collections::HashSet;
+use std::path::Path;
 
 /// What the commands read of a filesystem: an Image, or a test's.
 pub trait Tree {
@@ -26,6 +28,12 @@ pub trait Tree {
     /// of them, or those before the error that comes with them.
     fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>);
 
+    /// The most read_file() gives at a time.
+    fn piece(&self) -> u64;
+
+    /// Whether what was read so far may be wrong: also sizes, then.
+    fn damaged(&self) -> bool;
+
     /// The whole file, in pieces, to @sink.
     fn read_file(
         &self,
@@ -41,8 +49,14 @@ pub trait Tree {
     fn time(&self, t: u64) -> (i64, u32);
 }
 
+/// @path of the image, for a message.
 pub fn shown(path: &[Vec<u8>]) -> String {
-    format!("/{}", escape(&path.join(&b'/')))
+    shorten(format!("/{}", escape(&path.join(&b'/'))))
+}
+
+/// @path of the host, for a message.
+pub fn host_shown(path: &Path) -> String {
+    shorten(escape_host(path))
 }
 
 pub fn mode(bi: &InodeUnpacked) -> u32 {
@@ -123,6 +137,8 @@ fn child(
 /// first in byte order. One that cannot be read, or that @visit cannot, is
 /// noted in @report and the walk goes on; but there is none without @top. Each
 /// directory is entered once: one reached twice is damage, not a reason to loop.
+/// The paths of deep ones would take memory by the square of the depth, so the
+/// walk ends where Windows' paths do.
 pub fn walk(
     img: &dyn Tree,
     at: &[Vec<u8>],
@@ -144,6 +160,13 @@ pub fn walk(
             let path = join(&dir_path, &name);
             let shown = below(at, &path);
             let visited = child(img, (dir, &dir_u), &name, path).and_then(|e| {
+                if recursive && e.kind == Kind::Dir && !winname::holds_path(&e.path) {
+                    return Err(Error::new(
+                        Class::Read,
+                        "a directory whose path is longer than Windows can hold; \
+                         neither it nor what is in it is given",
+                    ));
+                }
                 visit(&e)?;
                 if recursive && e.kind == Kind::Dir {
                     if !seen.insert((e.inum.subvol, e.inum.inum)) {

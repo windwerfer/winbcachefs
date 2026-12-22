@@ -158,8 +158,17 @@ fn list(
     })
 }
 
+/// What to do about @what a limit refuses, sizes of an image that is @damaged
+/// or not: past the limit a wrong size would only fill the disk with zeroes.
+fn advice(damaged: bool, what: &str) -> String {
+    match damaged {
+        true => format!("the image is damaged or not all of it was given, so {what}"),
+        false => "raise it with --max-output BYTES, or --no-limit".into(),
+    }
+}
+
 /// Refuses @bytes of output past @max, before anything is written.
-fn within_limit(what: &str, bytes: u64, max: u64) -> Result<()> {
+fn within_limit(what: &str, bytes: u64, max: u64, advice: &str) -> Result<()> {
     if bytes <= max {
         return Ok(());
     }
@@ -167,7 +176,7 @@ fn within_limit(what: &str, bytes: u64, max: u64) -> Result<()> {
         Class::TooBig,
         format!(
             "{what}: {bytes} bytes (holes included), more than the output limit of {max}; \
-             nothing was written (raise it with --max-output BYTES, or --no-limit)"
+             nothing was written ({advice})"
         ),
     ))
 }
@@ -176,7 +185,8 @@ fn cat(img: &dyn Tree, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -
     let (inum, bi) = resolve(img, path)?;
     match kind(&bi).map_err(|e| of(path, e))? {
         Kind::File => {
-            within_limit(&shown(path), bi.bi_size, max_output)?;
+            let advice = advice(img.damaged(), "this size may be wrong");
+            within_limit(&shown(path), bi.bi_size, max_output, &advice)?;
             img.read_file(inum, &bi, &mut |d| write_out(out, d))
         }
         k => Err(Error::new(
@@ -251,6 +261,27 @@ mod tests {
         assert!(said.contains("bcw: not read, in all: 2."));
     }
 
+    #[test]
+    fn a_directory_with_a_path_too_long_for_windows_is_not_entered() {
+        let (mut img, mut path) = (TestTree::new(), String::new());
+        for _ in 0..130 {
+            path += &format!("{}/", "d".repeat(250));
+            img = img.dir(path.trim_end_matches('/'));
+        }
+        let (code, paths, _) = listed(&img);
+        assert_eq!((code, paths.len()), (0, 130));
+
+        let img = img
+            .dir(&format!("{path}{}", "e".repeat(250)))
+            .file(&format!("{path}{}/f", "e".repeat(250)), b"1")
+            .file(&format!("{path}z"), b"1");
+        let (code, paths, said) = listed(&img);
+        assert_eq!((code, paths.len()), (6, 131), "{said}");
+        assert!(paths[130].ends_with("/z"));
+        assert!(said.contains(": a directory whose path is longer than Windows can hold;"));
+        assert!(said.len() < 2000, "{}", said.len());
+    }
+
     fn run_args(a: &[&str]) -> (i32, String, String) {
         let args: Vec<OsString> = a.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -298,9 +329,18 @@ mod tests {
 
     #[test]
     fn output_over_the_limit_is_refused() {
-        assert!(within_limit("/f", 10, 10).is_ok());
-        let e = within_limit("/f", 11, 10).unwrap_err();
+        let img = TestTree::new().file("f", b"12345678901");
+        let cat = |img: &TestTree, max| cat(img, &[b"f".to_vec()], max, &mut Vec::new());
+        assert_eq!(cat(&img, 11), Ok(()));
+        let e = cat(&img, 10).unwrap_err();
         assert_eq!(e.class, Class::TooBig);
-        assert!(e.msg.contains("--no-limit"), "{}", e.msg);
+        assert!(
+            e.msg
+                .ends_with("(raise it with --max-output BYTES, or --no-limit)")
+        );
+
+        let e = cat(&img.damaged(), 10).unwrap_err();
+        assert_eq!(e.class, Class::TooBig);
+        assert!(e.msg.contains("this size may be wrong") && !e.msg.contains("--no-limit"));
     }
 }

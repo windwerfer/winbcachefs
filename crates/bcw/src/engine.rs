@@ -4,8 +4,8 @@
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
 use crate::damage::{Damage, Watch, missing_devices};
-use crate::unlock;
-use crate::walk::Tree;
+use crate::walk::{Tree, host_shown};
+use crate::{host, unlock};
 use bcachefs_kernel::btree::bkey::POS_MIN;
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
@@ -95,7 +95,7 @@ fn device(image: &Path) -> Result<CString> {
 fn check_readable(image: &Path) -> Result<()> {
     std::fs::File::open(image)
         .map(drop)
-        .map_err(|e| Error::new(Class::HostIo, format!("{}: {e}", image.display())))
+        .map_err(|e| host(host_shown(image), &e))
 }
 
 fn read_only_opts() -> OptsGiven {
@@ -136,7 +136,7 @@ impl Image {
         process_init();
         let key = unlock::user_key(&devs, &opts, source.passphrase_file.as_deref())?;
         let not_opened = |e: BchError| {
-            let what = format!("{}: not opened", image.display());
+            let what = format!("{}: not opened", host_shown(image));
             let mut e = engine_error(Class::Open, &what, &e);
             if let Some(missing) = missing_devices(&devs, &read_only_opts()) {
                 e.msg += &format!("; {missing}");
@@ -356,6 +356,14 @@ impl Tree for Image {
             .map_err(|e| engine_error(Class::Read, "reading a directory", &e));
         names.sort();
         (names, read)
+    }
+
+    fn piece(&self) -> u64 {
+        MAX_IO
+    }
+
+    fn damaged(&self) -> bool {
+        self.damage(false).is_some()
     }
 
     /// The whole file, in pieces of at most MAX_IO, to @sink.
