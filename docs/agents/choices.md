@@ -236,3 +236,7 @@ Entry shape:
   A small file is read before it is made, so a damaged one never exists under its own name.
 - 2026-12-22, session rescue: `cat` still prints what it reads of a damaged file up to the bad place and ends with exit 6; the
   decision is about `export`.
+- 2026-12-22, session rescue: a file whose extents do not add up to its inode's `bi_sectors` is treated as damaged only when
+  the image itself is known to be damaged. On another image the count proves nothing (`fsck` has a repair of its own for
+  it), and refusing whole files for it would be worse. The price: a file with a harmless wrong count on a damaged image is
+  called damaged; `--rescue` still copies all of it.

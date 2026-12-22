@@ -352,13 +352,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   An image marked on disk as having lost data also ends with exit 6 until a repair on Linux clears the mark; the
   message says that. With a device missing, the message says that and not "damaged", also if only a file's data
   could not be read or the filesystem did not open; a device removed from the filesystem is not missing.
-- **A file as zeroes under its own name (2026-12-22, open):** with a lost `extents` key the place reads as a hole, so the
-  file is written with zeroes there, whole ones included, and the summary does not name it: only "the image is damaged"
-  and exit 6 tell. The first question of a later rescue job, whether the inode's sector count (`bi_sectors`) shows
-  which files are hit: **yes, in all that was tried.** With each `extents` key of `v1.40-plain`, `compress-zstd` and
-  `snapshots` damaged in turn, 92 copies had wrong files, and in each some inode's `bi_sectors` was not the sum of the
+- **A file as zeroes under its own name (2026-12-22, fixed for `export`):** with a lost `extents` key the place reads as a
+  hole. On an image known to be damaged `export` now compares each file's extents with its inode's sector count
+  (`bi_sectors`); where they differ, the file is damaged: named, not copied, and with `--rescue` a `NAME.incomplete` whose
+  message says how much is missing, but not where. `cat` does not look. The measurement behind it: with each `extents`
+  key of `v1.40-plain`, `compress-zstd` and `snapshots` damaged in turn, 92 copies had wrong files, and in each some inode's `bi_sectors` was not the sum of the
   extents found; on the three undamaged images, and `unclean`, no inode differed. (Counted from the oracle's
-  `list -b`, not by `bcw`.) What such a check must mind: extents count as the inode's snapshot sees them, those of its
+  `list -b`, not by `bcw`.) Its limits: extents count as the inode's snapshot sees them, those of its
   ancestors included (`count_inode_sectors()` in `fs/posix/check_extents.rs` does, but is private); it has to start
   from the inode, as `fsck` starts from the extents and says nothing of a file that lost all of them; an inode with
   the flag `i_sectors_dirty` proves nothing; it says that data is missing, not where. By the code, not tried: if an

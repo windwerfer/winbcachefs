@@ -257,6 +257,16 @@ enum Stopped {
     Host(io::Error),
 }
 
+/// What is missing of a file.
+struct Lost {
+    /// How many bytes, as far as that is known: zeroes in what is exported.
+    missing: u64,
+    /// Whether it is known where.
+    placed: bool,
+    /// The first reason.
+    why: Error,
+}
+
 /// The files whose data could not all be read.
 #[derive(Default)]
 struct Damaged {
@@ -395,7 +405,7 @@ impl Export<'_> {
                 data.extend_from_slice(d);
                 Ok(())
             });
-            match read {
+            match read.and_then(|()| self.miscounted(e).map_or(Ok(()), |lost| Err(lost.why))) {
                 Ok(()) => {
                     let mut out = (self.create)(to).map_err(Failed::Host)?;
                     let written = match out.write(&data) {
@@ -447,7 +457,12 @@ impl Export<'_> {
                 return Err(self.nothing_of(e, &gone(&at, why)));
             }
         };
-        let Some((missing, why)) = lost else {
+        let Some(Lost {
+            missing,
+            placed,
+            why,
+        }) = lost
+        else {
             self.set_time(e, &f, to, report);
             drop(f);
             return match has_part {
@@ -462,31 +477,40 @@ impl Export<'_> {
         self.set_time(e, &f, &at, report);
         self.damaged.add(missing);
         self.damaged.parts += 1;
+        let place = match placed {
+            true => "with zeroes in their place",
+            false => "with zeroes for them, nobody can say where",
+        };
         Err(Failed::Read(format!(
             "only partly read: {why}; {missing} of its {} bytes are missing, the rest is in {}, \
-             with zeroes in their place",
+             {place}",
             e.inode.bi_size,
             host_shown(&at)
         )))
     }
 
-    /// @e to @out. If all that can be read is asked for (@rescue): how many bytes
-    /// are missing, if any, and the first reason; they are zeroes in @out.
+    /// @e to @out. If all that can be read is asked for (@rescue): what is missing,
+    /// if anything is.
     fn copy(
         &self,
         e: &Entry,
         rescue: bool,
         out: &mut dyn Out,
-    ) -> std::result::Result<Option<(u64, Error)>, Stopped> {
+    ) -> std::result::Result<Option<Lost>, Stopped> {
         let file = (e.inum, &e.inode);
-        let mut lost = None;
+        let mut lost: Option<Lost> = None;
         for range in pieces(e.inode.bi_size, self.img.piece()) {
             let data = match self.img.read(file, range.clone()) {
                 Ok(data) => data,
                 Err(why) if rescue => {
                     let (data, missing) = salvage(self.img, file, range);
                     if missing != 0 {
-                        lost.get_or_insert((0, why)).0 += missing;
+                        let lost = lost.get_or_insert(Lost {
+                            missing: 0,
+                            placed: true,
+                            why,
+                        });
+                        lost.missing += missing;
                     }
                     data
                 }
@@ -494,7 +518,28 @@ impl Export<'_> {
             };
             out.write(&data).map_err(Stopped::Host)?;
         }
-        Ok(lost)
+        match (self.miscounted(e), lost) {
+            (Some(uncounted), None) if !rescue => Err(Stopped::Read(uncounted.why)),
+            (Some(uncounted), Some(lost)) => Ok(Some(Lost {
+                missing: e.inode.bi_size.min(lost.missing + uncounted.missing),
+                placed: false,
+                why: lost.why,
+            })),
+            (uncounted, lost) => Ok(uncounted.or(lost)),
+        }
+    }
+
+    /// What of @e reads as a hole and is none, as far as its inode shows it.
+    fn miscounted(&self, e: &Entry) -> Option<Lost> {
+        let (counted, found) = self.img.miscounted((e.inum, &e.inode))?;
+        Some(Lost {
+            missing: e.inode.bi_size.min(counted.saturating_sub(found)),
+            placed: false,
+            why: Error::new(
+                Class::Read,
+                format!("{counted} bytes of data belong to it, and {found} were found"),
+            ),
+        })
     }
 
     /// Nothing of @e is exported: @why.
@@ -793,6 +838,43 @@ mod tests {
         assert!(said.contains(&format!(
             "damaged files: 3; {missing} bytes of them are missing, in all. Of 1 the rest"
         )));
+    }
+
+    #[test]
+    fn a_file_with_a_part_that_only_its_inode_knows_of_is_damaged() {
+        for (len, bad, uncounted) in [
+            (PIECE, &[][..], 1024),
+            (3 * PIECE, &[], 1024),
+            (3 * PIECE, &[2, 3], 1024),
+            (3 * PIECE, &[], 9 * PIECE as i64),
+            (3 * PIECE, &[], -512),
+        ] {
+            let whole = data(len);
+            let img = TestTree::new()
+                .file_bad("f", &whole, 512, bad)
+                .miscounted("f", uncounted)
+                .file("g", &whole);
+            let to = Scratch::new("miscounted");
+            let (code, said) = exported(&img, &to);
+            assert_eq!(code, 6, "{said}");
+            assert_eq!(to.holds(), ["g"]);
+            assert!(said.contains("damaged files, not copied: 1."), "{said}");
+
+            let to = Scratch::new("miscounted-rescue");
+            let (code, said) = rescued(&img, &to);
+            assert_eq!(code, 6, "{said}");
+            let missing = bad.len() as i64 * 512 + uncounted.max(0);
+            if missing > len as i64 {
+                assert_eq!(to.holds(), ["g"]);
+                continue;
+            }
+            assert_eq!(to.holds(), ["f.incomplete", "g"]);
+            assert!(
+                said.contains(&format!("; {missing} of its {len} bytes are missing, "))
+                    && said.contains("zeroes for them, nobody can say where"),
+                "{said}"
+            );
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@ struct Node {
     /// It is read in extents of this many bytes, of which these cannot be.
     extent: usize,
     bad: Vec<Range<usize>>,
+    uncounted: i64,
     entries: Vec<(Vec<u8>, u64)>,
     /// Reading a symlink's target fails, or a directory after its entries.
     fails: bool,
@@ -127,6 +128,13 @@ impl TestTree {
             ..Node::default()
         };
         self.add(path, node)
+    }
+
+    /// The inode of @path counts @more bytes than there are.
+    pub fn miscounted(mut self, path: &str, more: i64) -> Self {
+        let file = self.find(path);
+        self.nodes.get_mut(&file).unwrap().uncounted = more;
+        self
     }
 
     /// cuts() says @cuts of every file.
@@ -252,6 +260,11 @@ impl Tree for TestTree {
         let extent = self.nodes[&file.0.inum].extent as u64;
         let all = || (0..range.end).step_by(extent as usize);
         self.cuts.clone().unwrap_or_else(|| all().collect())
+    }
+
+    fn miscounted(&self, file: Inode<'_>) -> Option<(u64, u64)> {
+        let node = &self.nodes[&file.0.inum];
+        (node.uncounted != 0).then(|| (node.size.saturating_add_signed(node.uncounted), node.size))
     }
 
     fn readlink(&self, inum: SubvolInum, _: &InodeUnpacked) -> Result<Vec<u8>> {

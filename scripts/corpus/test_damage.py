@@ -107,6 +107,20 @@ class Btrees(unittest.TestCase):
             self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [8192 + at + damage.SET_KEYS])
         self.assertEqual(damage.break_keys(image, 2, 3), 0)
 
+    def test_where_the_extents_of_a_file_are(self):
+        def extent(inum, end, sectors, compress, bucket, offset):
+            return (b"u64s 7 type extent %d:%d:U32_MAX len %d ver 0  : durability: 1 \n"
+                    b"  crc32: c_size 8 size 8 offset 0 nonce 0 csum crc32c 0:1  compress %s\n"
+                    b"  ptr:  a.img 0:%d:%d gen 0\n" % (inum, end, sectors, compress, bucket, offset))
+        listing = (extent(1, 8, 8, b"none", 3, 0) + extent(2, 8, 8, b"zstd", 4, 16) +
+                   extent(2, 12, 4, b"incompressible", 5, 0))
+        self.assertEqual(damage.extents(listing, 4096), [(0, 4096, 3 * damage.BUCKET, False)])
+        self.assertEqual(damage.extents(listing, 12 * 512 - 1),
+                         [(0, 4096, 4 * damage.BUCKET + 16 * 512, True), (4096, 6144, 5 * damage.BUCKET, False)])
+        for text in (listing + extent(3, 8, 8, b"none", 9, 0), b""):
+            with self.assertRaisesRegex(ValueError, "files end where"):
+                damage.extents(text, 4096)
+
     def test_a_dirent_s_inode_number_is_changed(self):
         before = btree_image()
         for at in (1000, 8192 + 600):  # in no node, and in one of the dirents; then a longer name, and a directory

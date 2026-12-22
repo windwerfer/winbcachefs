@@ -362,6 +362,14 @@ class Lost(unittest.TestCase):
             got = answer(6, err=b"log\n" + damaged_line(b"btrees: dirents"), files=files)
             self.assertEqual(corpus.lost_wanted(got, whole, "dirents", corpus.KEY, 6, [b"s2"]), right, files)
 
+    def test_a_file_with_a_lost_extent_is_none_under_its_own_name(self):
+        whole = answer(0, files={b"a": "1", b"b": "2"})
+        line = damaged_line(b"btrees: extents")
+        for files, right in (({b"b": "2"}, True), ({b"b": "2", b"a.incomplete": "9"}, True),
+                             ({b"b": "2", b"a": "9"}, False), ({b"a": "1", b"b.incomplete": "9"}, False)):
+            got = answer(6, files=files, err=not_read(b"a") + line)
+            self.assertEqual(corpus.lost_wanted(got, whole, "extents", corpus.KEY, 6), right, files)
+
     def test_where_the_snapshots_are(self):
         self.assertEqual(corpus.subvolume_roots("snapshots"),
                          [b"snaps/s1", b"snaps/s2", b"vol", b"vol/x/nested-snap", b"snaps/s3"])

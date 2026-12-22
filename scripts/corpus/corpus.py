@@ -215,6 +215,7 @@ LOST = [
     ("subvolumes", 8, KEY, SUBVOLUMES, Exit.READ),
     ("subvolumes", 8, ROOT, SUBVOLUMES, Exit.READ),
     ("extents", 0, ROOT, EXPORT, Exit.READ),
+    *(("extents", 0, KEY, args, Exit.READ) for args in (EXPORT, RESCUE)),
     ("inodes", 1, MARK, LIST, Exit.READ),
     *(("accounting", 20, CHECKSUM, args, 0) for args in (LIST, EXPORT, SUBVOLUMES)),
 ]
@@ -761,6 +762,8 @@ def lost_wanted(a, base, btree, what, code, roots=()):
         return got != whole
     # a lost key can leave another in sight, of a file that is gone: named as unread then
     changed = got != whole or b"\nbcw: not read: " in a.stderr
+    parts = {f for f in a.files if f not in base.files and PART.search(f) and named(a, PART.sub(b"", f))}
+    got = got[0], {f: data for f, data in a.files.items() if f not in parts}
     return changed and any(got) and entries_of(got, roots) <= entries_of(whole, roots)
 
 
@@ -815,7 +818,7 @@ def check_lost(t, img, p, scratch):
                 break
         good &= t.check(wanted,
                         "lost data: %s's %s: %s: exit %d (native %d), want %d; %d places changed: %s"
-                        % (btree, what, args[0], w.returncode, n.returncode, code, changed, w.stderr[-300:]))
+                        % (btree, what, asked(args), w.returncode, n.returncode, code, changed, w.stderr[-300:]))
     print("%-14s %s" % ("lost-data", ok(good)))
     return good
 

@@ -46,6 +46,10 @@ pub trait Tree {
     /// get at what can be: between two cuts there is nothing more to gain.
     fn cuts(&self, file: File<'_>, range: Range<u64>) -> Vec<u64>;
 
+    /// How many bytes of data the inode of @file counts, and how many are there,
+    /// if that shows that a part was lost: it reads as a hole.
+    fn miscounted(&self, file: File<'_>) -> Option<(u64, u64)>;
+
     /// The whole of @file, in pieces, to @sink.
     fn read_file(&self, file: File<'_>, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
         pieces(file.1.bi_size, self.piece()).try_for_each(|range| sink(&self.read(file, range)?))

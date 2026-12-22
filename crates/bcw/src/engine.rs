@@ -11,7 +11,7 @@ use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
 use bcachefs_kernel::data::reflink_format::ReflinkP;
 use bcachefs_kernel::data::{
-    extents::ReadFlags,
+    extents::{Allocation, ReadFlags},
     ptrs::{BkeyVPtrs, Ptrs},
     read::{self, Rbio},
 };
@@ -23,6 +23,7 @@ use bcachefs_kernel::os::bio::{BioBox, BioSubmit, Buffer, io_buf};
 use bcachefs_kernel::os::rcu::GraceDomain;
 use bcachefs_kernel::os::workqueue::Queue;
 use bcachefs_kernel::posix::inode::{self, InodeUnpacked};
+use bcachefs_kernel::posix::inode_format::InodeFlags;
 use bcachefs_kernel::posix::{dirent, namei, str_hash};
 use bcachefs_kernel::snapshots::format::{Subvolume, SubvolumeState};
 use bcachefs_kernel::snapshots::subvolume::{self, SubvolInum};
@@ -450,6 +451,40 @@ impl Tree for Image {
         }
         cuts.retain(|c| c % self.block() == 0);
         cuts
+    }
+
+    /// As fsck's count_inode_sectors() counts, and only of an image that is known
+    /// to be damaged: a count alone can be wrong with all data there.
+    fn miscounted(&self, (inum, bi): File<'_>) -> Option<(u64, u64)> {
+        if bi.flag(InodeFlags::i_sectors_dirty) {
+            return None;
+        }
+        let trans = bcachefs_kernel::btree_trans!(self.fs());
+        let (start, flags) = (pos(inum.inum, 0), BtreeIterFlags::TRIM);
+        let mut iter = BtreeIter::new(&trans, Btree::extents, start, flags);
+        let end = pos(inum.inum, u64::MAX);
+        let mut found = 0u64;
+        let mut upto = 0;
+        subvolume::for_each_in_subvolume_max(
+            &trans,
+            &mut iter,
+            end,
+            inum.subvol,
+            flags,
+            |_, _, k| {
+                // a key can come again, after a restart
+                if k.arm::<Allocation>().is_some() && k.k.p.offset > upto {
+                    found = found.saturating_add(k.k.size.into());
+                    upto = k.k.p.offset;
+                }
+                Ok(())
+            },
+        )
+        .ok()?;
+        drop(iter);
+        drop(trans);
+        (found != bi.bi_sectors && self.damaged())
+            .then(|| (bi.bi_sectors.saturating_mul(512), found.saturating_mul(512)))
     }
 
     /// A symlink's target: its data up to the first NUL, as fusemount's
