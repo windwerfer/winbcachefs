@@ -3,12 +3,14 @@
 //! commits, and open nothing read-write. The fixture writer, which does, is
 //! bc-fixture in bcachefs-test-images (fixture/, pinned by CORPUS).
 
-const SOURCES: [(&str, &str); 5] = [
+const SOURCES: [(&str, &str); 7] = [
     ("damage.rs", include_str!("../src/damage.rs")),
     ("engine.rs", include_str!("../src/engine.rs")),
+    ("export.rs", include_str!("../src/export.rs")),
     ("lib.rs", include_str!("../src/lib.rs")),
     ("main.rs", include_str!("../src/main.rs")),
     ("unlock.rs", include_str!("../src/unlock.rs")),
+    ("walk.rs", include_str!("../src/walk.rs")),
 ];
 
 const WRITES: [&str; 8] = [

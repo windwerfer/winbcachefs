@@ -5,6 +5,7 @@
 
 use crate::damage::{Damage, Watch};
 use crate::unlock;
+use crate::walk::Tree;
 use bcachefs_kernel::btree::bkey::POS_MIN;
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
@@ -193,55 +194,6 @@ impl Image {
         Ok(buf.to_string())
     }
 
-    pub fn inode(&self, inum: SubvolInum) -> Result<InodeUnpacked> {
-        self.noted(inode::find_by_inum(self.fs(), inum))
-            .map_err(|e| {
-                engine_error(
-                    Class::Read,
-                    &format!("inode {}:{}", inum.subvol, inum.inum),
-                    &e,
-                )
-            })
-    }
-
-    /// @name in directory @dir, if it is there.
-    pub fn lookup(
-        &self,
-        dir: SubvolInum,
-        dir_u: &InodeUnpacked,
-        name: &[u8],
-    ) -> Result<Option<SubvolInum>> {
-        let fs = self.fs();
-        let hash = str_hash::hash_info_init(fs, dir_u)
-            .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
-        match self.noted(dirent::lookup(fs, dir, &hash, OsStr::from_bytes(name))) {
-            Ok(i) => Ok(Some(i)),
-            Err(e) if e.matches(Errno::ENOENT) => Ok(None),
-            Err(e) => Err(engine_error(Class::Read, "a lookup", &e)),
-        }
-    }
-
-    /// The names in directory @dir, without `.` and `..`, in byte order.
-    pub fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> Result<Vec<Vec<u8>>> {
-        let fs = self.fs();
-        let mut hash = str_hash::hash_info_init(fs, dir_u)
-            .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
-        let mut names = Vec::new();
-        self.noted(dirent::readdir(
-            fs,
-            dir,
-            &mut hash,
-            // 0 and 1 are `.` and `..`, which readdir's caller adds
-            &mut Names {
-                pos: 2,
-                names: &mut names,
-            },
-        ))
-        .map_err(|e| engine_error(Class::Read, "reading a directory", &e))?;
-        names.sort();
-        Ok(names)
-    }
-
     /// @len bytes of the file from @offset, a multiple of the block size;
     /// holes as zeroes.
     fn read_aligned(
@@ -289,42 +241,6 @@ impl Image {
             }
         }
         Ok(buf[..len].to_vec())
-    }
-
-    /// The whole file, in pieces of at most MAX_IO, to @sink.
-    pub fn read_file(
-        &self,
-        inum: SubvolInum,
-        bi: &InodeUnpacked,
-        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<()> {
-        // a damaged superblock can say 0, and next_multiple_of(0) panics
-        let block = self.fs().block_bytes().max(512);
-        self.watch.file(bi.bi_sectors);
-        let size = bi.bi_size;
-        let mut off = 0;
-        while off < size {
-            let want = (size - off).min(MAX_IO);
-            let len = want.next_multiple_of(block);
-            let data = self.read_aligned(inum, bi, off, len as usize)?;
-            sink(&data[..want as usize])?;
-            off += want;
-        }
-        Ok(())
-    }
-
-    /// A symlink's target: its data up to the first NUL, as fusemount's
-    /// readlink().
-    pub fn readlink(&self, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Vec<u8>> {
-        check_symlink_size(bi.bi_size)?;
-        let mut out = Vec::new();
-        self.read_file(inum, bi, &mut |d| {
-            out.extend_from_slice(d);
-            Ok(())
-        })?;
-        let end = out.iter().position(|&b| b == 0).unwrap_or(out.len());
-        out.truncate(end);
-        Ok(out)
     }
 
     /// Every subvolume, by ID, with the path of its root as upstream's
@@ -376,9 +292,96 @@ impl Image {
         }
         Ok(out)
     }
+}
+
+impl Tree for Image {
+    fn inode(&self, inum: SubvolInum) -> Result<InodeUnpacked> {
+        self.noted(inode::find_by_inum(self.fs(), inum))
+            .map_err(|e| {
+                engine_error(
+                    Class::Read,
+                    &format!("inode {}:{}", inum.subvol, inum.inum),
+                    &e,
+                )
+            })
+    }
+
+    /// @name in directory @dir, if it is there.
+    fn lookup(
+        &self,
+        dir: SubvolInum,
+        dir_u: &InodeUnpacked,
+        name: &[u8],
+    ) -> Result<Option<SubvolInum>> {
+        let fs = self.fs();
+        let hash = str_hash::hash_info_init(fs, dir_u)
+            .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
+        match self.noted(dirent::lookup(fs, dir, &hash, OsStr::from_bytes(name))) {
+            Ok(i) => Ok(Some(i)),
+            Err(e) if e.matches(Errno::ENOENT) => Ok(None),
+            Err(e) => Err(engine_error(Class::Read, "a lookup", &e)),
+        }
+    }
+
+    /// The names in directory @dir, without `.` and `..`, in byte order.
+    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> Result<Vec<Vec<u8>>> {
+        let fs = self.fs();
+        let mut hash = str_hash::hash_info_init(fs, dir_u)
+            .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
+        let mut names = Vec::new();
+        self.noted(dirent::readdir(
+            fs,
+            dir,
+            &mut hash,
+            // 0 and 1 are `.` and `..`, which readdir's caller adds
+            &mut Names {
+                pos: 2,
+                names: &mut names,
+            },
+        ))
+        .map_err(|e| engine_error(Class::Read, "reading a directory", &e))?;
+        names.sort();
+        Ok(names)
+    }
+
+    /// The whole file, in pieces of at most MAX_IO, to @sink.
+    fn read_file(
+        &self,
+        inum: SubvolInum,
+        bi: &InodeUnpacked,
+        sink: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
+        // a damaged superblock can say 0, and next_multiple_of(0) panics
+        let block = self.fs().block_bytes().max(512);
+        self.watch.file(bi.bi_sectors);
+        let size = bi.bi_size;
+        let mut off = 0;
+        while off < size {
+            let want = (size - off).min(MAX_IO);
+            let len = want.next_multiple_of(block);
+            let data = self.read_aligned(inum, bi, off, len as usize)?;
+            sink(&data[..want as usize])?;
+            off += want;
+        }
+        Ok(())
+    }
+
+    /// A symlink's target: its data up to the first NUL, as fusemount's
+    /// readlink().
+    fn readlink(&self, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Vec<u8>> {
+        check_symlink_size(bi.bi_size)?;
+        let mut out = Vec::new();
+        self.read_file(inum, bi, &mut |d| {
+            out.extend_from_slice(d);
+            Ok(())
+        })?;
+        let end = out.iter().position(|&b| b == 0).unwrap_or(out.len());
+        out.truncate(end);
+        Ok(out)
+    }
 
     /// Seconds and nanoseconds of @t, an inode time in the filesystem's units.
-    pub fn time(&self, t: u64) -> (i64, u32) {
+    fn time(&self, t: u64) -> (i64, u32) {
         let ts = self.fs().time_to_timespec(t as i64);
         (ts.tv_sec, ts.tv_nsec as u32)
     }
