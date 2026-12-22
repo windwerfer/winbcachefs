@@ -173,30 +173,56 @@ def break_header(image, entry):
     image[entry.at + MAGIC] ^= 1
 
 
+def replay_start(found, entry):
+    """Where a replay up to @entry, one of the entries @found, has to begin: at the last_seq of the newest one flushed
+    by then, or the oldest there is. What is before that is in the btrees; without a later one keys are missing."""
+    oldest = entry.seq
+    seqs = {e.seq for e in found}
+    while oldest - 1 in seqs:
+        oldest -= 1
+    return max([oldest] + [e.last_seq for e in found if e.flush and e.seq <= entry.seq])
+
+
+def newest_flushed(found):
+    """The number in @found of the newest flushed entry."""
+    return max((i for i, e in enumerate(found) if e.flush), default=0)
+
+
 def replaying_three(image):
     """@image, a bytearray of an unclean image, made to replay the last three entries up to its newest flushed
-    one, which are returned; should the newest be unreadable, the first of the three alone is replayed."""
+    one, which are returned; should the newest be unreadable, all up to the first of the three are replayed. No entry
+    may name a later start than another: fs/ drops what is before the latest, even if a wrong checksum says it."""
     found = entries(image)
-    while found and not found[-1].flush:
-        found.pop()
-    last = found[-3:]
+    end = newest_flushed(found) + 1
+    last = found[max(end - 3, 0):end]
     if len(last) < 3 or last[2].seq - last[0].seq != 2:
         raise ValueError("no three journal entries in a row: %s" % [e.seq for e in found])
-    flushed(image, last[0], last[0].seq)
-    flushed(image, last[2], last[0].seq)
+    start = replay_start(found, last[0])
+    flushed(image, last[0], start)
+    unflushed(image, last[1])
+    flushed(image, last[2], start)
     return last
 
 
+def not_replayed(image):
+    """The newest entry of an unclean @image that is older than all its recovery replays."""
+    found = entries(image)
+    start = found[newest_flushed(found)].last_seq if found else 0
+    older = [e for e in found if e.seq < start]
+    if not older:
+        raise ValueError("no journal entry before %d: %s" % (start, [e.seq for e in found]))
+    return older[-1]
+
+
 def missing_newest(image):
-    """@image, a bytearray of an unclean image, made to replay the entry before its newest flushed one alone: that
+    """@image, a bytearray of an unclean image, made to replay up to the entry before its newest flushed one: that
     one has no header any more, and the next was never flushed. Without a next one, all three are one older."""
     found = entries(image)
-    newest = max((i for i, e in enumerate(found) if e.flush), default=0)
-    at = min(newest, len(found) - 2)
+    at = min(newest_flushed(found), len(found) - 2)
     three = found[max(at - 1, 0):at + 2]
     if len(three) < 3 or three[2].seq - three[0].seq != 2:
         raise ValueError("no three journal entries in a row: %s" % [e.seq for e in found])
-    flushed(image, three[0], three[0].seq)
+    flushed(image, three[0], replay_start(found, three[0]))
     break_header(image, three[1])
     unflushed(image, three[2])
 

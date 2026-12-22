@@ -751,7 +751,9 @@ def lost_wanted(a, base, btree, what, code):
         return got == whole
     if what == ROOT:
         return got != whole
-    return got != whole and any(got) and all(as_elsewhere(line, whole[0]) for line in got[0].splitlines())
+    # a lost key can leave another in sight, of a file that is gone: named as unread then
+    changed = got != whole or b"\nbcw: not read: " in a.stderr
+    return changed and any(got) and all(as_elsewhere(line, whole[0]) for line in got[0].splitlines())
 
 
 def as_elsewhere(line, listing):
@@ -790,16 +792,15 @@ def journal_copies(whole):
     """Copies of @whole, the bytes of an unclean image, that replay several journal entries: (what is wrong,
     its bytes, the code wanted, the line wanted on stderr or None, whether the answer is the undamaged one's)."""
     base = bytearray(whole)
-    first, middle, newest = damage.replaying_three(base)
+    _, middle, newest = damage.replaying_three(base)
     yield "nothing", base, 0, None, True
     # replayed as it is: what it says is right here, but nothing vouches for it
     bad = bytearray(base)
     damage.break_checksum(bad, middle)
     yield "a replayed entry", bad, Exit.READ, LOST_LINE % rb"journal entries: 1", True
     # not replayed: all it held is in the btrees since
-    bad = bytearray(base)
-    damage.flushed(bad, newest, middle.seq)
-    damage.break_checksum(bad, first)
+    bad = bytearray(whole)
+    damage.break_checksum(bad, damage.not_replayed(bad))
     yield "an entry not replayed", bad, 0, None, True
     # as a power cut leaves a write: the state before it
     bad = bytearray(base)

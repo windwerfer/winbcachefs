@@ -335,6 +335,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   newest replayed entry gives the same note, unless the superblock says that an earlier recovery skipped those numbers.
   A writer killed while several entries are on their way leaves the same gap: 7 of 206 unclean images of killed writers got
   the note, which is true of them too. In 2 of 5 looked at, the lost entry's place held data without a header, as damage does.
+  **Torn, but exit 6 (open, in `fs/`):** `ReadState::entry_add()` believes the `last_seq` of an entry before it looks at
+  its checksum, and drops all older entries. If that newest entry is then left out as torn, the one before it may
+  need some of them: on an unclean image with the flushed entries 22 (from 21 on) and 24 (from 23 on), one byte of 24's
+  checksum changed, nothing was left to replay, though 21 and 22 were whole. `bcw` says that the image is damaged.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
   show the gap; a crafted image without a `reflink` root, or without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a

@@ -137,7 +137,20 @@ class Journal(unittest.TestCase):
         image = journal_image([(n, n == 13, 13, b"") for n in range(10, 15)])
         self.assertEqual([e.seq for e in damage.replaying_three(image)], [11, 12, 13])
         self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image)][1:4],
-                         [(11, True, 11), (12, False, 13), (13, True, 11)])
+                         [(11, True, 10), (12, False, 13), (13, True, 10)])
+
+    def test_a_replay_begins_where_the_last_flush_says(self):
+        # 23 and 24 start later: what is before their last_seq would be dropped
+        image = journal_image([(21, False, 0, b""), (22, True, 21, b""), (23, True, 23, b""), (24, True, 23, b"")])
+        self.assertEqual([e.seq for e in damage.replaying_three(image)], [22, 23, 24])
+        self.assertEqual([(e.seq, e.last_seq) for e in damage.entries(image) if e.flush], [(22, 21), (24, 21)])
+
+    def test_the_entry_not_replayed_is_older_than_all_that_are(self):
+        image = journal_image([(n, n == 13, 12, b"") for n in range(10, 15)])
+        self.assertEqual(damage.not_replayed(image).seq, 11)
+        for few in ([(12, False, 0, b""), (13, True, 12, b"")], []):
+            with self.assertRaisesRegex(ValueError, "no journal entry before"):
+                damage.not_replayed(journal_image(few))
 
     def test_a_gap_or_too_few_are_an_error(self):
         for seqs in ((10, 12, 13), (12, 13)):
@@ -145,8 +158,8 @@ class Journal(unittest.TestCase):
                 damage.replaying_three(journal_image([(n, True, n, b"") for n in seqs]))
 
     def test_the_newest_flushed_entry_is_gone(self):
-        for newest, want in ((13, [(12, True, 12), (14, False, 14)]), (14, [(12, True, 12), (14, False, 14)]),
-                             (12, [(11, True, 11), (13, False, 13), (14, False, 14)])):
+        for newest, want in ((13, [(12, True, 10), (14, False, 14)]), (14, [(12, True, 10), (14, False, 14)]),
+                             (12, [(11, True, 10), (13, False, 13), (14, False, 14)])):
             image = journal_image([(n, n == newest, n, b"") for n in range(10, 15)])
             damage.missing_newest(image)
             self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image) if e.seq >= want[0][0]], want)
