@@ -340,7 +340,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   need some of them: on an unclean image with the flushed entries 22 (from 21 on) and 24 (from 23 on), one byte of 24's
   checksum changed, nothing was left to replay, though 21 and 22 were whole. `bcw` says that the image is damaged.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
-  show the gap; a crafted image without a `reflink` root, or without an `extents` root when the inode
+  show the gap (on `unclean` 164 of 218 lines, no note); a crafted image without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a
   filesystem killed soon after its format looks; a node dropped from the cache between its read and the look at it.
   An image marked on disk as having lost data also ends with exit 6 until a repair on Linux clears the mark; the
