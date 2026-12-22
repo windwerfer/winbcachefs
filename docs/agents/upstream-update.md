@@ -35,10 +35,10 @@ for p in patches/*.patch; do
 done
 ```
 
-- The first group ([layout.md](layout.md), today `0001`..`0010`) edits upstream files: read upstream's commits on
+- The first group ([layout.md](layout.md), today `0001`..`0013`) edits upstream files: read upstream's commits on
   each conflicting file
   (`git log $OLD..$NEW -- FILE`) before resolving. Keep the intent, take upstream's new shape.
-- The second group (today `0011`..`0019`) is new files under `os/windows_user/`: they apply clean; their breakage
+- The second group (today `0014`..`0022`) is new files under `os/windows_user/`: they apply clean; their breakage
   shows in step 2.
 - The last patch (Cargo tables and `Cargo.lock`) conflicts every time upstream touches a manifest. Rebuild its
   `Cargo.toml` hunks on upstream's layout by hand (`scripts/regen-lock-patch.sh` stops at the same conflict),
@@ -93,9 +93,9 @@ git -C /var/tmp/upd/writer apply "$BCW_CORPUS/writer/writer-fix.patch"   # G6; s
 (cd /var/tmp/upd/writer && RUSTUP_TOOLCHAIN=1.100.0 CARGO_TARGET_DIR=/var/tmp/upd/writer-target \
    cargo build --release --bin bcachefs)
 ORACLE=/var/tmp/upd/oracle-target/release/bcachefs WRITER=/var/tmp/upd/writer-target/release/bcachefs
-scripts/port-tests.sh native -p bcachefs-kernel
+scripts/port-tests.sh native
 scripts/port-tests.sh wine
-scripts/port-tests.sh bcw && scripts/port-tests.sh bcw-wine && scripts/port-tests.sh rcu
+scripts/port-tests.sh bcw && scripts/port-tests.sh bcw-wine && scripts/port-tests.sh rcu && scripts/port-tests.sh fuzz
 scripts/port-tests.sh corpus /var/tmp/upd/corpus $ORACLE scorecard/corpus-results.toml $WRITER   # a fresh directory
 python3 -I scripts/corpus/corpus.py hostile /var/tmp/upd/corpus \
     $CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/bcw.exe scorecard/hostile-results.toml       # nothing else running
@@ -163,10 +163,10 @@ the hostile run the update would have looked clean: it is not optional.
 ## What will conflict again
 
 - `os/linux_user/percpu.rs` (0002, 0003): upstream reworks it often; 0003 had to be redesigned this time.
-- `Cargo.toml`, `fs/Cargo.toml`, `Cargo.lock` (now 0020): every time upstream touches a manifest.
+- `Cargo.toml`, `fs/Cargo.toml`, `Cargo.lock` (now 0023): every time upstream touches a manifest.
 - `fs/journal/read.rs` (0004): imports, until upstream fixes G25 and the patch goes.
 - `fs/sb/io.rs` (new 0005): upstream is reworking superblock validation (efb9417c8 and after).
-- `os/linux_user/sched.rs`, `mod.rs` (0001) and `fs/mod.rs` (now 0010): context drift.
+- `os/linux_user/sched.rs`, `mod.rs` (0001) and `fs/mod.rs` (now 0013): context drift.
 - Shared `os/*.rs` that `linux_user` takes by `#[path]`: each new one is a Windows build error. Next likely
   `os/iattr.rs` (30c91c19f: "the inode is about to be userspace's too").
 - `crates/bcw/src/engine.rs` against `fs/`'s API: options, superblock printing, dirents, errors.

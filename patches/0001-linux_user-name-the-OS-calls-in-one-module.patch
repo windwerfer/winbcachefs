@@ -1,4 +1,4 @@
-From 1f7a43a31cde3f8ea32d8c615bc246acad8c78a8 Mon Sep 17 00:00:00 2001
+From 6d8cfdcf76443099fb5dfefc9ef7423bb61e20bf Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] linux_user: name the OS calls in one module

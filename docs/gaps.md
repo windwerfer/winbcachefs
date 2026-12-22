@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: the fuzz targets make the checksums again; the four panics found are fixed in the series) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: a damaged btree root is an error or a recorded loss; G18 lists patches 0006 to 0012) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -298,8 +298,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   counts exit 0 as clean and does not compare what was read.
 - **Open (larger):** the btree-node and journal fuzz targets make the checksums again since 2026-12-22
   ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
-  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009, each with its test, not sent
-  upstream. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
+  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009. Damaged btree roots panicked in three
+  more ways and lost a btree in silence in two: patches 0007 and 0010 to 0012
+  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). Still silent: a
+  root entry whose type byte is damaged, or that names another valid btree, when no other entry repeats it; it looks
+  like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something
@@ -460,13 +463,23 @@ them after every upstream rebase and drop the ones that no longer apply.
   a broken canary was a green run: 51035022838 was, though the series did not apply on upstream master.
 
 ### G18. Upstream bugs the port found and fixed
-- **Status (2026-12-17):** two. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
+- **Status (2026-12-22):** nine patches. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
   frees`: upstream frees a journal replay at another alignment than it allocated it with, undefined
   behaviour that glibc hides and Windows ends with `0xC0000374` (G2). Patch 0005 (from
   upstream efb9417c8 on; on main since the merge of 2026-12-18), `sb/io: repair() walks only the sections that fit`: a superblock section
   longer than the superblock, or empty, panics a read instead of being refused; found by the hostile corpus,
-  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Both commit
-  messages are written to be sent unchanged.
+  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Patches 0006 to 0012,
+  damage that panics or loses a btree without a record; the tests of 0007 to 0012 make their own images
+  (`src/wrappers/fs.rs`):
+  - 0006 `sb/members`: a member's first bucket past its last;
+  - 0007 `journal/validate`: keys and roots of a btree there can't be (ids of 63 and more);
+  - 0008 `journal/validate`: an entry that ends partway through an element;
+  - 0009 `recovery`: the entry replayed for want of a flush wasn't validated;
+  - 0010 `recovery`: a root whose key validation dropped was an empty btree, not a lost one;
+  - 0011 `btree`: a node pointer of a type or sequence number the node cache can't find a node by;
+  - 0012 `btree/read`: two roots that name one node.
+
+  The commit messages are written to be sent unchanged.
 - **Missing:** the report upstream, with the patch and its evidence (phase 4; the owner's call, AGENTS.md 7).
   Upstream issue *candidates* without a patch stay in their gaps (G11 scrypt, G12 replicas).
 - **Impact:** until upstream takes it, the patch is one more edit to an upstream file to rebase.

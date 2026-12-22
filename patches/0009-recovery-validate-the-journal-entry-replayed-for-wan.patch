@@ -1,4 +1,4 @@
-From e3a3aa39789b3e44d9c201ec5d79bd4be6690ee2 Mon Sep 17 00:00:00 2001
+From 0e18a1c39e764350e6331003aba6f0b22a425431 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] recovery: validate the journal entry replayed for want of a
@@ -20,7 +20,7 @@ Validate that entry as the ones journal_read() keeps are.
  3 files changed, 51 insertions(+), 17 deletions(-)
 
 diff --git a/fs/init/recovery.rs b/fs/init/recovery.rs
-index 27df21711..5bbf78d1a 100644
+index 7ee706f0d..fd1935c6a 100644
 --- a/fs/init/recovery.rs
 +++ b/fs/init/recovery.rs
 @@ -28,7 +28,7 @@ use crate::init::passes::{self, run_explicit_sb, RecoveryPass, RecoveryPassStabl
@@ -32,7 +32,7 @@ index 27df21711..5bbf78d1a 100644
  use crate::journal::sb as journal_sb;
  use crate::journal::seq_blacklist::blacklist_entries_gc;
  use crate::locking::{Alone, Guard, HoldsRef};
-@@ -773,6 +773,8 @@ fn recovery(fs: &Fs) -> Result<(), BchError> {
+@@ -783,6 +783,8 @@ fn recovery(fs: &Fs) -> Result<(), BchError> {
                   * entry, set it here:
                   */
                  i.j.last_seq = i.j.seq;
@@ -96,7 +96,7 @@ index 1b0cf00c1..97ff08620 100644
          /*
           * Rewind state only from the entries we replay: one kept for the
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 1a289d851..8b8e464c0 100644
+index 355b94ec1..0611a407b 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
 @@ -134,6 +134,7 @@ impl FsExt for Fs {
@@ -107,7 +107,7 @@ index 1a289d851..8b8e464c0 100644
      use bcachefs_kernel::c;
      use bcachefs_kernel::data::checksum::csum_vstruct;
      use bcachefs_kernel::format::{Bkey, Btree, Jset, JsetEntry, JsetEntryType, MetadataVersion, Nonce, SbHead,
-@@ -300,4 +301,30 @@ mod tests {
+@@ -335,4 +336,30 @@ mod tests {
              data[..8].fill(0);
          });
      }

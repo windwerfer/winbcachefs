@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (fuzz targets make the checksums again; four panics fixed, third fuzz run) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (a damaged btree root is an error or a recorded loss; fuzzing per target in CI, findings with their seeds) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -128,6 +128,21 @@ wrapped). Patch 0006 refuses the superblock. The tests are in the series too: `f
 Third run (2026-12-22, the same box, with the four fixes, both targets at once, 20 min each, starting from the
 second run's corpus): `journal` 1330 inputs, 581 of them that corpus; `btree_node` 2898, 601 of them that
 corpus. No finding. The three inputs above no longer panic.
+
+A review of 0006 to 0009 the same day fuzzed on and damaged btree roots by hand. A root is an entry of the journal,
+or of the superblock's clean section after a clean shutdown. What it found, and what turned up while fixing it:
+
+| Damage to a btree root's entry | Before | Fixed by |
+|---|---|---|
+| a btree id of 63 or more | the root was dropped without a record: `dirents` listed 0 of 265 lines | 0007, which claimed this and did it only for ids whose key was refused |
+| a key refused by the validation: a level too high, any damaged key in the clean section | an empty btree, no error (found here) | 0010: a lost root, recorded |
+| a key type that isn't a node pointer; a `btree_ptr_v2` with sequence number 0 | panic, `btree/cache/state.rs:166`, "a node hashed in with bc->lock already held" | 0011: refused where every node pointer is validated |
+| a sequence number of the range the cache keeps for btrees without a root | panic, `btree/interior/root.rs:251`, "a fake root's transition to live: EEXIST" (found here) | 0011 |
+| the node of another btree's root | panic, `btree/read.rs:1005`, "hashing a btree root's node: EEXIST" | 0012: the damaged root is lost, the other btree stays readable, whichever is read first |
+
+A lost root is an error in the log, and the btree is flagged in the superblock's `btrees_lost_data`, in memory
+only, as our images are read-only. **Not caught:** a root entry whose type byte is damaged, or that is renamed to
+another valid btree, and that no other journal entry repeats: a btree that never had a root looks the same.
 
 ## What we do and do not change
 

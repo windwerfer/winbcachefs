@@ -157,3 +157,7 @@ Entry shape:
   did: what passes validation is read as its type from there on.
 - 2026-12-22, fuzz-checksums: the regression tests make their images in code (`src/wrappers/fs.rs` in the series), so
   no image is in git and they can go upstream with the fixes.
+- 2026-12-22, fuzz-checksums: the checks on btree roots reuse upstream's fsck error ids. A new id is an on-disk number,
+  and upstream's next one would collide with it.
+- 2026-12-22, fuzz-checksums: when two roots name one node, the node's own header decides whose it is; the other btree
+  has lost its root, and its pointer is dropped without freeing the node.

@@ -1,4 +1,4 @@
-From 2df46e1702b0e7b364ad446e7f35d1ae2840e986 Mon Sep 17 00:00:00 2001
+From e461ebcfc935b36595777a5cc31053412a938a75 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Thu, 17 Dec 2026 11:46:31 +0100
 Subject: [PATCH] sb/io: repair() walks only the sections that fit

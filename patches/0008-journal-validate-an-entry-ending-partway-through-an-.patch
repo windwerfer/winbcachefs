@@ -1,4 +1,4 @@
-From cfae1f9f3516d6dbbc6af6d3dee173951760206c Mon Sep 17 00:00:00 2001
+From dc186e1e792645b441316a769b46c955fb0cee2d Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] journal/validate: an entry ending partway through an element
@@ -33,11 +33,11 @@ index b38e4bae3..e07b85adc 100644
      if let Some((err, at_least)) = bad {
          ctx.err(err, &message!("bad size {len}, expected {at_least}{}", A::MIN_LEN))?;
 diff --git a/src/wrappers/fs.rs b/src/wrappers/fs.rs
-index 5f00f681e..1a289d851 100644
+index 0575afc47..355b94ec1 100644
 --- a/src/wrappers/fs.rs
 +++ b/src/wrappers/fs.rs
-@@ -290,4 +290,14 @@ mod tests {
-             }
+@@ -325,4 +325,14 @@ mod tests {
+             assert!(fs.btree_lost_data(Btree(BTREE_ID_NR_MAX)), "id {id}");
          }
      }
 +

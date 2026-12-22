@@ -1,4 +1,4 @@
-From 52eb6b1fbffe86444fc8bbabd768243d53b89dfb Mon Sep 17 00:00:00 2001
+From f67e9855ac54b6f512640183650672dce18e98ea Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 15 Dec 2026 17:33:04 +0100
 Subject: [PATCH] journal/read: allocate a replay at the layout its ThinBox
