@@ -279,7 +279,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   entry (`read_target()`, `subvolume::lookup_not_deleted()`) and ends the walk on its error. The other names in that directory are still reached by
   path (`cat /keep/k`). As with the degraded listing (G5), listing the rest would need a change in
   upstream's readdir; it would go upstream, not into our tree.
-- **An overflow on a hostile superblock (2026-12-22, open):** a member whose `first_bucket` is past its `nbuckets`
+- **An overflow on a hostile superblock (2026-12-22, fixed by patch 0006):** a member whose `first_bucket` is past its `nbuckets`
   passes upstream's `validate_member()` (`fs/sb/members.rs:373`, the subtraction wraps, "as C's"); `buckets_alloc()`
   (`fs/alloc/buckets.rs:1032`) then panics in a debug build and wraps in a release build. `v1.24-empty`,
   `flip-05-block16128` gets there because an image never opened since its format has no superblock checksum, and
@@ -288,7 +288,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   alike: that variant exits 4 (ENOSPC_disk_reservation), no crash, no hang, image unchanged; images made on purpose
   (checksums remade) exit 4 or 6, or 0 with wrong data (next entry). A native debug run over 597 of the 640
   hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
-  Fix, not made: `validate_member()` refuses such a member.
+  With patch 0006 `validate_member()` refuses such a member.
 - **Damage that ends with exit 0 (2026-12-22, open):** `fs/` deletes a key it finds invalid from the btree node in
   memory, logs "flagging btree ... lost data" and goes on; `bcw` does not look at that flag. Seen in release:
   `snapshots`, `flip-01-block736` (one bit) lists 51 of 53 paths and exports without the missing file, exit 0; two
@@ -306,6 +306,18 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.
+- **Found by the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
+  formats 1.0 to 1.35, before and after the series).
+  - **An endless loop in `fs/`:** a child pointer that is a copy of an earlier sibling, or has its parent's `seq`, keeps
+    `list -R` at full load for ever (stopped after 90 s; the intact image takes 12 s). Older than the series; 0011 and 0012
+    cover roots only.
+  - **A damaged snapshots root refuses the whole image** (exit 4) since 0010, also when the filesystem has no
+    snapshots and could be read before. `fsck -y` on Linux repairs it. To look at again with `--rescue`.
+  - **A flipped bit in the length of a journal entry's part** drops the rest of that entry, roots included, and no btree
+    is marked as lost (`fs/journal/validate.rs`, `jset_validate_entries`); logged, exit 6.
+  - **Patch 0012** covers only the root that is read second; if the damaged one is read first, `fsck -y` reports and repairs
+    a missing backpointer. A damaged level on a journal key makes `fsck -y` fail every time
+    (`EINVAL_journal_replay_key_bad_btree_depth`), as before the series.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something
   fsck repairs. A Windows user opening an image from someone else makes the image untrusted input.
 - **Impact:** an agent rule ("never panic on hostile input") with nothing yet enforcing it. Phase 1
