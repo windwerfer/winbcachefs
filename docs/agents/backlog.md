@@ -32,6 +32,11 @@ Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before 
    from the repaired journal fuzz target: `enum_set.rs:63`, `journal/validate.rs:318`, `accounting_mem.rs:531`. One patch
    and one regression test each; candidates for upstream.
 
+3. **`export --rescue` and `--rescue --ignore-checksums`** ([decisions](decisions.md), 2026-12-22): after 1 and 2 are merged, before the kit.
+   Without a flag the beginning of a damaged file is then no longer kept. First find out whether the engine gives out data
+   with a wrong checksum, and in what pieces a file can be read around a bad place; and compare with the
+   documentation of the tools the decision names.
+
 ## 2b. Alpha: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned: [plan](plan-alpha-kit.md), briefs B1 to B5.

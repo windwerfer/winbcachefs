@@ -75,7 +75,7 @@ winbcachefs/                  # our repo (this project)
   HANDOFF.md                       # current state and exact next step, rewritten
   LICENSE                          # GPL-2.0
   README.md
-  .claude/settings.json            # Claude Code's own attribution off (AGENTS.md 4)
+  .claude/settings.json            # commits get the Assisted-by line, no other attribution (AGENTS.md 4)
   .gitignore                       # /bcachefs-tools/, /target/, *.img, /images/
   UPSTREAM                         # pinned upstream SHA and URL
   patches/                         # git format-patch series: the port (tracked)

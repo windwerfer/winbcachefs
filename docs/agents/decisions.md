@@ -677,3 +677,29 @@ workflow gets write permission. A manager still runs `scripts/ci-findings.py` da
 On the owner's decision (Thomas, 2026-12-22): `docs/engine-findings.md` in `bcachefs-test-images` lists engine bugs that one
 port found and the others share, with each port's status. No separate folder and no messages between managers: a list of
 facts does not go stale unseen. Fuzzing of the engine stays here; the other ports copy the patches.
+
+## 2026-12-22 (adopted, owner): export saves what can be read, and ends with a summary
+
+On the owner's decision (Thomas, 2026-12-22): `bcw export` from a damaged image copies everything that can still be read
+instead of stopping at the first error, ends with an error code, and at the end summarises what could not be copied. The
+draft contract [test-images](../contracts/test-images.md), which said that a failed export writes nothing, changes to match.
+
+## 2026-12-22 (adopted, owner): Claude Code writes the Assisted-by line
+
+On the owner's decision (Thomas, 2026-12-22): `.claude/settings.json` sets the line of AGENTS.md section 4 as Claude Code's
+commit attribution, so that a session is not told to leave it out. No email address, no `Co-Authored-By`: the owner is the
+only author GitHub counts. The model's name in it is changed when the model changes.
+
+## 2026-12-22 (adopted, owner): damaged files are copied only on request, in two steps
+
+On the owner's decision (Thomas, 2026-12-22), adding to the export entry above:
+
+1. **Without a flag** `bcw export` does not copy a file that is damaged, not even its beginning. The summary names it and
+   says that `--rescue` exists.
+2. **`--rescue`** copies what can be read of such a file. Gaps are filled with zeroes at their place, so that everything
+   else keeps its position (a video often still plays). The summary says how much is missing.
+3. **`--rescue --ignore-checksums`** also copies data whose checksum is wrong: often only a bit of it is, but nothing
+   vouches for it. Only if the engine gives such data out without a change in `fs/`; otherwise back to the owner.
+4. A file saved by either flag is always called `NAME.incomplete`, never by its real name. The exit code stays an error.
+5. Where in doubt, do what users of `rsync`, `ddrescue`, `robocopy` and btrfs' `rescue` options know. The guide says that a
+   dying disk is first copied with `ddrescue`, and that `bcw` repairs nothing.
