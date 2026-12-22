@@ -66,8 +66,9 @@ if timeout -k 30 1200 "$program" -merge=1 -timeout=30 -rss_limit_mb=4096 -artifa
   rm -rf "$work/corpus"
   mv "$work/shrunk" "$work/corpus"
 else
+  code=$?
   tail -5 "$work/merge.log"
-  note warning "the corpus was not shrunk (-merge=1 ended with $? or after 20 minutes)"
+  note warning "the corpus was not shrunk (-merge=1 ended with $code or after 20 minutes)"
 fi
 
 if [[ ${#found[@]} -gt 0 ]]; then exit 1; fi
