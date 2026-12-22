@@ -11,10 +11,13 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **`cargo xtask verify` takes 4 to 10 minutes,** nearly all of it the real-Windows kit's harness under Wine; the first
   run in a new worktree also builds everything. Run it in the background beside `cargo xtask ci`. `BCW_SKIP_KIT=1`
   skips the harness for a quick look, never for the run before a commit.
-- **Only one Wine gate at a time.** Every checkout shares one `WINEPREFIX`, and `scripts/corpus/corpus.py` ends
-  with `wineserver -k`, which kills the Wine programs of any other run.
-- **Wine 10 here aborts at once when `TMPDIR` is set,** to any directory: `free(): invalid pointer`, exit 134, even for
-  `wine cmd /c echo` (2026-12-22, 0 of 6 runs with it, 6 of 6 without). Unset it for anything that runs `bcw.exe`.
+- **One heavy job at a time, at the lowest priority** ([decision](decisions.md), 2026-12-22): the owner works on the same
+  computer. `scripts/heavy.sh COMMAND` takes the lock that all worktrees share; `cargo` does so by itself once `env.sh` is
+  loaded. It is also what keeps two Wine gates apart: every checkout shares one `WINEPREFIX`, and `scripts/corpus/corpus.py`
+  ends with `wineserver -k`, which kills the Wine programs of any other run. Waiting counts against the 10 minutes of a
+  foreground command, so start heavy jobs in the background. Never call plain `flock` on that lock around `cargo` in a
+  loaded shell: it would wait for itself.
+- **A test that fails only because of a timeout** may just have run at low priority. Report it to the owner; do not weaken it.
 - **Two checkouts must not share a `CARGO_TARGET_DIR`:** the `xtask` binary remembers the checkout it was built in
   and then checks the wrong one. `scripts/env.sh` gives each worktree its own.
 - **A new worktree has no `bcachefs-tools/`** (git-ignored), and `cargo xtask verify` then fails in the kit's harness

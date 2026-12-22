@@ -88,6 +88,8 @@ Report:    at most 30 lines: result, commits, what ran and where, surprises, ope
   `git worktree add -b NAME /var/tmp/NAME/wt main`. For work in `../bcachefs-test-images`, the same there.
 - **One writer at a time** per repository. A second one only with its own worktree, its own files, and no gate
   under Wine at the same time ([why](pitfalls.md#builds-and-gates)). Workers that only read may run beside it.
+- **Long jobs on pushed code** (fuzzing, the hostile variants) go to a cloud computer, if the owner has set one up:
+  [cloud-jobs](cloud-jobs.md).
 - **Give a worker the facts it needs, not the history.** No chat, no old reports, no rejected ideas. Briefs are not
   kept as files: results go to the documents, so no old brief can mislead a later session.
 - **Continue a worker** only for a small correction of what it just did. For anything new, start a fresh one.

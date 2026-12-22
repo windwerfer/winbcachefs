@@ -5,12 +5,16 @@
 #   . scripts/env.sh
 # A worktree /var/tmp/NAME/wt builds in /var/tmp/NAME/target. BCW_CORPUS is a clone of bcachefs-test-images at
 # the CORPUS pin, made on first use, so ../bcachefs-test-images may be at any commit.
+# The shell that loads it, and all it starts, runs at the lowest priority from then on (the owner works on this
+# computer too), and its `cargo` waits for any other heavy job (scripts/heavy.sh; `command cargo` does not wait).
 bcw_env() {
   local top main short sha
   top=$(git rev-parse --show-toplevel) && main=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
   main=${main%/.git}
   [[ -f "$top/CORPUS" && -f "$top/UPSTREAM" ]] || { echo "env.sh: $top is not a winbcachefs checkout" >&2; return 1; }
 
+  renice -n 19 -p $$ > /dev/null && ionice -c 3 -p $$ || return 1
+  export BCW_TOP=$top
   export GIT_PAGER=cat GIT_EDITOR=true
   if [[ "$top" == "$main" ]]; then
     export CARGO_TARGET_DIR=/var/tmp/bcachefs-windows-target
@@ -40,4 +44,5 @@ bcw_env() {
     fi
   fi
 }
+cargo() { "$BCW_TOP/scripts/heavy.sh" cargo "$@"; }
 bcw_env

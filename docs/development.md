@@ -24,7 +24,8 @@ git config core.hooksPath .githooks    # once per clone: the commit-message chec
 
 `scripts/env.sh` (bash or zsh) sets the build directory outside the repository (one per worktree), the Wine prefix,
 the corpus at the `CORPUS` pin, `$ORACLE`, `$WRITER`, `$NATIVE`, `$EXE`, and puts `shellcheck` and `actionlint` on the
-`PATH`. Its paths are the dev container's. Traps: [pitfalls](agents/pitfalls.md).
+`PATH`. It also puts the shell at the lowest priority for good, and makes `cargo` run through `scripts/heavy.sh`: one heavy job
+at a time on this computer. Its paths are the dev container's. Traps: [pitfalls](agents/pitfalls.md).
 
 ## Everyday commands
 

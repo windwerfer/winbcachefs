@@ -703,3 +703,16 @@ On the owner's decision (Thomas, 2026-12-22), adding to the export entry above:
 4. A file saved by either flag is always called `NAME.incomplete`, never by its real name. The exit code stays an error.
 5. Where in doubt, do what users of `rsync`, `ddrescue`, `robocopy` and btrfs' `rescue` options know. The guide says that a
    dying disk is first copied with `ddrescue`, and that `bcw` repairs nothing.
+
+## 2026-12-22 (adopted, owner): work on the owner's computer runs at the lowest priority, one heavy job at a time
+
+On the owner's decision (Thomas, 2026-12-22): every build, test, fuzz run and Wine gate runs with `nice` 19 and idle disk
+priority, and only one heavy job at a time across all worktrees, so that the owner can use the computer meanwhile. Set in
+one place, `scripts/env.sh`, with `scripts/heavy.sh`. A test that then fails only because of a timeout is reported, not weakened.
+
+## 2026-12-22 (adopted, owner): long jobs may run on a cloud computer
+
+On the owner's decision (Thomas, 2026-12-22): long jobs on pushed code may go to a cloud session that the owner creates,
+by the rules in [cloud-jobs](cloud-jobs.md). It never pushes and has no login; its answer is a report to check. Until a full run
+there has matched one here, the local run counts. Reports to upstream are prepared in the separate folder
+`../bcachefs-upstream-reports`; nothing goes to upstream without the owner's yes.

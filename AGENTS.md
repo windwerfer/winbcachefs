@@ -75,7 +75,9 @@ support, rewriting `fs/`. There is **no** clean-room rule: reading and following
 
 ## 3. Gates
 
-Load the environment first, in the checkout or worktree you work in: `. scripts/env.sh`.
+Load the environment first, in the checkout or worktree you work in: `. scripts/env.sh`. Everything then runs at the lowest
+priority, and `cargo` waits its turn: one heavy job at a time on this computer. Start any other heavy script (`verify.sh`,
+`fuzz.sh`, `port-tests.sh`) with `scripts/heavy.sh` in front ([why](docs/agents/pitfalls.md#builds-and-gates)).
 
 | When | Command |
 |---|---|
@@ -152,6 +154,7 @@ Corpus floors and parity numbers only go up.
 | [docs/development.md](docs/development.md) | commands: build, test, regenerate |
 | [docs/contracts/](docs/contracts/README.md) | promises that change only with an owner decision |
 | [docs/agents/manager.md](docs/agents/manager.md), [worker.md](docs/agents/worker.md) | the two roles; at most 150 lines each |
+| [docs/agents/cloud-jobs.md](docs/agents/cloud-jobs.md) | how a long job is given to a cloud computer |
 | [docs/agents/pitfalls.md](docs/agents/pitfalls.md) | what broke or will, and what to do |
 | [docs/agents/decisions.md](docs/agents/decisions.md) | the owner's decisions, dated; an entry is superseded, never edited |
 | [docs/agents/choices.md](docs/agents/choices.md) | agents' own engineering choices |
