@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: GPL-2.0
 //! bcachefs names are bytes. Shown to a user they are escaped losslessly:
 //! printable UTF-8 as itself, `\` as `\\`, and every other byte (invalid
-//! UTF-8, control characters, whitespace other than a space) as `\xHH`.
+//! UTF-8, control characters, whitespace other than a space, characters that
+//! are invisible or turn the text around them) as `\xHH`.
 //! `unescape` reverses it, so a name `list` prints can be passed back to
 //! `cat`.
 
 use std::path::Path;
+
+/// Whether @c is a format character that shows nothing itself: a name with one
+/// can look like another, or, reversed in part, end in another extension.
+fn invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
 
 /// The lossless, printable form of @name.
 pub fn escape(name: &[u8]) -> String {
@@ -14,7 +33,7 @@ pub fn escape(name: &[u8]) -> String {
         for c in chunk.valid().chars() {
             if c == '\\' {
                 out.push_str("\\\\");
-            } else if c.is_control() || (c.is_whitespace() && c != ' ') {
+            } else if c.is_control() || (c.is_whitespace() && c != ' ') || invisible(c) {
                 let mut buf = [0u8; 4];
                 for b in c.encode_utf8(&mut buf).bytes() {
                     out.push_str(&format!("\\x{b:02x}"));
@@ -117,12 +136,41 @@ mod tests {
     }
 
     #[test]
+    fn what_hides_in_a_name_is_escaped() {
+        // shown as `invoiceexe.pdf` by a terminal that obeys it
+        let reversed = "invoice\u{202e}fdp.exe";
+        assert_eq!(escape(reversed.as_bytes()), "invoice\\xe2\\x80\\xaefdp.exe");
+        let hidden = [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{200b}',
+            '\u{200f}',
+            '\u{2028}',
+            '\u{202a}',
+            '\u{202e}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{feff}',
+            '\u{e0041}',
+        ];
+        for c in hidden {
+            let name = format!("a{c}b");
+            let shown = escape(name.as_bytes());
+            assert!(shown.is_ascii(), "{c:?}: {shown}");
+            assert_eq!(unescape(&shown), Ok(name.into_bytes()));
+        }
+        let visible = "\u{2010}\u{2027}\u{2030}\u{5d0}\u{627}\u{fffd}";
+        assert_eq!(escape(visible.as_bytes()), visible);
+    }
+
+    #[test]
     fn a_host_path_holds_no_control_characters() {
         let sep = std::path::MAIN_SEPARATOR;
-        let path: std::path::PathBuf = ["out", "a\u{9b}31m\u{7f}\u{e9}"].iter().collect();
+        let path: std::path::PathBuf = ["out", "a\u{9b}31m\u{7f}\u{202e}\u{e9}"].iter().collect();
         assert_eq!(
             escape_host(&path),
-            format!("out{sep}a\\xc2\\x9b31m\\x7f\u{e9}")
+            format!("out{sep}a\\xc2\\x9b31m\\x7f\\xe2\\x80\\xae\u{e9}")
         );
     }
 

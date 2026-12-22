@@ -217,3 +217,7 @@ Entry shape:
   symlinks had hidden two damaged files. The summary no longer says "all are listed": it says how many are, and an
   export that stopped names the path in summary and list. The list's name is one no entry of the image has in that
   directory, also none that could not be read: else the list passes for that file.
+- 2026-12-22, session lost-data (second review): invisible and direction-changing format characters are escaped in `escape()`
+  itself, so in `list` too, where a person is as easily deceived as in a message. What reads `list` back (`corpus.py`,
+  `scripts/real/`, `bcw cat`) undoes `\xHH`, so the names it gets are the same bytes; no golden and no corpus tree has
+  such a name. The price: an emoji joined with U+200D, and Persian names with U+200C, show `\xHH` in the middle.
