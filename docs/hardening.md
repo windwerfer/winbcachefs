@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-20 · **Change:** minor (review of damaged subvolumes, W6 S3) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (fuzz targets make the checksums again; three open panics) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -72,9 +72,27 @@ on-disk structure of a seed image and reading the whole image through bcw (`list
 `superblock` (the primary superblock; the harness makes its crc32c again so mutations reach
 `validate()` instead of all failing the checksum and falling back to a backup copy), `btree_node`
 (the inodes btree's root node), `extent` (the extents btree's root node), `dirent` (the dirents
-btree's root node) and `journal` (the newest journal bucket of an image killed mid-format, so the
-journal is read). Btree node and journal checksums are not made again, so most of those mutations
-end at the checksum check; that is a known limit of these targets. Seeds: `fuzz/seed.py ORACLE`.
+btree's root node) and `journal` (the journal bucket that is replayed of an image killed mid-format). Seeds: `fuzz/seed.py ORACLE`.
+
+The harness makes the checksums inside a `btree_node` or `journal` region again after the mutation: each
+bset's, each journal entry's, of every type that needs no key (`fuzz/src/lib.rs`). One input in eight, chosen
+by a hash of its bytes, keeps the checksums the mutation left, so that path stays fuzzed too and an artifact
+replays as it was found. `extent` and `dirent` regions are btree nodes as well and are not repaired yet. The
+replay mode prints how many inputs `fs/` found a wrong checksum in, and leaves the input it was reading as
+`input` beside its copy of the image. Seeded mutations without a checksum error (2026-12-22):
+
+| Target | Mutations | Without the repair | With it |
+|---|---:|---:|---:|
+| `btree_node` | 400 | 105 | 355 |
+| `journal` | 150 | 18 | 130 |
+
+A wrong checksum does not always end the reading: a btree node with no other copy is parsed all the same
+(`NodeValidate::err` in `fs/btree/validate.rs`), and if no journal entry with a flush is left, `fs/` uses the
+newest entry unverified (`fs/init/recovery.rs`).
+
+Until 2026-12-22 the `journal` target never touched the journal. `show-super` prints a bucket range with an
+exclusive end; `seed.py` took the end for the last bucket and picked the btree node behind the journal. The
+region is now the bucket of the newest entry with a flush, the one that is replayed.
 
 ```sh
 python3 -I fuzz/seed.py /var/tmp/bcw/oracle-target/release/bcachefs     # prints BCW_FUZZ_SEEDS=<dir>
@@ -90,6 +108,18 @@ uploads findings as artifacts.
 First run (2026-12-06, this box, 61 s per target, no finding; evidence of that run only): superblock
 381 inputs, btree_node 363, journal 137, extent 363, dirent 360; about 6 inputs a second, as every
 input opens the whole filesystem. The replay mode ran 40 seeded mutations per target, all clean.
+
+Second run (2026-12-22, the same box, 25 to 28 min per target, the harness as above, cargo-fuzz's default build: release
+with overflow checks and debug assertions): `btree_node` 6942 inputs, no finding; `journal` 4257 inputs in 10
+starts, 9 of them ended by the first panic below, the first after 27 s. The replay mode found the other two.
+None is fixed.
+
+| Panic in `fs/` | Input, minimised to | Needs |
+|---|---|---|
+| `data_structures/enum_set.rs:63` (`EnumSet::from`), "index 128 out of range", from `set_btrees_lost_data_ever()` | 3 bytes: a journal entry's btree id above 63 whose key is then dropped as invalid | right checksum |
+| `journal/validate.rs:318` (`EntryOps::arm`), "its size, checked" | 1 bit of a journal entry | right checksum |
+| `alloc/accounting_mem.rs:531` (`validate_late`), "assertion failed: r.validate(..)" | 1 bit of the newest journal entry | wrong checksum, so that no entry with a flush is left |
+
 
 ## What we do and do not change
 

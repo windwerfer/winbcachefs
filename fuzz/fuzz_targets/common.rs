@@ -268,6 +268,9 @@ pub fn replay(target: &'static str) {
     let len = base.len() as u64;
     let read = |d: &[u8]| {
         with_region(target, d, |s| {
+            // what a crash leaves behind, to give to the libFuzzer build
+            let input = s.image.with_file_name("input");
+            std::fs::write(&input, d).unwrap_or_else(|e| fail(format!("{}: {e}", input.display())));
             read_through_bcw(s);
             check(s)
         })

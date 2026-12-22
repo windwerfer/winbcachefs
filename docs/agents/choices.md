@@ -145,3 +145,9 @@ Entry shape:
   of a list of stages. Reason: a stage added later counts by having an `id`, and `scripts/test_canary_verdict.py` fails
   when a step with `continue-on-error` has none. A stage that was not run or was cancelled fails the job too: nothing
   in the canary is skipped for a good reason.
+- 2026-12-22, fuzz-checksums: the checksums are made again by a step at the start of the target, not by a libFuzzer
+  custom mutator: it is a function of the input alone, so an artifact replays without the mutator, the replay mode
+  shares it, and it needs no `unsafe`. A hash of the input picks the one in eight that is left as it is: a control
+  byte would have changed the seed format and would almost never have been mutated.
+- 2026-12-22, fuzz-checksums: the fuzz crate depends on `bcachefs-kernel` directly (already in its lock through
+  `bcw`), so checksums and header offsets are upstream's own and not a further copy.

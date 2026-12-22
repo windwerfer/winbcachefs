@@ -33,7 +33,7 @@ target = "Fuzz targets: superblock, btree node, journal entry, extent, dirent"
 status = "done"
 phase = 1
 gap = "G7"
-note = "fuzz/: superblock, btree_node (inodes root), journal (unclean image), extent, dirent targets over bcw's read path; cargo-fuzz 0.13.2 on stable 1.100 with --sanitizer none, 61 s per target on 2026-12-06, no finding: superblock 381 runs, btree_node 363, journal 137, extent 363, dirent 360 (evidence of that run only); seeded replay mode without libFuzzer (40 mutations per target, clean)"
+note = "fuzz/: superblock, btree_node (inodes root), journal (unclean image), extent, dirent targets over bcw's read path; cargo-fuzz 0.13.2 on stable 1.100 with --sanitizer none, 61 s per target on 2026-12-06, no finding: superblock 381 runs, btree_node 363, extent 363, dirent 360 (evidence of that run only; journal 137, but its seed was not a journal bucket until 2026-12-22); btree_node and journal make their checksums again since 2026-12-22, then 25 min each: btree_node 6942 inputs, no finding, journal 4257 inputs and three open panics in fs/ (docs/hardening.md, Fuzz targets); seeded replay mode without libFuzzer"
 
 [[item]]
 id = "SAFE-5"
