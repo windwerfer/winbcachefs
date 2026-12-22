@@ -1,7 +1,7 @@
 # Plan: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned on 2026-12-22 by reading only; nothing here
-is built yet. Delete this file when the kit has run and its results are recorded. The three questions at the end need
+is built yet. Delete this file when the kit has run and its results are recorded. The question at the end needs
 the owner first.
 
 ## The kit
@@ -57,6 +57,7 @@ How long the hostile part takes on Windows is not measured; B4 measures it.
 
 ## Questions to the owner
 
-1. Is W7 `yes` when all 640 variants pass, with the note that this covers this corpus and not every image?
-2. May the kit contain the unmodified, pinned Python from python.org, used only inside the kit's folder?
-3. May the test-images contract change for this (new bundle rows, the hostile part, answers from a release build)?
+Open: is W7 `yes` when all 640 variants pass, with the note that this covers this corpus and not every image?
+
+Answered on 2026-12-22 ([decisions](decisions.md)): the kit may contain the pinned Python; the test-images contract may
+change once the open question is decided.

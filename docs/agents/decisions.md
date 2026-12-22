@@ -624,3 +624,20 @@ exception e9 are removed. It is kept outside this repository. Point 1 of the ent
 On the owner's wish (Thomas, 2026-12-22): the Claude account is also used for studying. When the account's 5-hour
 window is at 90% or more, the manager pauses all work here and resumes once the next window opens. How it is
 measured: [manager](manager.md), *Delegating*.
+
+## 2026-12-22 (adopted, owner): two managers on two accounts take turns; pause at 80% and 90%
+
+On the owner's decision (Thomas, 2026-12-22), replacing the single 90% of the entry above:
+
+1. Two manager sessions, each on its own Claude account, may be open in this checkout. Only the one that holds the turn
+   changes files, commits or starts workers. The turn is kept in a small file outside git, with a sign of life and a log
+   of handovers. The other one waits, may answer the owner, and takes over when the turn is free, or when the holder has
+   given no sign of life for 20 minutes and leftovers were looked at.
+2. The holder gives up the turn at its account's limit: 80% of the 5-hour window on the account the owner also studies
+   with, 90% on the other one. Which account is which is not written in the repository.
+
+## 2026-12-22 (adopted, owner): the alpha kit may bring Python, and the test-images contract may follow it
+
+On the owner's decision (Thomas, 2026-12-22), for the [kit plan](plan-alpha-kit.md): the kit may contain the unmodified,
+pinned Python from python.org, used only inside the kit's folder. The test-images contract may be changed to match the
+kit once the owner has decided what makes W7 `yes`; that question is still open.

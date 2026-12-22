@@ -10,17 +10,18 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 - Last full gate: `scripts/verify.sh 1` on the box on 2026-12-21, 26404 of 26404 checks, hostile 640 of 640 clean.
 - To push (2026-12-22): `bcachefs-test-images` (three commits, S5) first, then this repository. CI on GitHub is green
   at c7eb11e.
-- The owner studies on the same Claude account: work pauses at 90% of the 5-hour window
-  ([how](docs/agents/manager.md#delegating)).
+- Two manager sessions on two accounts take turns ([decision](docs/agents/decisions.md), 2026-12-22). The script for it is
+  not built yet: until then the owner says who works. The first manager stopped on 2026-12-22 at its usage limit, with
+  no worker running and no worktree left.
 
 ## Exact next step
-Brief B1 of the [kit plan](docs/agents/plan-alpha-kit.md), once the owner has answered its three questions. Item 1 of the
-[backlog](docs/agents/backlog.md), adopting the new images, waits for the push of `bcachefs-test-images`.
+Item 0 of the [backlog](docs/agents/backlog.md): the script with which two managers take turns. It does not wait for the
+owner. Then B1 of the [kit plan](docs/agents/plan-alpha-kit.md), once its open question is answered. Adopting the new
+images waits for the push of `bcachefs-test-images`.
 
 ## Open questions to the owner
-1. The three questions of the kit plan.
-2. Pause at 90% of the usage window, or earlier (80% recommended)?
-3. Not urgent: which drive replaces the retired SD card as the correctness drive?
+1. Is W7 `yes` when all 640 hostile variants pass on the real PC (recommended, with the limit written into the row)?
+2. Not urgent: which drive replaces the retired SD card as the correctness drive?
 
 ## Uncommitted work
 None.

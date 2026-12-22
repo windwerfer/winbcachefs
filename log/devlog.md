@@ -106,3 +106,4 @@ Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo che
 - 2026-12-22 launcher removed: scripts/run-gated.sh, TOOL-11 and Sonar e9 gone (owner); old session output and merged branches deleted. Open: nothing.
 - 2026-12-22 manager: S5 of bcachefs-test-images merged there (85b09c3: symlinks, damaged-dirent, partition-gpt/-mbr, profile android-next); usage pause at 90% of the 5-hour window. Open: owner push, then the CORPUS pin.
 - 2026-12-22 kit plan: docs/agents/plan-alpha-kit.md (one zip, W1/W5 rows in the bundle, 640 hostile variants as base images plus changes, briefs B1-B5); found: debug bcw panics at buckets.rs:1032 on v1.24-empty flip-05-block16128, the bundle's answers come from a debug build. Open: three owner questions.
+- 2026-12-22 manager: owner decisions recorded (two managers take turns, pause at 80%/90%, Python in the kit); design of scripts/manager-turn.sh in the backlog, not built. Open: item 0, W7 question, owner push.
