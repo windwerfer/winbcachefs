@@ -62,11 +62,11 @@ def root_node(oracle, img, btree):
 def newest_journal_bucket(oracle, img):
     """The journal bucket whose first jset has the highest sequence number."""
     m = re.search(r"Buckets:\s+(\d+)-(\d+)", run([oracle, "show-super", "-f", "journal_v2", img]))
-    first, last = int(m.group(1)), int(m.group(2))
+    first, end = int(m.group(1)), int(m.group(2))  # end is one past the last: fs/journal/sb.rs to_text()
     bs = bucket_size(oracle, img)
     with open(img, "rb") as f:
         d = f.read()
-    best = max(range(first, last + 1), key=lambda b: struct.unpack_from("<Q", d, b * bs + 24)[0]
+    best = max(range(first, end), key=lambda b: struct.unpack_from("<Q", d, b * bs + 24)[0]
                if any(d[b * bs:b * bs + 64]) else -1)
     return best * bs, min(bs, MAX_REGION)
 

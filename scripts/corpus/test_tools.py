@@ -200,10 +200,10 @@ class Seed(unittest.TestCase):
 
     def format_image(self, oracle, tree, img, killed=False):
         """An image as the oracle would leave it: the superblocks, and journal buckets 3 and 4 with
-        sequence numbers 7 and 9."""
+        sequence numbers 7 and 9. Bucket 5, after the journal, holds more than either at the same offset."""
         self.made.append((oracle, os.listdir(tree), os.path.basename(img), killed))
         d = sb_bytes()
-        for bucket, seq in ((3, 7), (4, 9)):
+        for bucket, seq in ((3, 7), (4, 9), (5, 1 << 32)):
             struct.pack_into("<Q", d, bucket * 65536 + 24, seq)
         with open(img, "wb") as f:
             f.write(d)
