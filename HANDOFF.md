@@ -14,13 +14,13 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   ([how](docs/agents/manager.md#delegating)).
 
 ## Exact next step
-Backlog item 2, the kit for one run on the real Windows PC: a worker that only plans was started on 2026-12-22. If no
-plan is recorded in the [backlog](docs/agents/backlog.md), start it again. Item 1, adopting the new images, waits for
-the push of `bcachefs-test-images`.
+Brief B1 of the [kit plan](docs/agents/plan-alpha-kit.md), once the owner has answered its three questions. Item 1 of the
+[backlog](docs/agents/backlog.md), adopting the new images, waits for the push of `bcachefs-test-images`.
 
 ## Open questions to the owner
-1. Pause at 90% of the usage window, or earlier (80% recommended)?
-2. Not urgent: which drive replaces the retired SD card as the correctness drive?
+1. The three questions of the kit plan.
+2. Pause at 90% of the usage window, or earlier (80% recommended)?
+3. Not urgent: which drive replaces the retired SD card as the correctness drive?
 
 ## Uncommitted work
 None.

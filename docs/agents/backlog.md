@@ -18,10 +18,8 @@ androidbcachefs switches its image script to `bti` itself. That is that project'
 
 ## 2. Alpha: one kit for one run on the real Windows PC
 
-W1, W5 and W7 are `partly` ([stage gates](../../ROADMAP.md#stage-gates)). Missing on a real PC: the versions 1.0 to
-1.33 (W1), lz4 and gzip (W5), the hostile corpus (W7, [G7](../gaps.md#g7-hostile-images)). Put all three into one
-kit, proved under Wine and in the VM first, so that the owner runs it once. How large the hostile part gets, and how
-it runs without Python on that PC, is the first question: start with a worker that only plans.
+Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned: [plan](plan-alpha-kit.md), briefs B1 to B5.
+Next is B1, once the owner has answered the plan's three questions.
 
 ## 3. Small and independent
 
