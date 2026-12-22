@@ -333,6 +333,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   entry as ignored and `bcw` prints a note, exit 0. If its header is damaged (the magic, or a size that cannot be), `fs/`
   takes the place for empty and keeps nothing of it, but its number is missing: 13, 14, 15, 17, 18. A gap above the
   newest replayed entry gives the same note, unless the superblock says that an earlier recovery skipped those numbers.
+  A writer killed while several entries are on their way leaves the same gap: 7 of 206 unclean images of killed writers got
+  the note, which is true of them too. In 2 of 5 looked at, the lost entry's place held data without a header, as damage does.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
   show the gap; a crafted image without a `reflink` root, or without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a
