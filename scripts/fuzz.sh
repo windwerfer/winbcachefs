@@ -41,7 +41,8 @@ cp "$seed" "$work/corpus/seed"
 status=0
 timeout -k 30 $((minutes * 60 + 1200)) "$program" "$work/corpus" -fork="$processes" \
   -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1 -max_total_time=$((minutes * 60)) \
-  -timeout=30 -rss_limit_mb=4096 -max_len="$(stat -c %s "$seed")" -artifact_prefix="$work/findings/" || status=$?
+  -timeout=30 -report_slow_units=30 -rss_limit_mb=4096 -max_len="$(stat -c %s "$seed")" \
+  -artifact_prefix="$work/findings/" || status=$?
 
 shopt -s nullglob
 found=("$work"/findings/*)

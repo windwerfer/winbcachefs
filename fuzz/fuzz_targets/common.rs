@@ -30,6 +30,10 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Mutex, OnceLock};
 
+/// Bytes an export may write: a damaged inode can claim gigabytes of holes, and
+/// writing their zeroes takes longer than an input may (libFuzzer's -timeout).
+const MAX_OUTPUT: &str = "268435456";
+
 struct Seed {
     image: PathBuf,
     out: PathBuf,
@@ -212,7 +216,13 @@ fn read_through_bcw(s: &Seed) {
     let (image, out) = (s.image.as_os_str(), s.out.as_os_str());
     for args in [
         vec!["list".as_ref(), "-R".as_ref(), image],
-        vec!["export".as_ref(), image, out],
+        vec![
+            "export".as_ref(),
+            "--max-output".as_ref(),
+            MAX_OUTPUT.as_ref(),
+            image,
+            out,
+        ],
     ] {
         let code = bcw(&args);
         assert!(
