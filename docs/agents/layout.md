@@ -93,6 +93,7 @@ winbcachefs/                  # our repo (this project)
   scripts/
     env.sh                         # the build and test environment, sourced
     verify.sh                      # the full gate
+    manager-turn.sh                # which of two manager sessions may work (agents/manager.md)
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
     apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
     export-patches.sh              # format-patch $SHA..HEAD into patches/

@@ -41,6 +41,7 @@ cargo xtask port-status        # is bcachefs-tools/ present?
 cargo xtask reused OLD NEW     # upstream's changes to the files the port reuses or follows
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the full gate: verify + ci + phase checks
+scripts/manager-turn.sh --help # whose turn it is, of two manager sessions (docs/agents/manager.md)
 python3 -I scripts/pycover.py OUT.xml   # every tracked test_*.py; line coverage of every tracked
                                # *.py (stdlib sys.monitoring) as SonarCloud's generic report, a table on stderr
 ```

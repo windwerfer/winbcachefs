@@ -130,3 +130,10 @@ Entry shape:
 - 2026-12-22, workflow set-up: the commit hook is a shell script beside the Rust check of the same lines, because a
   hook that first compiles `xtask` would be slow and would build inside the repository without `scripts/env.sh`.
 - 2026-12-22, workflow set-up: the ROADMAP's "Current focus" names the goal only; the order of work is in the backlog.
+- 2026-12-22, manager: beyond the design in the decision, `scripts/manager-turn.sh` takes two limits (5-hour and weekly,
+  whichever is reached first); `hold` ends with the Claude session that started it (process and start time), when the
+  turn is given up and when a newer `hold` starts; a refreshing `take` by the holder is allowed; a missing or damaged state
+  is an error and only `init` creates one; a release note names leftovers by the word "uncommitted" and by worktree path.
+  Reason: a forgotten process must not keep a turn alive, and no turn is taken by accident.
+- 2026-12-22, session manager-turn: at a limit or without a reading, `wait` reads usage every 15 minutes, not 5, and does
+  not give up. Reason: each reading spends the quota it measures, and at a full window readings may fail until it opens.
