@@ -671,3 +671,9 @@ variants did not show it ([G7](../gaps.md#g7-hostile-images)).
 On the owner's decision (Thomas, 2026-12-22): each canary job fails if one of its stages failed, so that GitHub can mail
 the owner about it, every night until it is fixed. All stages still run first. No issue is opened by a job and no
 workflow gets write permission. A manager still runs `scripts/ci-findings.py` daily: a schedule that stopped sends no mail.
+
+## 2026-12-22 (adopted, owner): engine bugs are shared through one file in bcachefs-test-images
+
+On the owner's decision (Thomas, 2026-12-22): `docs/engine-findings.md` in `bcachefs-test-images` lists engine bugs that one
+port found and the others share, with each port's status. No separate folder and no messages between managers: a list of
+facts does not go stale unseen. Fuzzing of the engine stays here; the other ports copy the patches.

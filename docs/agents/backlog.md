@@ -3,15 +3,16 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
-## 0. The canary goes red when a stage fails
+## 0. The patch series on upstream master
 
-Decided on 2026-12-22 ([decisions](decisions.md)). The present failure, the series on upstream master, is the rebase
-trial in section 4.
+After section 2. The canary is red, and mails the owner every night, until the series applies on upstream's newest code.
+A trial first: what does not apply, and what it takes ([how](upstream-update.md)). Moving the pin needs the owner. The canary
+may need a second set of patches for master if the pin stays.
 
 ## 1. Adopt the new test images
 
 S5 is merged in `../bcachefs-test-images` (85b09c3): `symlinks`, `damaged-dirent`, `partition-gpt`, `partition-mbr`,
-profile `android-next`. Once the owner has pushed that repository, move the `CORPUS` pin and adopt the rows we want;
+profile `android-next`. It is pushed: move the `CORPUS` pin and adopt the rows we want;
 each raises a floor. That repository's HANDOFF, section S5, describes the rows. To know here:
 
 - name the rows with `--row`; `corpus.py` assumes that a damaged row has the base `snapshots`, `damaged-dirent` has
@@ -54,5 +55,4 @@ Next is B1.
 - **D1:** cross-check `snapshots.img` against the kernel's bcachefs, on a Linux host that has it.
 - **W12, W13:** `replicas=2` with all members and 4096-byte sectors on a real PC
   ([how](../real-windows-test.md#the-nvme-4k-test)). The drive now also holds `/var/tmp`: needs the owner.
-- **Upstream rebase trial:** a newer upstream than the pin ([how](upstream-update.md)).
 - **Phase 2, the read-only mount** ([G9](../gaps.md#g9-read-only-winfsp-mount-and-its-licence)): after alpha.

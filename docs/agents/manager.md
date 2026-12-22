@@ -36,7 +36,10 @@ they hold none, ask the owner. Never write them down here ([decision](decisions.
    - what is pushed: `git ls-remote origin main` in both; and what GitHub's jobs found:
      `python3 -I scripts/ci-findings.py` (no login). **Run it again once a day while the session stays open**: nobody
      else looks, and a green run can hide a failure. Exit 1: each `FINDING` becomes work or, if harmless, an entry
-     with its reason in `scripts/ci-accepted.toml`. Exit 3 is not "ok": run it again later.
+     with its reason in `scripts/ci-accepted.toml`. Exit 3 is not "ok": run it again later. Set a daily timer for it
+     (CronCreate); it ends with the session, so every new manager sets its own.
+   - `../bcachefs-test-images/docs/engine-findings.md`: engine bugs the three ports share. Bring our status up to date, and
+     add an entry for every bug in `fs/` we find. "ready" only after our review.
    - `. scripts/env.sh && BCW_SKIP_KIT=1 cargo xtask verify` (seconds; the gates run it without the skip); `df -h /var/tmp .` (two disks; below 15 GB free on either, start
      no build and tell the owner).
 3. Tell the owner, in at most 15 lines and plain words: where the project stands, what you will do next, and what
