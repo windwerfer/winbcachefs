@@ -11,7 +11,7 @@ pub struct Opts {
     pub range: Option<String>,
 }
 
-/// Failures stop the gate; notes are information for the manager.
+/// Failures stop the gate; notes are information.
 #[derive(Debug, Default)]
 pub struct Report {
     pub failures: Vec<String>,
@@ -40,15 +40,16 @@ fn check_docs(root: &Path, report: &mut Report) {
     {
         report.fail(e);
     }
-    match read(root, "HANDOFF.md").map(|t| hygiene::check_handoff(&t)) {
-        Some(Ok(h)) => {
-            report.note(format!("HANDOFF top section: {}", h.title));
-            if h.need_manager {
-                report.note("HANDOFF top section asks for NEED_MANAGER: pause the loop");
-            }
+    for p in read(root, "HANDOFF.md")
+        .iter()
+        .flat_map(|t| hygiene::missing_handoff_parts(t))
+    {
+        report.fail(p);
+    }
+    for (f, _) in hygiene::LINE_LIMITS {
+        if let Some(e) = read(root, f).and_then(|t| hygiene::over_limit(f, &t)) {
+            report.fail(e);
         }
-        Some(Err(e)) => report.fail(e),
-        None => {}
     }
     let sonar = read(root, "sonar-project.properties").unwrap_or_default();
     if let Err(e) = hygiene::sonar_scope_ok(root.join(".gitmodules").is_file(), &sonar) {

@@ -23,12 +23,6 @@ fn a_clean_repo_passes() {
         report
             .notes
             .iter()
-            .any(|n| n.contains("HANDOFF top section: HANDOFF: first"))
-    );
-    assert!(
-        report
-            .notes
-            .iter()
             .any(|n| n.contains("phase 1: port present = false"))
     );
     assert!(
@@ -50,21 +44,16 @@ fn a_missing_file_and_a_bad_settings_file_fail() {
 }
 
 #[test]
-fn handoff_without_heading_fails_and_need_manager_is_noted() {
+fn a_handoff_without_its_parts_or_too_long_fails() {
     let t = common::good_repo("handoff");
     common::write(t.path(), "HANDOFF.md", "text only\n");
-    assert!(
-        failures(&t)
-            .iter()
-            .any(|m| m.contains("HANDOFF.md must start"))
-    );
-    common::write(
-        t.path(),
-        "HANDOFF.md",
-        "# HANDOFF: ask\nNEED_MANAGER: which?\n",
-    );
-    let report = run(t.path(), &Opts::default()).unwrap();
-    assert!(report.notes.iter().any(|n| n.contains("NEED_MANAGER")));
+    let f = failures(&t);
+    assert!(f.iter().any(|m| m.contains("'## State'")), "{f:?}");
+    let long = format!("{}{}", common::HANDOFF, "more\n".repeat(60));
+    common::write(t.path(), "HANDOFF.md", &long);
+    let f = failures(&t);
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("at most 60"), "{f:?}");
 }
 
 #[test]

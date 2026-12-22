@@ -22,15 +22,23 @@ fn settings_must_disable_coauthor_trailer() {
 }
 
 #[test]
-fn handoff_needs_a_top_heading() {
-    let ok =
-        check_handoff("\n# HANDOFF: one\n\ntext\n\n# HANDOFF: older\nNEED_MANAGER old\n").unwrap();
-    assert_eq!(ok.title, "HANDOFF: one");
-    assert!(!ok.need_manager, "only the newest section counts");
-    let ask = check_handoff("# HANDOFF: now\nNEED_MANAGER: which device?\n").unwrap();
-    assert!(ask.need_manager);
-    assert!(check_handoff("no heading\n# later\n").is_err());
-    assert!(check_handoff("").is_err());
+fn handoff_needs_every_part_as_a_heading() {
+    let whole = HANDOFF_PARTS.join("\ntext\n");
+    assert!(missing_handoff_parts(&whole).is_empty());
+    let mentioned = whole.replace("## Exact next step", "See ## Exact next step");
+    assert_eq!(
+        missing_handoff_parts(&mentioned),
+        vec!["HANDOFF.md has no '## Exact next step' part".to_owned()]
+    );
+    assert_eq!(missing_handoff_parts("").len(), HANDOFF_PARTS.len());
+}
+
+#[test]
+fn only_the_limited_documents_can_be_too_long() {
+    assert_eq!(over_limit("HANDOFF.md", &"x\n".repeat(60)), None);
+    let e = over_limit("HANDOFF.md", &"x\n".repeat(61)).unwrap();
+    assert!(e.contains("61 lines, at most 60"), "{e}");
+    assert_eq!(over_limit("docs/gaps.md", &"x\n".repeat(999)), None);
 }
 
 #[test]
@@ -101,6 +109,8 @@ fn ai_attribution_in_a_message_is_refused() {
     assert!(of("Add things\n\nBody text").is_empty());
     let bad = "msg\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nGenerated with a tool";
     assert_eq!(of(bad).len(), 2);
+    assert_eq!(of("msg\n\nClaude-Session: https://example.org/s").len(), 1);
+    assert!(of("msg\n\nAssisted-by: Claude Opus 5.6 via Claude Code (review)").is_empty());
     assert!(of("msg\n\nCo-authored-by: Alice <alice@example.org>").is_empty());
 }
 
@@ -131,7 +141,7 @@ fn the_baton_guard_covers_public_docs_contracts_scorecard_and_the_unsafe_scan() 
         "HANDOFF.md",
         "AGENTS.md",
         "log/devlog.md",
-        "docs/agents/claude-loop.md",
+        "docs/agents/manager.md",
         "xtask/src/hygiene.rs",
         "xtask/tests/hygiene.rs",
         "scripts/run-gated.sh",

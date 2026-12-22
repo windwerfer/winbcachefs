@@ -28,8 +28,20 @@ pub const REQUIRED_FILES: &[&str] = &[
     "docs/agents/decisions.md",
     "docs/agents/glossary.md",
     "docs/agents/layout.md",
+    "docs/agents/manager.md",
+    "docs/agents/worker.md",
+    "docs/agents/pitfalls.md",
+    "docs/agents/backlog.md",
     ".claude/settings.json",
+    ".githooks/commit-msg",
     "docs/scorecard.md",
+];
+
+/// Documents every session loads, with the most lines each may have (AGENTS.md §10).
+pub const LINE_LIMITS: &[(&str, usize)] = &[
+    ("HANDOFF.md", 60),
+    ("docs/agents/manager.md", 150),
+    ("docs/agents/worker.md", 150),
 ];
 
 /// Extensions that must never be tracked (disk images belong outside git).
@@ -48,6 +60,14 @@ pub fn missing_files(root: &Path, required: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// What is wrong with the length of `text`, the document at `path`.
+#[must_use]
+pub fn over_limit(path: &str, text: &str) -> Option<String> {
+    let (_, max) = LINE_LIMITS.iter().find(|(f, _)| *f == path)?;
+    let n = text.lines().count();
+    (n > *max).then(|| format!("{path} has {n} lines, at most {max}: keep only what is current"))
+}
+
 /// `.claude/settings.json` must switch Claude Code's co-author trailer off.
 ///
 /// # Errors
@@ -61,29 +81,22 @@ pub fn check_settings(json: &str) -> Result<(), String> {
     }
 }
 
-/// What the top of HANDOFF.md says.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Handoff {
-    /// The newest section asks the manager for a decision.
-    pub need_manager: bool,
-    /// Text of the first heading.
-    pub title: String,
-}
+/// The parts HANDOFF.md must have, so that a new manager finds each.
+pub const HANDOFF_PARTS: &[&str] = &[
+    "## State",
+    "## Exact next step",
+    "## Open questions to the owner",
+    "## Uncommitted work",
+];
 
-/// HANDOFF.md must start with a `# ` heading; its newest section is the top one.
-///
-/// # Errors
-/// When the first non-empty line is not a level-1 heading.
-pub fn check_handoff(text: &str) -> Result<Handoff, String> {
-    let first = text.lines().find(|l| !l.trim().is_empty());
-    let Some(title) = first.and_then(|l| l.strip_prefix("# ")) else {
-        return Err("HANDOFF.md must start with a '# ' heading (newest section on top)".to_owned());
-    };
-    let top = text.split("\n# ").next().unwrap_or(text);
-    Ok(Handoff {
-        need_manager: top.contains("NEED_MANAGER"),
-        title: title.trim().to_owned(),
-    })
+/// Parts of [`HANDOFF_PARTS`] that `text` does not have.
+#[must_use]
+pub fn missing_handoff_parts(text: &str) -> Vec<String> {
+    HANDOFF_PARTS
+        .iter()
+        .filter(|p| !text.lines().any(|l| l.trim_end() == **p))
+        .map(|p| format!("HANDOFF.md has no '{p}' part"))
+        .collect()
 }
 
 /// Relative markdown link targets (`](path)`) outside fenced code blocks,
@@ -231,6 +244,9 @@ pub fn commit_violations(commit: &Commit) -> Vec<String> {
         }
         if l.contains("generated with") {
             v.push(format!("AI attribution line: {line}"));
+        }
+        if l.starts_with("claude-session:") {
+            v.push(format!("session link: {line}"));
         }
     }
     v
