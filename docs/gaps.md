@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-21 · **Change:** minor (G6: the generator moved to bcachefs-test-images, pinned by CORPUS) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: the overflow at buckets.rs:1032, and damage that ends with exit 0) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -279,6 +279,23 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   entry (`read_target()`, `subvolume::lookup_not_deleted()`) and ends the walk on its error. The other names in that directory are still reached by
   path (`cat /keep/k`). As with the degraded listing (G5), listing the rest would need a change in
   upstream's readdir; it would go upstream, not into our tree.
+- **An overflow on a hostile superblock (2026-12-22, open):** a member whose `first_bucket` is past its `nbuckets`
+  passes upstream's `validate_member()` (`fs/sb/members.rs:373`, the subtraction wraps, "as C's"); `buckets_alloc()`
+  (`fs/alloc/buckets.rs:1032`) then panics in a debug build and wraps in a release build. `v1.24-empty`,
+  `flip-05-block16128` gets there because an image never opened since its format has no superblock checksum, and
+  of copies with the same sequence number the last one read wins. An image with a journal section is refused before that
+  (`journal/sb.rs:38`), except for the member of *another* device. Seen in release, native and `bcw.exe` under Wine
+  alike: that variant exits 4 (ENOSPC_disk_reservation), no crash, no hang, image unchanged; images made on purpose
+  (checksums remade) exit 4 or 6, or 0 with wrong data (next entry). A native debug run over 597 of the 640
+  hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
+  Fix, not made: `validate_member()` refuses such a member.
+- **Damage that ends with exit 0 (2026-12-22, open):** `fs/` deletes a key it finds invalid from the btree node in
+  memory, logs "flagging btree ... lost data" and goes on; `bcw` does not look at that flag. Seen in release:
+  `snapshots`, `flip-01-block736` (one bit) lists 51 of 53 paths and exports without the missing file, exit 0; two
+  devices with all file data on the second, its `first_bucket` set to 512, 1025 or 2048, export files of the right
+  size with zeroes in them, exit 0; `subvolumes` prints nothing, exit 0, when the subvolumes btree is lost.
+  Five of the 597 debug variants end with exit 0 and another answer than the undamaged image. The hostile run
+  counts exit 0 as clean and does not compare what was read.
 - **Open (larger):** the btree-node and journal fuzz targets do not remake those checksums, so most
   mutations stop at the checksum check; no AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
