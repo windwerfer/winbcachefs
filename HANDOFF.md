@@ -17,17 +17,23 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   `scripts/ci-findings.py` shows such failures; run it daily.
 
 ## Exact next step
-Two branches, one worktree each under `/var/tmp`. Look at `git log` and `git status` there first:
-- `lost-data`: `bcw` reports damage, `export` goes on and ends with a summary. Reviewed twice; a worker closes the seven
-  findings of the second review (`.incomplete` while writing, absurd sizes, missing device, gap in the journal, sigma, raw
-  control characters, test gaps) and adds the summary the owner wants.
-- `fuzz-checksums`: repaired fuzz targets, engine patches 0006 to 0009 (reviewed: 0006, 0008, 0009 are fine). A worker fixes two
-  more panics in btree root entries (`cache/state.rs:166`, `btree/read.rs:1005`), finishes 0007, and makes `fuzz.yml` longer and its
-  findings replayable. Not to be merged before that. Images: `/var/tmp/review-fuzz/findings/`.
+Two branches, one worktree each under `/var/tmp`, both clean. Their workers were stopped on 2026-12-22 at the usage limit,
+shortly before their reports. Brief a fresh worker for the rest of each; at most two workers at once (4 cores).
+- `lost-data` (`bcw` reports damage; `export` goes on and ends with a summary). All points of the second review and the summary
+  are committed. **Left:** the native corpus check failed at 16:07 in `journal: the newest entry's header wrong` (exit 6, want 0):
+  the check built an image whose replay began too late. The last commit corrects the check; its unit tests pass, the
+  corpus check has not run on it. Then: all rows natively, the 640 variants, 1000 random ones (scripts of the review in
+  `/var/tmp/review-export`), `ci`, `verify`. Read its new entry in G7, "Torn, but exit 6": is it right to leave it open?
+- `fuzz-checksums` (repaired fuzz targets, engine patches 0006 to 0012, longer `fuzz.yml`). `ci`, `verify` and the native corpus check
+  passed at 16:15 to 16:25; the 15 minutes of `btree_node` were cut off after 9 without a finding. `journal` found one
+  timeout (`/var/tmp/fuzz-checksums/findings/journal-timeout`), answered by dab33b5. **Left:** `journal` again on that commit,
+  `btree_node` in full, the fuzz crate's tests, the documents (G7, G18, `hardening.md`, devlog: check what is missing).
 
-Then: a short review of what is new in each, `fuzz-checksums` merged first and `lost-data` rebased on it, `scripts/verify.sh 1` once
-over both, floors (`lost_data`, `hostile_wrong`), the statuses in `../bcachefs-test-images/docs/engine-findings.md`, tell the
-owner to push. After that the [backlog](docs/agents/backlog.md): `--rescue`, upstream master, new images, the kit.
+Then: a short review of what is new in each (0010 to 0012, 0007's change, `export`'s summary; nobody has reviewed these), the
+`Assisted-by` line on the older commits, `fuzz-checksums` merged first and `lost-data` rebased on it, `scripts/verify.sh 1` once over
+both, floors (`lost_data`, `hostile_wrong`), the statuses in `../bcachefs-test-images/docs/engine-findings.md`, tell the owner to
+push. After that the [backlog](docs/agents/backlog.md): `--rescue`, upstream master, new images, the kit. The daily look at
+GitHub's jobs (`scripts/ci-findings.py`) needs a timer in the new manager's session.
 
 ## Open questions to the owner
 1. Not urgent: which drive replaces the retired SD card as the correctness drive?
