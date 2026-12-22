@@ -74,11 +74,9 @@ Report:    at most 30 lines: result, commits, what ran and where, surprises, ope
   got wrong, then write a new one.
 - **A worker that dies halfway** (a usage limit, a crash): look at `git status` and `git log` in its worktree and in
   its `bcachefs-tools/`. Keep what is committed and passes, and brief a fresh worker for the rest.
-- **Usage:** the owner studies on one of the two accounts. At 80% of the 5-hour window there, 90% on the other, pause: stop the workers, note what
-  is left, tell the owner; resume when the next window opens ([decision](decisions.md), 2026-12-22). To measure it,
-  run `claude -p ok --model haiku --output-format stream-json --verbose </dev/null` and read
-  `unifiedWindows.five_hour` (`utilization`, `resetsAt`) in its `rate_limit_event` line. While workers run, a
-  background loop does this every 5 minutes and ends at the limit, which wakes you.
+- **Usage:** a manager stops at its limit, see your own notes; if they hold none, ask the owner. Then stop the workers,
+  note what is left, tell the owner. No limit or usage number goes into the repository
+  ([decision](decisions.md), 2026-12-22).
 
 ## Checking
 

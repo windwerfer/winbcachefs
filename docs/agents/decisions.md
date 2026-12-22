@@ -251,11 +251,10 @@ linked or shipped with it. We write our own FFI in a front-end crate and do not 
 written confirmation from the author. A WinFsp replacement of our own (a signed kernel driver) is out
 of scope unless WinFsp stops being maintained.
 
-## 2026-12-13 (adopted): weekly usage cap 0.40
+## 2026-12-13 (adopted): a weekly usage cap
 
-On the owner's decision (via the manager): the weekly Claude usage cap is 0.40 (was 0.80), the default
-WC in scripts/run-gated.sh. The five-hour rules are unchanged: start below 0.60, stop at 0.80,
-wrap-up cut at 0.90.
+On the owner's decision (via the manager): the session launcher keeps a weekly usage cap. The numbers were removed on
+2026-12-22 on the owner's instruction (last entry of that date).
 
 ## 2026-12-13 (adopted): real-device tests on the dedicated test partitions
 
@@ -619,25 +618,30 @@ are the manager" knows its role, the state and the next step by itself.
 On the owner's decision (Thomas, 2026-12-22): `scripts/run-gated.sh`, its scorecard row TOOL-11 and its SonarCloud
 exception e9 are removed. It is kept outside this repository. Point 1 of the entry above called it unused.
 
-## 2026-12-22 (adopted, owner): pause at 90% of the 5-hour usage window
+## 2026-12-22 (adopted, owner): a manager pauses at its usage limit
 
-On the owner's wish (Thomas, 2026-12-22): the Claude account is also used for studying. When the account's 5-hour
-window is at 90% or more, the manager pauses all work here and resumes once the next window opens. How it is
-measured: [manager](manager.md), *Delegating*.
+On the owner's wish (Thomas, 2026-12-22): a manager pauses all work here at its limit and resumes once the next usage
+window opens.
 
-## 2026-12-22 (adopted, owner): two managers on two accounts take turns; pause at 80% and 90%
+## 2026-12-22 (adopted, owner): two managers on two accounts take turns
 
-On the owner's decision (Thomas, 2026-12-22), replacing the single 90% of the entry above:
+On the owner's decision (Thomas, 2026-12-22), adding to the entry above:
 
 1. Two manager sessions, each on its own Claude account, may be open in this checkout. Only the one that holds the turn
    changes files, commits or starts workers. The turn is kept in a small file outside git, with a sign of life and a log
    of handovers. The other one waits, may answer the owner, and takes over when the turn is free, or when the holder has
    given no sign of life for 20 minutes and leftovers were looked at.
-2. The holder gives up the turn at its account's limit: 80% of the 5-hour window on the account the owner also studies
-   with, 90% on the other one. Which account is which is not written in the repository.
+2. The holder gives up the turn at its limit, see its own notes.
 
 ## 2026-12-22 (adopted, owner): the alpha kit may bring Python, and the test-images contract may follow it
 
 On the owner's decision (Thomas, 2026-12-22), for the [kit plan](plan-alpha-kit.md): the kit may contain the unmodified,
 pinned Python from python.org, used only inside the kit's folder. The test-images contract may be changed to match the
 kit once the owner has decided what makes W7 `yes`; that question is still open.
+
+## 2026-12-22 (adopted, owner): usage limits stay out of the repository
+
+On the owner's instruction (Thomas, 2026-12-22): no usage percentages or numbers, account names or email addresses of
+the Claude accounts in this repository. Each manager keeps its limit in its own private notes; the repository says only
+how the turn works and that a manager stops at its limit. The numbers in older entries here, in the devlog and in the
+session table were removed for this, an exception to "superseded, never edited". Git history is not rewritten.

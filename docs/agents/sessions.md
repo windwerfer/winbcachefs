@@ -22,7 +22,7 @@ UTC, and for 2026-12-06 the [devlog](../../log/devlog.md), which gives minutes, 
 | cleanup-c, part 1 | 2026-12-14 | 12:46:23-12:49:47 | 3 | first duplicates; stopped by the usage cap |
 | cleanup-c, part 2 | 2026-12-14 | 13:42:36-14:30:00 | 47 | the other duplicates, `cargo xtask reused`, canary jobs |
 | CI fix on the cloud box | 2026-12-14 | not recorded | 5 | the Fuzz workflow (the manager's own timing, no log) |
-| docs-d | 2026-12-14 | 17:38:01-18:22:07 | 44 | documents, this table, the canary's Wine job; stopped by the watchdog (five-hour window at 0.45) |
+| docs-d | 2026-12-14 | 17:38:01-18:22:07 | 44 | documents, this table, the canary's Wine job; stopped by the watchdog |
 | c3 | 2026-12-14 | 20:56:12-21:16:06 | 20 | Windows CI: two jobs and the corpus bundle; from file times, up to the last code commit |
 | c3-fix | 2026-12-14 | 23:02:46-00:57:01 (next day) | 114 | the exit -9 under Wine found and fixed, `verify.sh 1` run to its end; up to the last code commit |
 | w1 | 2026-12-15 | 09:32:24-11:52:00 | 140 | a Windows 11 VM from scripts, installed once unattended (125 min of it); bcw.exe on it equal to Linux; up to the last code commit |
