@@ -25,7 +25,13 @@ Reads a bcachefs image file, read-only.
 
 limit: --max-output BYTES (default 64 GiB) or --no-limit: the most cat or export
 writes, counting holes; past it nothing is written. Export writes holes and
-zero blocks sparse where the host can (not on Windows yet).
+zero blocks sparse where the host can (not on Windows yet). It never overwrites
+a file: one that is there already ends it, and so does a full disk.
+
+What a damaged image does not give is left out: list and export name it on
+stderr (`not read: PATH: why`, the first 100), count it at the end, and exit
+with 6. If only the beginning of a file could be read, export keeps that as
+NAME.incomplete.
 
 An encrypted filesystem's passphrase is asked for on the console, or read as one
 line from a pipe or file on stdin; --passphrase-file reads it from FILE.
