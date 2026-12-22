@@ -4,6 +4,7 @@ the superblock's mark of lost data, the journal. Offsets are bcachefs-tools fs/f
 crc32c_nonzero (the default) is made again; any other checksum type is refused, not guessed.
 """
 
+import re
 import struct
 import typing
 
@@ -83,6 +84,31 @@ def break_data(image, sector):
             changed += 1
         at = image.find(sector, at + 1)
     return changed
+
+
+class Extent(typing.NamedTuple):
+    start: int  # in the file, in bytes
+    end: int
+    at: int  # in the image
+    compressed: bool
+
+
+BUCKET = 64 << 10  # bytes, of a 64 MiB image
+EXTENT = re.compile(rb"type extent (\d+):(\d+):\S+ len (\d+) .*\n.* compress (\S+)\n +ptr: .* 0:(\d+):(\d+) gen")
+
+
+def extents(listing, size):
+    """The extents of the file of @size bytes, by upstream's `list -b extents` of an image: @listing. No other may end in
+    the same sector."""
+    files = {}
+    for inum, end, sectors, compress, bucket, offset in EXTENT.findall(listing):
+        start = 512 * (int(end) - int(sectors))
+        files.setdefault(inum, []).append(Extent(start, 512 * int(end), int(bucket) * BUCKET + 512 * int(offset),
+                                                 compress not in (b"none", b"incompressible")))
+    found = [e for e in files.values() if e[-1].end == (size + 511) // 512 * 512]
+    if len(found) != 1:
+        raise ValueError("%d files end where one of %d bytes does" % (len(found), size))
+    return found[0]
 
 
 def change_fields(image, kind, change):

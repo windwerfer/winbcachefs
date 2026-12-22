@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (after a torn journal entry the state is compared with what the journal says; a lost key may show a file only at the same path of another subvolume; the codec samples made again by a script; decisions 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -108,20 +108,20 @@ Every row's image files are hashed before and after the reads: any change fails 
 SAFE-1). Manifests of more than 500 entries are committed as their sha256 (`<row>.sha256`).
 
 `hostile` copies every built image (the first member, for a multi-device row) and truncates it (8 lengths) or flips bits in blocks that hold
-data (24 seeded variants of 1, 4 or 32 bits, listed by `bti mutate --list`), then runs `list -R`, `export` and `subvolumes`:
+data (24 seeded variants of 1, 4 or 32 bits, listed by `bti mutate --list`), then runs `list -R`, `export`, `export --rescue` and `subvolumes`:
 each must exit 0 or with one of bcw's error codes, within 120 s, and an exit 0 must come with the answer the undamaged
 image gives (stdout but for `lost+found`'s time, every exported file's sha256). Another answer is a wrong one, counted as
 `hostile_wrong`, and fails the run like a crash or a hang. The undamaged image itself must exit 0 (7 for the
-`export` of `names`), else its row fails and none of its variants run. An error's answer is not compared.
+exports of `names`), else its row fails and none of its variants run. An error's answer is not compared.
 
 `check` also makes copies in which `fs/` loses data and reads on, and wants exit 6 and the message whenever
-that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the five parts):
+that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the six parts):
 
 | Made from | Change | Expected |
 |---|---|---|
 | `snapshots` | one btree's node checksums, a key in each node (one whose loss changes the answer), its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from. With a lost key every entry given is one of the undamaged image, or has the same kind, size, time (a file: data) and path in another of its subvolumes or snapshots, whose paths are `expect/snapshots.subvolumes`' |
-| `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged; the export names what is missing as it goes and once more in its summary |
-| `v1.40-plain` | the data of a 1.5 MB file, past its first MiB | exit 6; that MiB kept as `NAME.incomplete`, every other file right |
+| `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged; the export names what is missing as it goes and once more in its summary. A part of a file only with `--rescue` |
+| `v1.40-plain`, `compress-zstd` | one file's extents: the first, a middle one, the last, all three; a 1.5 MB file, uncompressed, and one of 600 kB with every extent compressed. Where they are is read from the oracle's `list -b extents` | exit 6, every other file right. `export`: nothing of the file, and `--rescue` named. `export --rescue`: `NAME.incomplete`, equal to the undamaged file byte for byte but for zeroes in exactly those extents, and their size said |
 | `unclean`, built again if the kill left too few journal entries | made to replay several journal entries, from where the last flush but one says; then one entry with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0, the same answer; the newest, or its header alone: exit 0 and a note, as after a power cut, and the state before it: `list -R` lacks exactly the entries whose dirents are in the journal entries left out, and at most as many others differ as those entries have inodes of. `corpus.py` reads both from the bytes of the image and asks no reader; what the files hold is not compared |
 | nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
 
@@ -255,3 +255,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-22 | minor | `check`'s damaged copies no longer depend on the build: without the newest journal entry the replay is that of the flush before it, a state a power cut leaves; the lost key is one no other set of its node has (same decisions) |
 | 2026-12-22 | minor | After a torn journal entry the state is compared, with what the entries left out say themselves; with a lost key an entry in a wrong directory is no longer taken for one of another snapshot, and exported files are looked at too; an export must name what is missing as it goes and in its summary (decisions 2026-12-22 as above) |
 | 2026-12-22 | minor | Codec fixtures: `scripts/codec-samples.py` prints them as text and makes the same bytes again (decision 2026-12-22, nothing encoded) |
+| 2026-12-22 | minor | Damaged files: `check` wants nothing of them without a flag, and with `--rescue` all but the damaged extents, byte for byte; `hostile` asks `export --rescue` too (decision "2026-12-22: damaged files are copied only on request, in two steps") |

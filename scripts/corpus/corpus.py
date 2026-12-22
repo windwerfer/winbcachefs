@@ -48,6 +48,7 @@ row is judged against the Linux build, not the generator).
 
 import dataclasses
 import enum
+import functools
 import gzip
 import hashlib
 import itertools
@@ -172,6 +173,7 @@ REFUSALS = {
 DAMAGED_BASE = "snapshots"
 IMGS, OUT = "{imgs}", "{out}"
 LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
+RESCUE = ["export", "--rescue", IMGS, OUT]
 DAMAGED = {
     "dangling-subvol": [
         (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: (not read: )?/keep: reading a directory: "),
@@ -222,6 +224,11 @@ MARKED_LINE = LOST_LINE.replace(rb"damaged: files", rb"marked as having lost dat
     rb"wrong\. .*", rb"wrong\. .* The mark stays until a repair\.\r?")
 # The journal's newest entry left out, which a power cut explains: said, and no error
 TORN_LINE = rb"(?m)^bcw: note: the last changes before a crash or power cut were incomplete"
+
+
+def asked(args):
+    """The command @args, for a message."""
+    return " ".join(a for a in args if a not in (IMGS, OUT))
 
 
 # bti, the image maker
@@ -726,11 +733,10 @@ def check_damaged(t, name, img, p, m):
     good = True
     for args, code, want in DAMAGED[name]:
         w, n, out = run_both(args, [img], img, p)
-        asked = " ".join(a for a in args if a not in (IMGS, OUT))
         good &= t.check(damaged_wanted(args, code, want, w, n, m) and (
                             rest_given(args, w, UNREAD[name], m) if args in (LIST, EXPORT) else not os.path.exists(out)),
                         "%s: %s: exit %d (native %d), want %d and %r: %s"
-                        % (name, asked, w.returncode, n.returncode, code, want, w.stderr[-300:]))
+                        % (name, asked(args), w.returncode, n.returncode, code, want, w.stderr[-300:]))
     good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
     print("%-14s damaged %s" % (name, ok(good)))
     return good
@@ -914,7 +920,6 @@ def journal_only(img):
         return sorted(NEEDED[b] for b in damage.unwritten(f.read(JOURNAL_END)) if b in NEEDED)
 
 
-MIB, EXTENT = 1 << 20, 256 << 10  # what bcw reads of a file at a time; the most that one checksum covers
 JOURNAL_END = 4 << 20  # past the first journal entries of a new 64 MiB image
 
 
@@ -947,10 +952,10 @@ def says_unread(text, path):
     return b"\nbcw: not read: /%s: " % esc(path).encode() in b"\n" + text
 
 
-def unexplained(a, base):
+def unexplained(a, base, rescue=False):
     """What is wrong with @a, bcw's export of a damaged image, beside @base, the undamaged one's: every file must be
     the undamaged image's, or named as unread and then not there under its own name, or the image be said to be
-    damaged."""
+    damaged. A part of a file may be there if it was asked for (@rescue)."""
     if a.returncode not in CLEAN_CODES:
         return ["exit %d" % a.returncode]
     if a.returncode not in (0, Exit.READ):
@@ -963,6 +968,8 @@ def unexplained(a, base):
             continue
         if named(a, f):
             wrong.append("%r named as unread, but there" % f)
+        elif part_of != f and f not in base.files and not rescue:
+            wrong.append("%r is a part, which nobody asked for" % f)
         elif data != base.files.get(f) and not damaged and not (part_of != f and named(a, part_of)):
             wrong.append("%r with other data" % f)
     for f in sorted(set(base.files) - set(a.files)):
@@ -1008,43 +1015,65 @@ def check_rescue(t, img, p, scratch):
         if how[0] == "truncate":
             continue
         mutate(img, copy, how)
-        for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [copy], copy, p)):
-            wrong = unexplained(a, base)
-            good &= t.check(not wrong, "rescue: %s: %s: exit %d: %s" % (name, who, a.returncode, wrong[:5]))
+        for args in (EXPORT, RESCUE):
+            for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+                wrong = unexplained(a, base, args == RESCUE)
+                good &= t.check(not wrong, "rescue: %s: %s: %s: exit %d: %s"
+                                % (name, asked(args), who, a.returncode, wrong[:5]))
     print("%-14s %s" % ("rescue", ok(good)))
     return good
 
 
 BIG = b"files/size-1500000.bin"
+# What check_parts() damages: a file read in more than one piece, and one of which every extent is compressed
+PARTS = {"v1.40-plain": (BIG, False), "compress-zstd": (b"text/5.txt", True)}
 
 
-def check_halfway(t, img, p, scratch):
-    """A copy of the v1.40-plain image @img whose file BIG has damaged data past its first MiB: that one is kept,
-    under a name that says it is a part, and every other file is right."""
+def broken_extents(extents):
+    """The sets of @extents to damage together: the first, one in the middle, the last, and all these."""
+    some = [extents[0], extents[len(extents) // 2], extents[-1]]
+    return [("first", some[:1]), ("middle", some[1:2]), ("last", some[2:]), ("first, middle, last", some)]
+
+
+def check_parts(t, row, img, p, scratch):
+    """Copies of @row's image @img with extents of one file damaged. Without --rescue nothing of that file may be there;
+    with it all but those extents, byte for byte at its place, under a name that says it is a part. Every other file
+    must be right. Where the extents are is known from the oracle."""
+    path, compressed = PARTS[row]
     with open(img, "rb") as f:
-        data = bytearray(f.read())
+        whole = f.read()
     base = p.native(EXPORT, [img], out=os.path.join(scratch, "base"))
-    text = p.native(["cat", IMGS, BIG.decode()], [img]).stdout
-    changed = damage.break_data(data, text[MIB + EXTENT:][:512])
-    copy = os.path.join(scratch, "halfway.img")
-    with open(copy, "wb") as f:
-        f.write(data)
-    want = {**base.files, BIG + b".incomplete": sha(text[:MIB])}
-    del want[BIG]
-    good = True
-    for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [copy], copy, p)):
-        good &= t.check(changed == 1 and a.returncode == Exit.READ and a.files == want and named(a, BIG)
-                        and b"; its first %d of %d bytes are in " % (MIB, len(text)) in a.stderr,
-                        "halfway: %s: exit %d, want %d; %d places changed; files not as wanted: %s: %s"
-                        % (who, a.returncode, Exit.READ, changed, sorted(set(a.files.items()) ^ set(want.items()))[:5],
-                           a.stderr[-300:]))
-    print("%-14s %s" % ("halfway", ok(good)))
+    text = p.native(["cat", IMGS, path.decode()], [img]).stdout
+    extents = damage.extents(p.oracle(["list", "-b", "extents", IMGS], [img]).stdout, len(text))
+    good = t.check(sha(text) == base.files[path] and len(extents) >= 3 and all(e.compressed == compressed for e in extents),
+                   "parts: %s: %r is not the file wanted: %s" % (row, path, extents))
+    copy = os.path.join(scratch, "parts.img")
+    for which, broken in broken_extents(extents):
+        data, part = bytearray(whole), bytearray(text)
+        for e in broken:
+            data[e.at] ^= 1
+            part[e.start:e.end] = bytes(min(e.end, len(text)) - e.start)
+        with open(copy, "wb") as f:
+            f.write(data)
+        missing = sum(min(e.end, len(text)) - e.start for e in broken)
+        rest = {f: s for f, s in base.files.items() if f != path}
+        for args, want, said in (
+                (EXPORT, rest, b"--rescue"),
+                (RESCUE, {**rest, path + b".incomplete": sha(part)},
+                 b"; %d of its %d bytes are missing, " % (missing, len(text)))):
+            for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+                good &= t.check(a.returncode == Exit.READ and a.files == want and named(a, path) and said in a.stderr,
+                                "parts: %s: %s: %s: %s: exit %d, want %d and %r; files not as wanted: %s: %s"
+                                % (row, which, asked(args), who, a.returncode, Exit.READ, said,
+                                   sorted(set(a.files.items()) ^ set(want.items()))[:5], a.stderr[-300:]))
+    print("%-14s %s %s" % ("parts", row, ok(good)))
     return good
 
 
 def check_losses(t, built, p, work):
     """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
-    checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue), ("v1.40-plain", check_halfway),
+    checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue),
+              *((row, functools.partial(check_parts, row=row)) for row in PARTS),
               ("unclean", check_journal),
               ("unclean", lambda t, img, p, scratch: check_early(t, p, scratch))]
     passed = 0
@@ -1053,7 +1082,7 @@ def check_losses(t, built, p, work):
             continue
         with tempfile.TemporaryDirectory(dir=work) as scratch:
             try:
-                passed += check(t, built.row(row)[0][0], p, scratch)
+                passed += check(t, img=built.row(row)[0][0], p=p, scratch=scratch)
             except STOPS as e:
                 t.check(False, "lost data: %s: %s: %s" % (row, type(e).__name__, e))
     return passed
@@ -1308,7 +1337,7 @@ def mutate(src, dst, how):
             f.write(bytes([b[0] ^ (1 << (bit % 8))]))
 
 
-HOSTILE = (LIST, EXPORT, SUBVOLUMES)
+HOSTILE = (LIST, EXPORT, RESCUE, SUBVOLUMES)
 KINDS = ("clean", "wrong", "crash", "hang")  # how a hostile variant ends, the worst last
 
 
@@ -1318,9 +1347,9 @@ def hostile_ask(exe, cmd, imgs, scratch, timeout, key):
         a = windows(exe)(cmd, imgs, key, timeout, out=os.path.join(scratch, "out"))
     except subprocess.TimeoutExpired as e:
         subprocess.run(["wineserver", "-k"], capture_output=True)
-        return None, ("hang", "%s: no exit within %ds; last output: %s" % (cmd[0], timeout, tail(e.stderr)))
+        return None, ("hang", "%s: no exit within %ds; last output: %s" % (asked(cmd), timeout, tail(e.stderr)))
     if a.returncode not in CLEAN_CODES:
-        return None, ("crash", "%s: exit %d: %s" % (cmd[0], a.returncode, a.stderr.decode(errors="replace")[-300:]))
+        return None, ("crash", "%s: exit %d: %s" % (asked(cmd), a.returncode, a.stderr.decode(errors="replace")[-300:]))
     return a, None
 
 
@@ -1333,10 +1362,10 @@ def hostile_base(exe, imgs, scratch, timeout, key, exports=True):
         a, failure = hostile_ask(exe, cmd, imgs, scratch, timeout, key)
         if failure:
             return None, failure
-        want = 0 if exports or cmd != EXPORT else Exit.NAME
+        want = 0 if exports or cmd not in (EXPORT, RESCUE) else Exit.NAME
         if a.returncode != want:
             return None, ("wrong", "%s: exit %d, want %d: %s"
-                          % (cmd[0], a.returncode, want, a.stderr.decode(errors="replace")[-300:]))
+                          % (asked(cmd), a.returncode, want, a.stderr.decode(errors="replace")[-300:]))
         answers.append(a)
     return answers, None
 
@@ -1370,7 +1399,7 @@ def hostile_one(exe, imgs, scratch, timeout, key, base):
             break  # refused at open: export opens the same way, so it would be refused the same
         what = difference(a, undamaged) if a.returncode == 0 else None
         if what:
-            wrong.append("%s: %s" % (cmd[0], what))
+            wrong.append("%s: %s" % (asked(cmd), what))
     return ("wrong", "wrong answer: " + " | ".join(wrong)) if wrong else ("clean", None)
 
 
@@ -1381,8 +1410,8 @@ def tail(err, lines=8):
 
 def shard_key(row, imgs, exe):
     """A shard's result stands only for the same images and the same bcw.exe; and for this way of judging
-    (answers: exit 0 is compared with the undamaged image's answer, since 2026-12-22)."""
-    return "%s %s %s answers" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+    (answers: exit 0 is compared with the undamaged image's answer; rescue: that command is asked too)."""
+    return "%s %s %s answers rescue" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
 
 
 def load_shards(state):
