@@ -67,10 +67,10 @@ cargo test  --target x86_64-pc-windows-gnu -p bcachefs-kernel --no-run   # print
 wine <that .exe> --test-threads=1 --skip no_torn_reads                    # Wine: image-reader tier only
 ```
 
-The series has three kinds of patch (0001-0010 upstream edits, then new files, then the Cargo tables and
+The series has three kinds of patch (0001-0013 upstream edits, then new files, then the Cargo tables and
 lockfile last): [layout](agents/layout.md#the-shape-of-the-series).
 
-`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `fixture`, `windows`, `rcu`, `corpus`, `bundle`, `check-bundle`) holds the port's test commands, for CI
+`scripts/port-tests.sh` (`native`, `wine`, `bcw`, `bcw-wine`, `fixture`, `windows`, `rcu`, `fuzz`, `corpus`, `bundle`, `check-bundle`) holds the port's test commands, for CI
 and `scripts/verify.sh` alike. CI runs them with `wine` (Debian/Ubuntu ship no `/usr/bin/wine64`), a fresh
 `WINEPREFIX` made by `wine wineboot --init`, and an exact skip list; the native job skips upstream's
 two failing backtrace tests. Every skip and ignore, with its reason: [gaps G17](gaps.md#g17-known-ci-exceptions).

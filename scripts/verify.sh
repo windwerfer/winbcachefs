@@ -3,8 +3,8 @@
 # usage: scripts/verify.sh [phase]
 #   phase 0: hygiene + our tooling gate, and the port's windows-gnu check
 #   phase 1: phase 0 plus engine tests (native, Wine), the bcw front end, the
-#            RCU's loom models, the corpus differential test and the hostile
-#            corpus (needs the port and the Linux oracle; images under
+#            RCU's loom models, the fuzz harness's tests, the corpus
+#            differential test and the hostile corpus (needs the port and the Linux oracle; images under
 #            /var/tmp, never the repository)
 #   phase 2 needs a Windows VM and is refused on the cloud box
 set -euo pipefail
@@ -48,11 +48,12 @@ case "$PHASE" in
     ORACLE=${BCW_ORACLE:-/var/tmp/bcw/oracle-target/release/bcachefs}
     IMAGES=${BCW_IMAGES:-/var/tmp/bcw/images/corpus}
     [[ -x "$ORACLE" ]] || fail "no Linux oracle at $ORACLE (docs/development.md: build pure upstream at the pin)"
-    scripts/port-tests.sh native -p bcachefs-kernel || fail "native engine tests failed"
+    scripts/port-tests.sh native || fail "native engine and tools tests failed"
     scripts/port-tests.sh wine || fail "engine tests or the console test under Wine failed"
     scripts/port-tests.sh bcw || fail "front end (crates/bcw) failed"
     scripts/port-tests.sh bcw-wine || fail "front end (crates/bcw) under Wine failed"
     scripts/port-tests.sh rcu || fail "the loom models of the RCU (crates/rcu-model) failed"
+    scripts/port-tests.sh fuzz || fail "the fuzz crate (fuzz/) failed"
     mkdir -p "$IMAGES"
     # the lz4 and gzip rows' writer: the pin plus bcachefs-test-images' writer/writer-fix.patch (G6)
     WRITER=$(build_writer "$BCW_CORPUS") || fail "corpus writer did not build (bcachefs-test-images writer/build-writer.sh)"

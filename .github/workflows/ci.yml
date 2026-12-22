@@ -148,6 +148,7 @@ jobs:
             bcachefs-tools
             crates/bcw
             crates/rcu-model
+            fuzz
       - name: Build
         working-directory: bcachefs-tools
         run: cargo build --locked
@@ -168,6 +169,9 @@ jobs:
       # docs/development.md, The RCU
       - name: Loom models of the port's RCU (crates/rcu-model)
         run: scripts/port-tests.sh rcu
+      # The fuzzing itself is fuzz.yml's
+      - name: Fuzz harness (fuzz/), clippy and tests
+        run: scripts/port-tests.sh fuzz
 
   # Cross build of the engine for Windows. Only `cargo check`: clippy on
   # upstream code would report upstream's own warnings, not ours.

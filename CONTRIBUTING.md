@@ -39,6 +39,7 @@ scripts/port-tests.sh native             # bcachefs-tools with the port, its tes
 scripts/port-tests.sh wine               # the engine's tests, built for Windows, under Wine
 scripts/port-tests.sh bcw                # the reader's tests on Linux; bcw-wine: under Wine
 scripts/port-tests.sh rcu                # models of the port's RCU
+scripts/port-tests.sh fuzz               # the fuzz harness's own tests; fuzzing: docs/development.md
 scripts/port-tests.sh corpus --subset DIR ORACLE RESULTS   # bcw.exe under Wine against the Linux tools
 ```
 

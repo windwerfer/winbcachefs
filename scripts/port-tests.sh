@@ -12,6 +12,7 @@
 #        scripts/port-tests.sh windows TARGET        both of these without the console test; in Git
 #                                                    Bash on Windows, or under Wine
 #        scripts/port-tests.sh rcu                   crates/rcu-model, clippy and the loom models
+#        scripts/port-tests.sh fuzz                  the fuzz crate, clippy and its harness's tests (no fuzzing)
 #        scripts/port-tests.sh corpus [--subset] DIR ORACLE RESULTS [WRITER [FIXTURE]]
 #                                                    build bcw and bcw.exe, then corpus.py check;
 #                                                    FIXTURE is a built bc-fixture, WRITER may be ""
@@ -36,7 +37,7 @@ fi
 usage() { sed -n 's/^# usage: /usage: /p; s/^#       /      /p' "$0" >&2; exit 2; }
 
 lint_and_test() {
-  cd "$ROOT/crates/$1"
+  cd "$ROOT/$1"
   cargo clippy --locked --all-targets -- -D warnings
   cargo test --locked
 }
@@ -66,7 +67,7 @@ case "$mode" in
     engine_tests "$WINDOWS"
     "$ROOT/scripts/console-test.sh"
     ;;
-  bcw) lint_and_test bcw ;;
+  bcw) lint_and_test crates/bcw ;;
   bcw-wine) bcw_tests "$WINDOWS" ;;
   fixture)
     use_corpus
@@ -77,7 +78,8 @@ case "$mode" in
     engine_tests "$1"
     bcw_tests "$1"
     ;;
-  rcu) lint_and_test rcu-model ;;
+  rcu) lint_and_test crates/rcu-model ;;
+  fuzz) lint_and_test fuzz ;;
   corpus)
     subset=()
     if [[ "${1:-}" = --subset ]]; then subset=(--subset); shift; fi
