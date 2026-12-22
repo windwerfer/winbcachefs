@@ -28,9 +28,7 @@ Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before 
 
 1. **Lost data ends with exit 0.** One flipped bit in `snapshots` hides a directory and a file. `bcw` must report it and
    end with an error code; the hostile run must compare what exit 0 printed with the undamaged image.
-2. **Four panics in `fs/`:** `buckets.rs:1032` (`validate_member()` must refuse `first_bucket` past `nbuckets`), and three
-   from the repaired journal fuzz target: `enum_set.rs:63`, `journal/validate.rs:318`, `accounting_mem.rs:531`. One patch
-   and one regression test each; candidates for upstream.
+2. **An endless loop in `fs/`** on a damaged child pointer (G7): in work, branch `btree-loop`.
 
 3. **`export --rescue` and `--rescue --ignore-checksums`** ([decisions](decisions.md), 2026-12-22): after 1 and 2 are merged, before the kit.
    Without a flag the beginning of a damaged file is then no longer kept. First find out whether the engine gives out data
@@ -49,8 +47,8 @@ Next is B1.
 
 ## 3. Small and independent
 
-- **Fuzzing, next after `fuzz-checksums`:** `fuzz.yml` runs longer and keeps its corpus between days
-  ([G7](../gaps.md#g7-hostile-images)).
+- **Fuzzing:** the `extent` and `dirent` targets do not make the checksums again yet ([G7](../gaps.md#g7-hostile-images)). See the
+  first runs of the new `fuzz.yml` on GitHub.
 - **Mounted-disk check:** `scripts/corpus/prepare_nvme.py` does not see a mounted btrfs partition
   ([pitfalls](pitfalls.md#this-machine)); it should also compare the mount's source device. With a test.
 - **Windows CI gates:** the two "tests on Windows" jobs passed on `main` at 3d89994. Once the bundle job has passed

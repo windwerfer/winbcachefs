@@ -9,22 +9,27 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   85b09c3 (S1 to S5 done).
 - Last full gate: `scripts/verify.sh 1` on the box on 2026-12-21, 26404 of 26404 checks, hostile 640 of 640 clean.
 - Pushed on 2026-12-22: `ccaea35` here, `85b09c3` in `bcachefs-test-images`. **The owner waits with the next push here until
-  the manager says so.** Every commit that is not pushed has its `Assisted-by` line now, on `main` and on both branches;
-  the branches `backup-*-1222` hold the state before that: delete them after the merge.
+  the manager says so.** `backup-lost-data-1222` holds that branch before its commits got their `Assisted-by` line: delete it
+  after the merge.
+- Merged and reviewed on 2026-12-22, not pushed: `fuzz-checksums` (patches 0006 to 0012, repaired fuzz targets, longer `fuzz.yml`).
+  Its findings and corpora are in `/var/tmp/bcw/fuzz-keep`.
 - Two manager sessions on two accounts take turns with `scripts/manager-turn.sh` ([how](docs/agents/manager.md#taking-turns)).
   `hold` runs in a real session since 2026-12-22; ending at a limit, and `wait`, have only run in tests.
 - The nightly canary goes red once this is pushed: on 2026-12-22 the patch series did not apply on upstream master.
   `scripts/ci-findings.py` shows such failures; run it daily.
 
 ## Exact next step
-Two branches, one worktree each under `/var/tmp`, both clean, finished and proved natively on 2026-12-22 (their last devlog
-lines say what ran): `lost-data` at 9100efe and `fuzz-checksums` at a6fe68e. Each is with a review worker since 17:45,
-scratch in `/var/tmp/review-lost` and `/var/tmp/review-fuzz`. If no review result is recorded here, start the reviews again.
+Two branches with a worker each since 2026-12-22, 18:25, one worktree each under `/var/tmp`:
+- `lost-data` (`bcw` reports damage; `export` goes on and ends with a summary). Reviewed: merge after fixes. The worker fixes the
+  findings: unread files come before skipped links in the summary; no "all are listed" after an early stop; the name of the list
+  file; `as_elsewhere` in `corpus.py` accepts too much; the state after a torn journal entry is not compared. Reproductions:
+  `/var/tmp/review-lost`.
+- `btree-loop` (a new engine patch: a damaged child pointer makes a walk run for ever, G7). Reproduction:
+  `/var/tmp/review-fuzz/r2/img/hang-child-pointer-dup.img`. It needs a separate review before the merge.
 
-Reviewed is what nobody had looked at: patches 0007 and 0010 to 0012, `export`'s summary, the changed corpus checks. Then: fix
-the findings, `fuzz-checksums` merged first and `lost-data` rebased on it, `scripts/verify.sh 1` once over
-both, floors (`lost_data`, `hostile_wrong`), the statuses in `../bcachefs-test-images/docs/engine-findings.md`, tell the owner to
-push. After that the [backlog](docs/agents/backlog.md): `--rescue`, upstream master, new images, the kit. The daily look at
+Then: rebase and merge both, `scripts/verify.sh 1` once over everything, floors (`lost_data`, `hostile_wrong`), E3 and E9 in
+`../bcachefs-test-images/docs/engine-findings.md`, tell the owner to push (`bcachefs-test-images` first).
+After that the [backlog](docs/agents/backlog.md): `--rescue`, upstream master, new images, the kit. The daily look at
 GitHub's jobs (`scripts/ci-findings.py`) needs a timer in the new manager's session.
 
 ## Open questions to the owner
