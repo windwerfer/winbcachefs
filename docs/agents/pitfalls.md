@@ -13,6 +13,8 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
   skips the harness for a quick look, never for the run before a commit.
 - **Only one Wine gate at a time.** Every checkout shares one `WINEPREFIX`, and `scripts/corpus/corpus.py` ends
   with `wineserver -k`, which kills the Wine programs of any other run.
+- **Wine 10 here aborts at once when `TMPDIR` is set,** to any directory: `free(): invalid pointer`, exit 134, even for
+  `wine cmd /c echo` (2026-12-22, 0 of 6 runs with it, 6 of 6 without). Unset it for anything that runs `bcw.exe`.
 - **Two checkouts must not share a `CARGO_TARGET_DIR`:** the `xtask` binary remembers the checkout it was built in
   and then checks the wrong one. `scripts/env.sh` gives each worktree its own.
 - **A new worktree has no `bcachefs-tools/`** (git-ignored), and `cargo xtask verify` then fails in the kit's harness
