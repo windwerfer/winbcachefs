@@ -18,7 +18,8 @@ JSET_MAGIC = 0x245235c1a3625032
 CSUM, MAGIC, SEQ, FLAGS, U64S, LAST_SEQ, START = 0, 16, 24, 36, 40, 48, 56
 NO_FLUSH = 1 << 5
 SET_U64S, SET_KEYS = 22, 24  # in a set of keys: how long they are; the first one, which starts with its size
-DIRENTS, DT_REG = 2, 8  # the btree; a dirent's type, which its inode number is before and its name after
+INODES, DIRENTS, DT_REG = 1, 2, 8  # btrees; a dirent's type, which its inode number is before and its name after
+KEY_TYPE, KEY_OFFSET, KEY_VALUE, DIRENT = 2, 24, 40, 10  # in an unpacked key; the type of a dirent's
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
 
 
@@ -214,6 +215,34 @@ def not_replayed(image):
     return older[-1]
 
 
+def keys(image, entry, number):
+    """(offset, type, value) of each key that @entry of @image has for a leaf of btree @number."""
+    for at, btree, level, kind in items(image, entry.at + START, entry.end):
+        if (btree, level, kind) != (number, 0, KEYS):
+            continue
+        key, end = at + 8, at + 8 + 8 * struct.unpack_from("<H", image, at)[0]
+        while key < end and image[key]:
+            offset, = struct.unpack_from("<Q", image, key + KEY_OFFSET)
+            after = key + 8 * image[key]
+            yield offset, image[key + KEY_TYPE], bytes(image[key + KEY_VALUE:after])
+            key = after
+
+
+def left_out(image):
+    """What a recovery of the unclean @image without its newest flushed entry does not see, by the entries themselves:
+    the names of the files and directories made after the flush before, and how many inodes of others were changed."""
+    found = entries(image)
+    before, newest = last_two_flushed(found)
+    names, made, changed = set(), set(), set()
+    for entry in (e for e in found if before.seq < e.seq <= newest.seq):
+        for _, kind, value in keys(image, entry, DIRENTS):
+            if kind == DIRENT:
+                names.add(value[9:].partition(b"\0")[0])
+                made.add(struct.unpack_from("<Q", value)[0])
+        changed |= {inum for inum, _, _ in keys(image, entry, INODES)}
+    return names, len(changed - made)
+
+
 def missing_newest(image):
     """@image, a bytearray of an unclean image, without its newest flushed entry: that one has no header any more. If
     none follows it to show the gap, it is made the next one instead, never flushed: its own number is missing."""
@@ -228,14 +257,16 @@ def missing_newest(image):
 
 def journal_will_do(image):
     """Whether the journal of the unclean @image holds what replaying_several(), not_replayed() and missing_newest()
-    need, and has no gap above its newest flushed entry, as a killed writer can leave one."""
+    need, names something in left_out(), and has no gap above its newest flushed entry, as a killed writer can leave
+    one."""
     seqs = [e.seq for e in entries(image)]
     try:
         _, newest = last_two_flushed(entries(image))
         not_replayed(image)
+        names, _ = left_out(image)
     except ValueError:
         return False
-    return seqs[-1] - newest.seq == len(seqs) - 1 - seqs.index(newest.seq)
+    return bool(names) and seqs[-1] - newest.seq == len(seqs) - 1 - seqs.index(newest.seq)
 
 
 def btrees(image, entry, kind):

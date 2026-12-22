@@ -221,3 +221,8 @@ Entry shape:
   itself, so in `list` too, where a person is as easily deceived as in a message. What reads `list` back (`corpus.py`,
   `scripts/real/`, `bcw cat`) undoes `\xHH`, so the names it gets are the same bytes; no golden and no corpus tree has
   such a name. The price: an emoji joined with U+200D, and Persian names with U+200C, show `\xHH` in the middle.
+- 2026-12-22, session lost-data (second review), the corpus checks: supersedes "the same entry in another directory" of
+  `LOST`'s check above, which let a file in a wrong directory pass: it must be at the same path inside another subvolume.
+  The state before a torn journal entry is known from the entry: its keys are unpacked and name what was made, so
+  `damage.left_out()` reads them, and no reader or oracle is asked. Which of the older entries may differ is a count, not
+  a list of names, as the dirents of older inodes may be in packed btree nodes only.

@@ -741,8 +741,9 @@ def answered(a):
     return mask_fresh(a.stdout), a.files
 
 
-def lost_wanted(a, base, btree, what, code):
-    """Whether @a, an answer read from a LOST copy, is what it must be, @base being the undamaged image's."""
+def lost_wanted(a, base, btree, what, code, roots=()):
+    """Whether @a, an answer read from a LOST copy, is what it must be, @base being the undamaged image's, which has
+    subvolumes at @roots."""
     line = MARKED_LINE if what == MARK else LOST_LINE
     said = re.search(line % (b"btrees: " + btree.encode()), a.stderr) is not None
     got, whole = answered(a), answered(base)
@@ -754,16 +755,24 @@ def lost_wanted(a, base, btree, what, code):
         return got != whole
     # a lost key can leave another in sight, of a file that is gone: named as unread then
     changed = got != whole or b"\nbcw: not read: " in a.stderr
-    return changed and any(got) and all(as_elsewhere(line, whole[0]) for line in got[0].splitlines())
+    return changed and any(got) and entries_of(got, roots) <= entries_of(whole, roots)
 
 
-def as_elsewhere(line, listing):
-    """Whether @line of a listing is one of @listing, or that of an entry it has elsewhere under the same name: with
-    a lost key that says a file was deleted in one snapshot, fs/ shows the one of the snapshot it was made from."""
-    def entry(text):
-        head, _, path = text.rpartition(b" ")
-        return head, path.rpartition(b"/")[2]
-    return entry(line) in map(entry, listing.splitlines())
+def subvolume_roots(row):
+    """The paths of the fixture row @row's subvolumes and snapshots, but for the first one's, by its golden."""
+    return [line.split(b" ", 4)[4].strip(b"/") for line in subvolumes_golden(row).splitlines()][1:]
+
+
+def entries_of(answer, roots):
+    """The entries in answered() @answer, each by its path in the subvolume at one of @roots that holds it: with a
+    lost key that says a file was deleted in one snapshot, fs/ shows the one of the snapshot it was made from, at the
+    same path in that."""
+    def inside(path):
+        root = max((r for r in roots if path.startswith(r + b"/")), key=len, default=b"")
+        return path.removeprefix(root + b"/")
+    text, files = answer
+    lines = [line.split(b" ", 4) for line in text.splitlines()]
+    return {(*head, inside(path)) for *head, path in lines} | {(inside(f), s) for f, s in files.items()}
 
 
 DAMAGE = {CHECKSUM: damage.break_nodes, ROOT: damage.drop_root, MARK: damage.mark_lost}
@@ -785,7 +794,7 @@ def check_lost(t, img, p, scratch):
     """The LOST copies of the undamaged image @img, by bcw.exe and by bcw on Linux."""
     with open(img, "rb") as f:
         whole = f.read()
-    good = True
+    good, roots = True, subvolume_roots(DAMAGED_BASE)
     copy = os.path.join(scratch, "lost.img")
     for btree, number, what, args, code in LOST:
         base = p.native(args, [img], out=copy + ".base")
@@ -793,7 +802,7 @@ def check_lost(t, img, p, scratch):
             with open(copy, "wb") as f:
                 f.write(data)
             w, n, _ = run_both(args, [copy], copy, p)
-            wanted = changed > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n))
+            wanted = changed > 0 and all(lost_wanted(a, base, btree, what, code, roots) for a in (w, n))
             # how the keys lie in sets depends on the build: a lost one that another set has too is damage that
             # changes no answer. That is right, but then the loss of another key must change it
             if wanted or what != KEY or not all(lost_wanted(a, base, btree, CHECKSUM, code) for a in (w, n)):
@@ -807,7 +816,8 @@ def check_lost(t, img, p, scratch):
 
 def journal_copies(whole):
     """Copies of @whole, the bytes of an unclean image, that replay several journal entries: (what is wrong,
-    its bytes, the code wanted, the line wanted on stderr or None, whether the answer is the undamaged one's)."""
+    its bytes, the code wanted, the line wanted on stderr or None, whether the answer is the undamaged one's; else it
+    is that of the state before damage.left_out())."""
     base = bytearray(whole)
     middle, newest = damage.replaying_several(base)
     yield "nothing", base, 0, None, True
@@ -827,6 +837,15 @@ def journal_copies(whole):
     bad = bytearray(whole)
     damage.missing_newest(bad)
     yield "the newest entry's header", bad, 0, TORN_LINE, False
+
+
+def state_before(a, base, names, others):
+    """Whether the listing @a is @base without the entries @names, and at most @others of the rest differ in it. No
+    two entries of the unclean row have the same name."""
+    got, whole = (parse_listing(x.stdout.decode()) for x in (a, base))
+    before = {p for p in whole if p.rpartition(b"/")[2] not in names}
+    return len(whole) - len(before) == len(names) and set(got) == before and (
+        sum(got[p] != whole[p] for p in got) <= others)
 
 
 UNCLEAN_TRIES = 10
@@ -851,19 +870,20 @@ def check_journal(t, img, p, scratch):
     with open(img, "rb") as f:
         whole = f.read()
     good, copy = True, os.path.join(scratch, "journal.img")
-    base = p.native(LIST, [img])
+    base, left_out = p.native(LIST, [img]), damage.left_out(whole)
     for what, data, code, line, same in journal_copies(whole):
         with open(copy, "wb") as f:
             f.write(data)
         w, n, _ = run_both(LIST, [copy], copy, p)
         for who, a in (("bcw.exe", w), ("native", n)):
-            damage, torn = (re.search(x, a.stderr) is not None for x in (LOST_LINE % rb".*", TORN_LINE))
-            wanted = damage == (code != 0) and torn == (line == TORN_LINE) and (
+            damaged, torn = (re.search(x, a.stderr) is not None for x in (LOST_LINE % rb".*", TORN_LINE))
+            wanted = damaged == (code != 0) and torn == (line == TORN_LINE) and (
                 line is None or re.search(line, a.stderr) is not None)
-            good &= t.check(a.returncode == code and wanted and (not same or answered(a) == answered(base)),
+            undamaged, before = answered(a) == answered(base), state_before(a, base, *left_out)
+            good &= t.check(a.returncode == code and wanted and (undamaged if same else before),
                             "journal: %s wrong: %s: exit %d, want %d; answer %s: %s" % (
-                                what, who, a.returncode, code,
-                                "as undamaged" if answered(a) == answered(base) else "another", a.stderr[-300:]))
+                                what, who, a.returncode, code, "as undamaged" if undamaged else
+                                "of the state before" if before else "another", a.stderr[-300:]))
     print("%-14s %s" % ("lost-journal", ok(good)))
     return good
 
@@ -954,10 +974,11 @@ def unexplained(a, base):
 
 def all_but(a, base, gone):
     """Whether bcw's answer @a, a listing or an export, is @base but for the paths @gone, each named as unread; by an
-    export once more in its summary."""
+    export as it goes and once more in its summary."""
     (lines, files), (all_lines, all_files) = ((parse_listing(x.stdout.decode()), x.files) for x in (a, base))
-    summary = a.stderr.partition(SUMMARY)[2] if base.files else a.stderr
-    return (a.returncode == Exit.READ and all(named(a, path) and says_unread(summary, path) for path in gone)
+    going, _, summary = a.stderr.partition(SUMMARY)
+    said = [going, summary] if base.files else [going]
+    return (a.returncode == Exit.READ and all(says_unread(text, path) for text in said for path in gone)
             and lines == {path: e for path, e in all_lines.items() if path not in gone}
             and files == {path: s for path, s in all_files.items() if path not in gone})
 

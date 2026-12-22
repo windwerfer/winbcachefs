@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (`hostile` compares every exit 0 with the undamaged image's answer; the copies with lost data and with damaged files; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (after a torn journal entry the state is compared with what the journal says; a lost key may show a file only at the same path of another subvolume; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -119,10 +119,10 @@ that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` co
 
 | Made from | Change | Expected |
 |---|---|---|
-| `snapshots` | one btree's node checksums, a key in each node (one whose loss changes the answer), its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from |
-| `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged; the export names what is missing once more in its summary |
+| `snapshots` | one btree's node checksums, a key in each node (one whose loss changes the answer), its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from. With a lost key every entry given is one of the undamaged image, or has the same kind, size, time (a file: data) and path in another of its subvolumes or snapshots, whose paths are `expect/snapshots.subvolumes`' |
+| `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged; the export names what is missing as it goes and once more in its summary |
 | `v1.40-plain` | the data of a 1.5 MB file, past its first MiB | exit 6; that MiB kept as `NAME.incomplete`, every other file right |
-| `unclean`, built again if the kill left too few journal entries | made to replay several journal entries, from where the last flush but one says; then one entry with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0; the newest, or its header alone: exit 0 and a note, as after a power cut |
+| `unclean`, built again if the kill left too few journal entries | made to replay several journal entries, from where the last flush but one says; then one entry with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0, the same answer; the newest, or its header alone: exit 0 and a note, as after a power cut, and the state before it: `list -R` lacks exactly the entries whose dirents are in the journal entries left out, and at most as many others differ as those entries have inodes of. `corpus.py` reads both from the bytes of the image and asks no reader; what the files hold is not compared |
 | nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
 
 Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
@@ -254,3 +254,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-22 | minor | `hostile` compares every exit 0 with the undamaged image's answer, and that image must be readable; `check`'s copies with lost data (decisions 2026-12-22: "W7 is `yes` when all 640 hostile variants pass on the real PC", point 3, and "W7 also asks that damage never looks like success") |
 | 2026-12-22 | minor | The damaged subvolume rows and `check`'s copies with damaged files: `list -R` and `export` give all that can be read, equal to the undamaged image, and name the rest; a journal entry without a header; the summary at the end of an export (decision "2026-12-22: export saves what can be read", and part of the work on W7, decisions 2026-12-22 as above, point 3) |
 | 2026-12-22 | minor | `check`'s damaged copies no longer depend on the build: without the newest journal entry the replay is that of the flush before it, a state a power cut leaves; the lost key is one no other set of its node has (same decisions) |
+| 2026-12-22 | minor | After a torn journal entry the state is compared, with what the entries left out say themselves; with a lost key an entry in a wrong directory is no longer taken for one of another snapshot, and exported files are looked at too; an export must name what is missing as it goes and in its summary (decisions 2026-12-22 as above) |

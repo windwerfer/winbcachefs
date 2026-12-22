@@ -30,6 +30,23 @@ def item(kind, btree, level=0, u64s=1):
     return struct.pack("<HBBBxxx", u64s, btree, level, kind) + bytes(8 * u64s)
 
 
+def key(offset, kind, value=b""):
+    """An unpacked key, as the journal has them."""
+    value += bytes(-len(value) % 8)
+    return struct.pack("<BBBx16xIQQ", 5 + len(value) // 8, 1, kind, 0, offset, 4096) + value
+
+
+def keys_item(btree, *held, level=0):
+    held = b"".join(held)
+    return struct.pack("<HBBBxxx", len(held) // 8, btree, level, KEYS) + held
+
+
+def made(name, inum):
+    """The journal's items for a new file."""
+    dirent = key(77, damage.DIRENT, struct.pack("<QB", inum, damage.DT_REG) + name + b"\0")
+    return keys_item(damage.DIRENTS, dirent) + keys_item(damage.INODES, key(inum, 29, bytes(16)))
+
+
 def btree_image():
     """An image with one node of btree 2, its last set of keys at 1024 and an empty one after that, and one of
     btree 9."""
@@ -165,8 +182,12 @@ class Journal(unittest.TestCase):
 
     def test_a_journal_that_holds_too_little(self):
         def journal(seqs, flushes):
-            return journal_image([(n, n in flushes, flushes.get(n, 0), b"") for n in seqs])
+            return journal_image([(n, n in flushes, flushes.get(n, 0), b"" if n == nameless else made(b"f%d" % n, n))
+                                  for n in seqs])
+        nameless = 13
         self.assertTrue(damage.journal_will_do(journal(range(10, 16), {12: 11, 14: 14})))
+        nameless = 14
+        self.assertFalse(damage.journal_will_do(journal(range(10, 16), {13: 11, 14: 14})), "nothing new in 14")
         for what, seqs, flushes, usable in (
                 ("one flush", range(10, 16), {14: 14}, False),
                 ("no entry", (), {}, False),
@@ -180,6 +201,15 @@ class Journal(unittest.TestCase):
                     for change in (damage.replaying_several, damage.missing_newest):
                         with self.assertRaisesRegex(ValueError, "no two flushed journal entries"):
                             change(journal(seqs, flushes))
+
+    def test_what_a_recovery_without_the_newest_entry_does_not_see(self):
+        deleted = keys_item(damage.DIRENTS, key(78, 0, struct.pack("<QB", 9, 8) + b"no\0"))
+        inner = keys_item(damage.DIRENTS, key(79, damage.DIRENT, struct.pack("<QB", 8, 8) + b"inner\0"), level=1)
+        two = keys_item(damage.INODES, key(5, 29, bytes(8)), key(6, 29, bytes(24)), key(7, 29))
+        image = journal_image([(11, False, 0, made(b"a", 1)), (12, True, 11, made(b"b", 2)),
+                               (13, False, 0, made(b"c", 3) + deleted + inner), (14, True, 14, two + made(b"dd", 7)),
+                               (15, False, 0, made(b"e", 10))])
+        self.assertEqual(damage.left_out(image), ({b"c", b"dd"}, 2))
 
     def test_a_btree_in_the_journal_alone(self):
         def of(*held, last_seq=3):
@@ -218,7 +248,8 @@ class CheckJournal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             img = os.path.join(d, "unclean.img")
             with open(img, "wb") as f:
-                f.write(journal_image([(n, n in (12, 13), 11 if n == 12 else 13, b"") for n in range(10, 15)]))
+                f.write(journal_image([(n, n in (12, 13), 11 if n == 12 else 13, made(b"b", 2) if n == 13 else b"")
+                                       for n in range(10, 15)]))
             t = corpus.Tally()
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
@@ -247,14 +278,28 @@ class CheckJournal(unittest.TestCase):
                 (damaged, reply(0, WHOLE), "journal: a replayed entry wrong: %s: exit 0, want 6; answer as undamaged"),
                 (damaged, reply(0, WHOLE, DAMAGED), "journal: a replayed entry wrong: %s: exit 0, want 6"),
                 (damaged, reply(6, WHOLE), "journal: a replayed entry wrong: %s: exit 6, want 6"),
-                (damaged, reply(6, OLDER, DAMAGED), "journal: a replayed entry wrong: %s: exit 6, want 6; answer another"),
-                (torn, reply(0, OLDER), "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer another"),
+                (damaged, reply(6, OLDER, DAMAGED), "journal: a replayed entry wrong: %s: exit 6, want 6; answer of the"),
+                (torn, reply(0, OLDER), "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer of the state"),
+                (torn, reply(0, b"", TORN), "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer another"),
+                (torn, reply(0, WHOLE, TORN), "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer as und"),
+                (torn, reply(0, OLDER.replace(b"1.5", b"1.6"), TORN),
+                 "journal: the newest entry%s wrong: %%s: exit 0, want 0; answer another"),
                 (torn, reply(6, OLDER, DAMAGED), "journal: the newest entry%s wrong: %%s: exit 6, want 0")):
             wants = [want % what for what in ("", "'s header")] if was == torn else [want]
             failures = self.flawed(was, now)
             self.assertEqual(len(failures), 2 * len(wants), failures)
             for f, start in zip(failures, [w % who for who in ("bcw.exe", "native") for w in wants]):
                 self.assertTrue(f.startswith(start), f)
+
+    def test_the_state_before(self):
+        def before(text, names=(b"b",), others=0):
+            return corpus.state_before(reply(0, text), reply(0, WHOLE), set(names), others)
+        changed = OLDER.replace(b"1.5", b"1.6")
+        self.assertTrue(before(OLDER))
+        self.assertTrue(before(changed, others=1))
+        self.assertFalse(before(changed))
+        self.assertFalse(before(OLDER, names=(b"b", b"c")), "the undamaged listing lacks c")
+        self.assertFalse(before(OLDER.replace(b" a", b" d/a")))
 
     def test_an_alarm_on_an_undamaged_or_unused_entry_is_a_failure(self):
         for answer in (reply(6, WHOLE, DAMAGED), reply(0, WHOLE, TORN)):
@@ -265,7 +310,7 @@ class CheckJournal(unittest.TestCase):
 
 class UsableUnclean(unittest.TestCase):
     """An unclean image whose journal holds too little is built again, and no reader is asked."""
-    GOOD = journal_image([(n, n in (12, 13), n, b"") for n in range(10, 15)])
+    GOOD = journal_image([(n, n in (12, 13), n, made(b"f", n)) for n in range(10, 15)])
     POOR = journal_image([(n, n == 13, n, b"") for n in range(10, 15)])
 
     def chosen(self, *images):

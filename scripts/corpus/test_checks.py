@@ -331,7 +331,8 @@ class Lost(unittest.TestCase):
 
     def wanted(self, what, code, text, said=True, want=Exit.READ):
         line = damaged_line(b"btrees: dirents") if said else b""
-        return corpus.lost_wanted(answer(code, text, err=b"log\n" + line), answer(0, self.WHOLE), "dirents", what, want)
+        return corpus.lost_wanted(answer(code, text, err=b"log\n" + line), answer(0, self.WHOLE), "dirents", what, want,
+                                  [b"s2", b"s2/d/s3"])
 
     def test_the_answer_wanted(self):
         self.assertTrue(self.wanted(corpus.CHECKSUM, 6, self.WHOLE))
@@ -343,13 +344,27 @@ class Lost(unittest.TestCase):
         unread = answer(6, self.WHOLE, err=not_read(b"c") + damaged_line(b"btrees: dirents"))
         self.assertTrue(corpus.lost_wanted(unread, answer(0, self.WHOLE), "dirents", corpus.KEY, 6))
         self.assertTrue(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 s2/a\n"), "deleted in the snapshot s2")
+        self.assertTrue(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 s2/d/s3/a\n"), "in one inside another")
         self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 2 1.5 s2/a\n"), "another file")
+        for moved in (b"x/a", b"s2/x/a", b"s2/d/a", b"s2x/a"):
+            self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 %s\n" % moved), "in a wrong directory")
         self.assertFalse(self.wanted(corpus.KEY, 0, self.PART, said=False), "bcw before the fix")
         self.assertFalse(self.wanted(corpus.KEY, 6, self.PART, said=False), "the damage not said")
         self.assertTrue(self.wanted(corpus.CHECKSUM, 0, self.WHOLE, said=False, want=0))
         self.assertFalse(self.wanted(corpus.CHECKSUM, 6, self.WHOLE, want=0))
         self.assertTrue(self.wanted(corpus.ROOT, 6, b""))
         self.assertFalse(self.wanted(corpus.ROOT, 6, self.WHOLE), "the root was not lost")
+
+    def test_a_file_exported_to_a_wrong_directory(self):
+        whole = answer(0, files={b"d/a": "1", b"b": "2"})
+        for files, right in (({b"d/a": "1"}, True), ({b"s2/d/a": "1"}, True), ({b"a": "1"}, False),
+                             ({b"d/a": "2"}, False)):
+            got = answer(6, err=b"log\n" + damaged_line(b"btrees: dirents"), files=files)
+            self.assertEqual(corpus.lost_wanted(got, whole, "dirents", corpus.KEY, 6, [b"s2"]), right, files)
+
+    def test_where_the_snapshots_are(self):
+        self.assertEqual(corpus.subvolume_roots("snapshots"),
+                         [b"snaps/s1", b"snaps/s2", b"vol", b"vol/x/nested-snap", b"snaps/s3"])
 
     def test_an_image_marked_earlier_is_said_to_be_that(self):
         def wanted(line):
@@ -408,6 +423,10 @@ class Lost(unittest.TestCase):
         # one that is not noticed ends it, whatever another set would give
         asked = []
         good, t, _ = self.check(self.unfixed, reader(()))
+        self.assertEqual((good, asked), (False, [0]))
+        # also if the other reader notices it, and it changes nothing
+        asked = []
+        good, t, _ = self.check(self.unfixed, reader((0,)))
         self.assertEqual((good, asked), (False, [0]))
 
     @staticmethod
@@ -487,9 +506,10 @@ class Rescue(unittest.TestCase):
         with open(path, "wb") as f:
             f.write(image)
 
-    def reader(self, before=False, silent=False, code=6, summary=True):
+    def reader(self, before=False, silent=False, code=6, summary=True, going=True):
         """bcw, or as it was @before: an unreadable file ends the export, under its own name; @silent: names none;
-        @code: how it ends when something is unread; without @summary: it is named only as it goes."""
+        @code: how it ends when something is unread; without @summary: it is named only as it goes; not @going: only
+        in the summary."""
         def read(args, imgs, key=b"", timeout=600, **places):
             with open(imgs[0], "rb") as f:
                 image = f.read()
@@ -504,7 +524,8 @@ class Rescue(unittest.TestCase):
             err = b"" if silent else not_read(*gone)
             if args == corpus.LIST:
                 return answer(code if gone else 0, b"".join(b"f 644 1 1.5 %s\n" % p for p in rest), err)
-            return answer(code if gone else 0, err=summed_up(err) if gone and summary else err, files=rest)
+            said = summed_up(err) if gone and summary else err
+            return answer(code if gone else 0, err=said if going else said[len(err) - 1:], files=rest)
         return read
 
     def check(self, windows, native):
@@ -536,6 +557,12 @@ class Rescue(unittest.TestCase):
         good, failures = self.check(self.reader(), self.reader(summary=False))
         self.assertFalse(good)
         self.assertEqual([f.split("native")[0] for f in failures], [
+            "rescue: a file's data: export: ", "rescue: an inode: export: "])
+
+    def test_an_export_that_names_a_file_in_its_summary_alone(self):
+        good, failures = self.check(self.reader(going=False), self.reader())
+        self.assertFalse(good)
+        self.assertEqual([f.split("bcw.exe")[0] for f in failures], [
             "rescue: a file's data: export: ", "rescue: an inode: export: "])
 
     def test_success_with_something_unread(self):
