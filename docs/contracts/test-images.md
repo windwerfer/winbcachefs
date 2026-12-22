@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-21 · **Change:** major (the generator and the manifests in bcachefs-test-images, pinned by `CORPUS`; decision 2026-12-21) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (`hostile` compares every exit 0 with the undamaged image's answer; the copies with lost data; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -108,8 +108,20 @@ Every row's image files are hashed before and after the reads: any change fails 
 SAFE-1). Manifests of more than 500 entries are committed as their sha256 (`<row>.sha256`).
 
 `hostile` copies every built image (the first member, for a multi-device row) and truncates it (8 lengths) or flips bits in blocks that hold
-data (24 seeded variants of 1, 4 or 32 bits, listed by `bti mutate --list`), then runs `list -R` and `export`: each must exit 0
-or with one of bcw's error codes, within 120 s.
+data (24 seeded variants of 1, 4 or 32 bits, listed by `bti mutate --list`), then runs `list -R`, `export` and `subvolumes`:
+each must exit 0 or with one of bcw's error codes, within 120 s, and an exit 0 must come with the answer the undamaged
+image gives (stdout but for `lost+found`'s time, every exported file's sha256). Another answer is a wrong one, counted as
+`hostile_wrong`, and fails the run like a crash or a hang. The undamaged image itself must exit 0 (7 for the
+`export` of `names`), else its row fails and none of its variants run. An error's answer is not compared.
+
+`check` also makes copies in which `fs/` loses data and reads on, and wants exit 6 and the message whenever
+that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the three parts):
+
+| Made from | Change | Expected |
+|---|---|---|
+| `snapshots` | one btree's node checksums, a key in each node, its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from |
+| `unclean` | three journal entries replayed; then one of them with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0; the newest: exit 0 and a note, as after a power cut |
+| nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
 
 Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
 their floors are `scorecard/floors.toml`, checked by `cargo xtask verify` (below the floor, or a
@@ -237,3 +249,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
 | 2026-12-20 | minor | `snapshots` and `snapshots-deep` through the fixture writer, the damaged subvolume rows, FIXTURE in `check` and `bundle`, `testdrive.sh` outside the repository (decision 2026-12-20) |
 | 2026-12-21 | major | Generator, manifests, fixture and writer build move to bcachefs-test-images, pinned by `CORPUS`; goldens to `scripts/corpus/expect/`; manifest in place of an image hash (decision 2026-12-21) |
+| 2026-12-22 | minor | `hostile` compares every exit 0 with the undamaged image's answer, and that image must be readable; `check`'s copies with lost data (decisions 2026-12-22: "W7 is `yes` when all 640 hostile variants pass on the real PC", point 3, and "W7 also asks that damage never looks like success") |

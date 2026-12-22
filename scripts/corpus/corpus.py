@@ -13,8 +13,9 @@ manifest.py (schema v1) is imported, to read manifests.
         upstream's linux_user port) and ORACLE's show-super; then the refusal rows (future version,
         unknown feature): each must be refused with a clean exit code and a message; with the snapshots
         row, the damaged rows (copies of it broken by FIXTURE --damage), each command with its exit code
-        and message; and copies of it with one btree's nodes damaged (LOST): a loss that can change an
-        answer must not end with exit 0. bti's self-checks of each image (index.json) count as checks. Every image must be
+        and message; and copies of it with one btree's nodes or root damaged (LOST): a loss that can change an
+        answer must not end with exit 0; with the unclean row, copies that replay several journal entries, one
+        of them damaged, and filesystems whose format was killed early, which are not damaged. bti's self-checks of each image (index.json) count as checks. Every image must be
         unchanged by the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (lib.sh build_writer) writes the rows the pure oracle cannot write; without it they are
         BLOCKED, never passes. FIXTURE (bc-fixture, lib.sh build_fixture) adds the subvolumes and
@@ -70,6 +71,8 @@ CHECKOUT = os.environ.get("BCW_CORPUS") or os.path.join(REPO, "..", "bcachefs-te
 COPIED = os.path.isdir(os.path.join(HERE, "bti"))
 sys.path[:0] = [HERE, HERE if COPIED else os.path.join(CHECKOUT, "lib")]  # python3 -I leaves them out
 
+import damage  # noqa: E402
+from bti import superblock  # noqa: E402
 from bti.manifest import esc, read_manifest, unesc  # noqa: E402
 
 BTI = [sys.executable, "-I", os.path.join(CHECKOUT, "bti")]
@@ -191,17 +194,26 @@ DAMAGED = {
 # Copies of the DAMAGED_BASE image with every node of one btree damaged so that fs/ reads on past it, dropping
 # keys or trusting what the checksum does not vouch for, and only notes it: (btree, its number, what of the node
 # is changed, command, code). With the CHECKSUM of the node's header wrong nothing is lost: the answer is the
-# undamaged image's. With the size of a KEY wrong keys are: less is read. bcw must give what it read all the
-# same, and fail and say why; but not for a btree that no answer comes from.
-CHECKSUM, KEY = "checksum", "key"
+# undamaged image's. With the size of a KEY wrong keys are: less is read; without the ROOT, which the superblock
+# of a clean image names, all of them. The MARK is the superblock's, of data lost before: nothing more is lost.
+# bcw must fail and say why; but not for a btree that no answer comes from.
+CHECKSUM, KEY, ROOT, MARK = "checksum", "key", "root", "mark"
 LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
 LOST = [
     *(("snapshots", 9, CHECKSUM, args, Exit.READ) for args in (LIST, EXPORT, SUBVOLUMES)),
     *(("dirents", 2, KEY, args, Exit.READ) for args in (LIST, EXPORT)),
     ("subvolumes", 8, KEY, SUBVOLUMES, Exit.READ),
+    ("subvolumes", 8, ROOT, SUBVOLUMES, Exit.READ),
+    ("extents", 0, ROOT, EXPORT, Exit.READ),
+    ("inodes", 1, MARK, LIST, Exit.READ),
     *(("accounting", 20, CHECKSUM, args, 0) for args in (LIST, EXPORT, SUBVOLUMES)),
 ]
-LOST_LINE = rb"(?m)^bcw: the image is damaged: files may be missing or wrong \(damaged: btrees: %s\)\r?$"
+LOST_LINE = (rb"(?m)^bcw: the image is damaged: files may be missing or wrong\. .*\n"
+             rb"bcw: Keep the original image unchanged; .* \(Damaged: %s\)\r?$")
+MARKED_LINE = LOST_LINE.replace(rb"damaged: files", rb"marked as having lost data earlier: files").replace(
+    rb"wrong\. .*", rb"wrong\. .* The mark stays until a repair\.\r?")
+# The journal's newest entry left out, which a power cut explains: said, and no error
+TORN_LINE = rb"(?m)^bcw: note: the last changes before a crash or power cut were incomplete"
 
 
 # bti, the image maker
@@ -699,27 +711,6 @@ def check_damaged(t, name, img, p, m):
     return good
 
 
-def damage_nodes(image, number, what):
-    """@image, a bytearray, with @what of every node of btree @number changed; how many nodes that are."""
-    uuid, = struct.unpack_from("<Q", image, 4096 + 40)  # the superblock's magic, which the nodes' is made from
-    magic = struct.pack("<Q", uuid ^ 0x90135c78b99e07f5)
-    nodes = 0
-    for node in range(0, len(image) - 4096 + 1, 4096):
-        if image[node + 16:node + 24] != magic:
-            continue
-        flags, = struct.unpack_from("<Q", image, node + 24)
-        if flags & 0xf | (flags >> 9 & 0xffff) << 4 != number:
-            continue
-        nodes += 1
-        at = node
-        if what == KEY:
-            # the first key of the last set of keys: the sets have the node's sequence number, a checksum before it
-            seq = image[node + 136:node + 144]
-            at = max(b for b in range(node, node + (64 << 10), 512) if image[b + 16:b + 24] == seq) + 40
-        image[at] ^= 1
-    return nodes
-
-
 def answered(a):
     """What a reader's answer says of an image: its stdout and the files written, as two runs agree on them."""
     return mask_fresh(a.stdout), a.files
@@ -727,13 +718,19 @@ def answered(a):
 
 def lost_wanted(a, base, btree, what, code):
     """Whether @a, an answer read from a LOST copy, is what it must be, @base being the undamaged image's."""
-    said = re.search(LOST_LINE % btree.encode(), a.stderr) is not None
+    line = MARKED_LINE if what == MARK else LOST_LINE
+    said = re.search(line % (b"btrees: " + btree.encode()), a.stderr) is not None
     got, whole = answered(a), answered(base)
     if a.returncode != code or said != (code != 0):
         return False
-    if what == CHECKSUM:
+    if what in (CHECKSUM, MARK):
         return got == whole
+    if what == ROOT:
+        return got != whole
     return got != whole and any(got) and set(got[0].splitlines()) <= set(whole[0].splitlines())
+
+
+DAMAGE = {CHECKSUM: damage.break_nodes, KEY: damage.break_keys, ROOT: damage.drop_root, MARK: damage.mark_lost}
 
 
 def check_lost(t, img, p, scratch):
@@ -744,16 +741,117 @@ def check_lost(t, img, p, scratch):
     copy = os.path.join(scratch, "lost.img")
     for btree, number, what, args, code in LOST:
         data = bytearray(whole)
-        nodes = damage_nodes(data, number, what)
+        changed = DAMAGE[what](data, number)
         with open(copy, "wb") as f:
             f.write(data)
         base = p.native(args, [img], out=copy + ".base")
         w, n, _ = run_both(args, [copy], copy, p)
-        good &= t.check(nodes > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n)),
-                        "lost data: %s's %s: %s: exit %d (native %d), want %d; %d nodes changed: %s"
-                        % (btree, what, args[0], w.returncode, n.returncode, code, nodes, w.stderr[-300:]))
+        good &= t.check(changed > 0 and all(lost_wanted(a, base, btree, what, code) for a in (w, n)),
+                        "lost data: %s's %s: %s: exit %d (native %d), want %d; %d places changed: %s"
+                        % (btree, what, args[0], w.returncode, n.returncode, code, changed, w.stderr[-300:]))
     print("%-14s %s" % ("lost-data", ok(good)))
     return good
+
+
+def journal_copies(whole):
+    """Copies of @whole, the bytes of an unclean image, that replay several journal entries: (what is wrong,
+    its bytes, the code wanted, the line wanted on stderr or None, whether the answer is the undamaged one's)."""
+    base = bytearray(whole)
+    first, middle, newest = damage.replaying_three(base)
+    yield "nothing", base, 0, None, True
+    # replayed as it is: what it says is right here, but nothing vouches for it
+    bad = bytearray(base)
+    damage.break_checksum(bad, middle)
+    yield "a replayed entry", bad, Exit.READ, LOST_LINE % rb"journal entries: 1", True
+    # not replayed: all it held is in the btrees since
+    bad = bytearray(base)
+    damage.flushed(bad, newest, middle.seq)
+    damage.break_checksum(bad, first)
+    yield "an entry not replayed", bad, 0, None, True
+    # as a power cut leaves a write: the state before it
+    bad = bytearray(base)
+    damage.break_checksum(bad, newest)
+    yield "the newest entry", bad, 0, TORN_LINE, False
+
+
+def check_journal(t, img, p, scratch):
+    """The unclean image @img with one journal entry's checksum wrong, by bcw.exe and by bcw on Linux."""
+    with open(img, "rb") as f:
+        whole = f.read()
+    good, copy = True, os.path.join(scratch, "journal.img")
+    base = p.native(LIST, [img])
+    for what, data, code, line, same in journal_copies(whole):
+        with open(copy, "wb") as f:
+            f.write(data)
+        w, n, _ = run_both(LIST, [copy], copy, p)
+        for who, a in (("bcw.exe", w), ("native", n)):
+            damage, torn = (re.search(x, a.stderr) is not None for x in (LOST_LINE % rb".*", TORN_LINE))
+            wanted = damage == (code != 0) and torn == (line == TORN_LINE) and (
+                line is None or re.search(line, a.stderr) is not None)
+            good &= t.check(a.returncode == code and wanted and (not same or answered(a) == answered(base)),
+                            "journal: %s wrong: %s: exit %d, want %d; answer %s: %s" % (
+                                what, who, a.returncode, code,
+                                "as undamaged" if answered(a) == answered(base) else "another", a.stderr[-300:]))
+    print("%-14s %s" % ("lost-journal", ok(good)))
+    return good
+
+
+EARLY_TRIES = 40
+NEEDED = {1: "inodes", 2: "dirents", 8: "subvolumes", 9: "snapshots"}
+
+
+def format_early(oracle, img):
+    """A new filesystem in @img, its format killed while some btree every filesystem needs was in the journal
+    alone; those btrees."""
+    for _ in range(EARLY_TRIES):
+        with open(img, "wb") as f:
+            f.truncate(64 << 20)
+        with subprocess.Popen(oracle.command(["format", IMGS], [img]), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+            while p.poll() is None and not journal_only(img):
+                time.sleep(0.002)
+            p.kill()
+        early = journal_only(img)
+        if early and not superblock.fields(img)["clean"]:
+            return early
+    raise RuntimeError("no format of %d was killed early enough" % EARLY_TRIES)
+
+
+def journal_only(img):
+    with open(img, "rb") as f:
+        return sorted(NEEDED[b] for b in damage.unwritten(f.read(JOURNAL_END)) if b in NEEDED)
+
+
+JOURNAL_END = 4 << 20  # past the first journal entries of a new 64 MiB image
+
+
+def check_early(t, p, scratch, images=5):
+    """Undamaged @images whose format was killed before their btrees were written: read, and no damage said."""
+    good, img = True, os.path.join(scratch, "early.img")
+    for _ in range(images):
+        early = format_early(p.oracle, img)
+        w, n, _ = run_both(LIST, [img], img, p)
+        good &= t.check(all(a.returncode == 0 and b"\nbcw: " not in a.stderr for a in (w, n)),
+                        "killed early, %s in the journal alone: exit %d (native %d), want 0: %s"
+                        % (", ".join(early), w.returncode, n.returncode, w.stderr[-300:]))
+    print("%-14s %s" % ("killed-early", ok(good)))
+    return good
+
+
+def check_losses(t, built, p, work):
+    """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
+    checks = [(DAMAGED_BASE, check_lost), ("unclean", check_journal),
+              ("unclean", lambda t, img, p, scratch: check_early(t, p, scratch))]
+    passed = 0
+    for row, check in checks:
+        if row not in built.rows or row in built.blocked():
+            continue
+        with tempfile.TemporaryDirectory(dir=work) as scratch:
+            try:
+                passed += check(t, built.row(row)[0][0], p, scratch)
+            except STOPS as e:
+                t.check(False, "lost data: %s: %s" % (type(e).__name__, e))
+    return passed
 
 
 def check_limits(t, work, p, counts):
@@ -949,13 +1047,7 @@ def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, pro
     t = Tally()
     p = programs(oracle, native, exe)
     counts = check_images(t, built, p, work)
-    counts["lost_data"] = 0
-    if DAMAGED_BASE in built.rows and DAMAGED_BASE not in built.blocked():
-        with tempfile.TemporaryDirectory(dir=work) as scratch:
-            try:
-                counts["lost_data"] += check_lost(t, built.row(DAMAGED_BASE)[0][0], p, scratch)
-            except STOPS as e:
-                t.check(False, "lost data: %s: %s" % (type(e).__name__, e))
+    counts["lost_data"] = check_losses(t, built, p, work)
     counts["checks"], counts["passes"] = t.checks, t.passes
     write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
     return report(t, counts)
@@ -1027,14 +1119,19 @@ def hostile_ask(exe, cmd, imgs, scratch, timeout, key):
     return a, None
 
 
-def hostile_base(exe, imgs, scratch, timeout, key):
+def hostile_base(exe, imgs, scratch, timeout, key, exports=True):
     """What bcw.exe answers to each command on the undamaged image: a list of answers, None; or None, and what
-    kind of failure was seen."""
+    kind of failure was seen. Any exit code but 0 is one: nothing can be compared with an error. But for the
+    export of a row with names Windows cannot hold (not @exports)."""
     answers = []
     for cmd in HOSTILE:
         a, failure = hostile_ask(exe, cmd, imgs, scratch, timeout, key)
         if failure:
             return None, failure
+        want = 0 if exports or cmd != EXPORT else Exit.NAME
+        if a.returncode != want:
+            return None, ("wrong", "%s: exit %d, want %d: %s"
+                          % (cmd[0], a.returncode, want, a.stderr.decode(errors="replace")[-300:]))
         answers.append(a)
     return answers, None
 
@@ -1101,7 +1198,7 @@ def load_shards(state):
 def hostile_shard(row, imgs, exe, scratch, timeout):
     """One row's variants, from a seed of its own so a shard is the same whatever ran before it."""
     s = {"row": row, "variants": 0, **dict.fromkeys(KINDS, 0), "bad": []}
-    base, failure = hostile_base(exe, imgs, scratch, timeout, secret(row))
+    base, failure = hostile_base(exe, imgs, scratch, timeout, secret(row), SPECS[row]["export"])
     if failure:  # nothing to compare with: no variant runs, so the row is short of clean ones
         s[failure[0]] += 1
         s["bad"].append("%s/undamaged %s" % (row, failure[1]))

@@ -11,7 +11,6 @@ import contextlib
 import io
 import os
 import re
-import struct
 import sys
 import tempfile
 import textwrap
@@ -23,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I lea
 
 import corpus  # noqa: E402
 import fakebti  # noqa: E402
+from test_damage import btree_image  # noqa: E402
 from test_hostile import damaged_reply  # noqa: E402
 from corpus import PASSPHRASE, SPECS, Answer, Exit, esc, unesc  # noqa: E402
 
@@ -326,69 +326,111 @@ class CmdCheck(unittest.TestCase):
         self.assertTrue(text.startswith("# Written by scripts/corpus/corpus.py; do not edit."))
 
 
-def btree_image():
-    """An image with one node of btree 2, its last set of keys at 1024, and one of btree 9: header and sets as
-    corpus.damage_nodes() reads them."""
-    image = bytearray(64 << 10)
-    uuid = 0x1122334455667788
-    struct.pack_into("<Q", image, 4096 + 40, uuid)
-    for node, btree in ((8192, 2), (40960, 9)):
-        struct.pack_into("<QQ", image, node + 16, uuid ^ 0x90135c78b99e07f5, btree)
-        for at in (node + 136, node + 512 + 16, node + 1024 + 16):
-            struct.pack_into("<Q", image, at, 0xabcd00 + btree)
-    return image
+def damaged_line(what):
+    return (b"bcw: the image is damaged: files may be missing or wrong. What was read is still there.\n"
+            b"bcw: Keep the original image unchanged; to repair it, run it. (Damaged: " + what + b")\n")
 
 
 class Lost(unittest.TestCase):
     """The copies of an image with one btree damaged (corpus.LOST)."""
     WHOLE = b"f 0644 1 1.5 a\nf 0644 1 1.5 b\n"
-
-    def test_the_nodes_of_one_btree_are_changed(self):
-        for what, at in ((corpus.CHECKSUM, 8192), (corpus.KEY, 8192 + 1024 + 40)):
-            before, image = btree_image(), btree_image()
-            self.assertEqual(corpus.damage_nodes(image, 2, what), 1)
-            self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [at])
-        self.assertEqual(corpus.damage_nodes(btree_image(), 3, corpus.CHECKSUM), 0)
+    PART = WHOLE.splitlines(True)[0]
 
     def wanted(self, what, code, text, said=True, want=Exit.READ):
-        line = b"bcw: the image is damaged: files may be missing or wrong (damaged: btrees: dirents)\n" if said else b""
+        line = damaged_line(b"btrees: dirents") if said else b""
         return corpus.lost_wanted(answer(code, text, err=b"log\n" + line), answer(0, self.WHOLE), "dirents", what, want)
 
     def test_the_answer_wanted(self):
-        part = self.WHOLE.splitlines(True)[0]
         self.assertTrue(self.wanted(corpus.CHECKSUM, 6, self.WHOLE))
-        self.assertFalse(self.wanted(corpus.CHECKSUM, 6, part), "nothing was lost")
-        self.assertTrue(self.wanted(corpus.KEY, 6, part))
+        self.assertFalse(self.wanted(corpus.CHECKSUM, 6, self.PART), "nothing was lost")
+        self.assertTrue(self.wanted(corpus.KEY, 6, self.PART))
         self.assertFalse(self.wanted(corpus.KEY, 6, b""), "what could be read is not given")
         self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 c\n"), "made up")
-        self.assertFalse(self.wanted(corpus.KEY, 0, part, said=False), "bcw before the fix")
-        self.assertFalse(self.wanted(corpus.KEY, 6, part, said=False), "the damage not said")
+        self.assertFalse(self.wanted(corpus.KEY, 0, self.PART, said=False), "bcw before the fix")
+        self.assertFalse(self.wanted(corpus.KEY, 6, self.PART, said=False), "the damage not said")
         self.assertTrue(self.wanted(corpus.CHECKSUM, 0, self.WHOLE, said=False, want=0))
         self.assertFalse(self.wanted(corpus.CHECKSUM, 6, self.WHOLE, want=0))
+        self.assertTrue(self.wanted(corpus.ROOT, 6, b""))
+        self.assertFalse(self.wanted(corpus.ROOT, 6, self.WHOLE), "the root was not lost")
 
-    def check(self, reader):
+    def test_an_image_marked_earlier_is_said_to_be_that(self):
+        def wanted(line):
+            return corpus.lost_wanted(answer(6, self.WHOLE, err=line), answer(0, self.WHOLE), "dirents", corpus.MARK, 6)
+        now = damaged_line(b"btrees: dirents")
+        self.assertFalse(wanted(now))
+        self.assertTrue(wanted(now.replace(b"damaged: files", b"marked as having lost data earlier: files").replace(
+            b"still there.", b"still there. The mark stays until a repair.")))
+
+    def fixed(self, args, imgs, key=b"", timeout=600, **places):
+        if imgs[0].endswith("a.img"):
+            return answer(0, self.WHOLE)
+        return answer(6, self.PART, err=damaged_line(b"btrees: dirents").replace(b"\n", b"\r\n"))
+
+    def unfixed(self, args, imgs, key=b"", timeout=600, **places):
+        return answer(0, self.WHOLE)
+
+    def check(self, windows, native, number=2):
         with tempfile.TemporaryDirectory() as d:
             img = os.path.join(d, "a.img")
             with open(img, "wb") as f:
                 f.write(btree_image())
             t = corpus.Tally()
-            with mock.patch.object(corpus, "LOST", [("dirents", 2, corpus.KEY, corpus.LIST, Exit.READ)]), \
+            with mock.patch.object(corpus, "LOST", [("dirents", number, corpus.KEY, corpus.LIST, Exit.READ)]), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
-                good = corpus.check_lost(t, img, corpus.Programs(None, reader, reader, False), d)
+                good = corpus.check_lost(t, img, corpus.Programs(None, native, windows, False), d)
         return good, t, out.getvalue()
 
-    def test_both_readers_are_asked_about_the_copy(self):
-        def fixed(args, imgs, key=b"", timeout=600, **places):
-            if imgs[0].endswith("a.img"):
-                return answer(0, self.WHOLE)
-            return answer(6, self.WHOLE.splitlines(True)[0], err=b"bcw: the image is damaged: files may be missing "
-                          b"or wrong (damaged: btrees: dirents)\r\n")
-        good, t, out = self.check(fixed)
+    def test_both_readers_must_notice(self):
+        good, t, out = self.check(self.fixed, self.fixed)
         self.assertTrue(good, t.failures)
         self.assertEqual(out, "lost-data      ok\n")
-        good, t, out = self.check(lambda args, imgs, *a, **kw: answer(0, self.WHOLE))
+        for windows, native, codes in ((self.unfixed, self.fixed, "exit 0 (native 6)"),
+                                       (self.fixed, lambda args, imgs, *a, **kw: self.fixed(args, imgs)
+                                        if imgs[0].endswith("a.img") else answer(0, self.PART), "exit 6 (native 0)")):
+            good, t, _ = self.check(windows, native)
+            self.assertFalse(good)
+            self.assertIn("lost data: dirents's key: list: %s, want 6; 1 places changed" % codes, t.failures[0])
+
+    def test_a_copy_in_which_nothing_was_damaged_proves_nothing(self):
+        good, t, _ = self.check(self.fixed, self.fixed, number=3)
         self.assertFalse(good)
-        self.assertIn("lost data: dirents's key: list: exit 0 (native 0), want 6; 1 nodes changed", t.failures[0])
+        self.assertIn("0 places changed", t.failures[0])
+
+
+class Losses(unittest.TestCase):
+    """That cmd_check runs the checks of lost data, on the rows that were built."""
+    def run_check(self, rows, blocked=(), passes=True):
+        asked = []
+
+        def fake(name):
+            def check(t, *args):
+                asked.append(name)
+                t.check(passes, name)
+                return passes
+            return check
+        with tempfile.TemporaryDirectory() as work:
+            world, results = World(work), os.path.join(work, "results.toml")
+
+            def build_images(*args, **kw):
+                world.images = fakebti.build(work, rows, blocked=blocked)
+            with mock.patch.object(corpus, "build_images", build_images), \
+                    mock.patch.object(corpus, "profile_rows", lambda p: [(r, "image") for r in rows]), \
+                    mock.patch.object(corpus, "programs", lambda *a: world.programs()), \
+                    mock.patch.object(corpus, "check_images", lambda *a: {"images": len(rows)}), \
+                    mock.patch.object(corpus, "check_lost", fake("lost")), \
+                    mock.patch.object(corpus, "check_journal", fake("journal")), \
+                    mock.patch.object(corpus, "check_early", fake("early")), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results)
+            with open(results) as f:
+                return asked, code, re.search(r"(?m)^lost_data = (\d+)$", f.read())[1]
+
+    def test_each_runs_on_its_row(self):
+        rows = ("v1.40-plain", "snapshots", "unclean")
+        self.assertEqual(self.run_check(rows), (["lost", "journal", "early"], 0, "3"))
+        self.assertEqual(self.run_check(rows, passes=False), (["lost", "journal", "early"], 1, "0"))
+        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (["journal", "early"], 0, "2"))
+        self.assertEqual(self.run_check(rows[:1]), ([], 0, "0"))
 
 
 class BtiCalls(unittest.TestCase):

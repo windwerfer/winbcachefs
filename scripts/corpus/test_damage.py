@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""Unit tests of damage.py on small made-up images, and of corpus.py's checks that use its journal part, with
+stand-in readers and a stand-in format. No Wine, no oracle.
+
+usage: python3 -I scripts/corpus/test_damage.py
+"""
+
+import contextlib
+import io
+import os
+import struct
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
+
+import corpus  # noqa: E402
+import damage  # noqa: E402
+from bti import superblock  # noqa: E402
+
+UUID = 0x1122334455667788
+KEYS, ROOT, LOG = damage.KEYS, damage.ROOT, damage.LOG
+
+
+def item(kind, btree, level=0, u64s=1):
+    return struct.pack("<HBBBxxx", u64s, btree, level, kind) + bytes(8 * u64s)
+
+
+def btree_image():
+    """An image with one node of btree 2, its last set of keys at 1024, and one of btree 9."""
+    image = bytearray(64 << 10)
+    struct.pack_into("<Q", image, 4096 + 40, UUID)
+    for node, btree in ((8192, 2), (40960, 9)):
+        struct.pack_into("<QQ", image, node + 16, UUID ^ damage.BTREE_NODE_MAGIC, btree)
+        for at in (node + 136, node + 512 + 16, node + 1024 + 16):
+            struct.pack_into("<Q", image, at, 0xabcd00 + btree)
+    return image
+
+
+def superblock_image():
+    """An image with two superblock copies, each with a clean field (the roots of btrees 1 and 8) and an ext one."""
+    image = bytearray(64 << 10)
+    clean = bytes(16) + item(ROOT, 1) + item(ROOT, 8) + item(KEYS, 8)
+    fields = b"".join(struct.pack("<II", 1 + len(f) // 8, kind) + f
+                      for kind, f in ((damage.FIELD_CLEAN, clean), (damage.FIELD_EXT, bytes(120))))
+    for o in (4096, 32768):
+        layout = o + superblock.SB_LAYOUT
+        image[layout + superblock.LAYOUT_NR] = 2
+        struct.pack_into("<QQ", image, layout + superblock.LAYOUT_OFFSETS, 8, 64)
+        struct.pack_into("<Q", image, o + superblock.SB_FLAGS0, superblock.CSUM_CRC32C_NONZERO << 2)
+        struct.pack_into("<I", image, o + superblock.SB_U64S, len(fields) // 8)
+        image[o + superblock.SB_FIELDS:o + superblock.SB_FIELDS + len(fields)] = fields
+        struct.pack_into("<I", image, o, superblock.checksum(image, o))
+    return image
+
+
+def journal_image(entries, size=64 << 10):
+    """An image with journal entries (seq, flush, last_seq, items) a block each from 16 KiB on."""
+    image = bytearray(size)
+    struct.pack_into("<Q", image, 4096 + 40, UUID)
+    for i, (seq, flush, last_seq, held) in enumerate(entries):
+        o = (4 + i) * 4096
+        struct.pack_into("<QQIIIxxxxQ", image, o + damage.MAGIC, UUID ^ damage.JSET_MAGIC, seq, 0,
+                         1 | (0 if flush else damage.NO_FLUSH), len(held) // 8, last_seq)
+        image[o + damage.START:o + damage.START + len(held)] = held
+        end = o + damage.START + len(held)
+        struct.pack_into("<I", image, o, superblock.crc32c(image[o + damage.MAGIC:end]))
+    return image
+
+
+class Btrees(unittest.TestCase):
+    def test_the_nodes_of_one_btree_are_changed(self):
+        for change, at in ((damage.break_nodes, 8192), (damage.break_keys, 8192 + 1024 + 40)):
+            before, image = btree_image(), btree_image()
+            self.assertEqual(change(image, 2), 1)
+            self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [at])
+            self.assertEqual(change(btree_image(), 3), 0)
+
+    def test_a_root_is_dropped_from_every_superblock_copy(self):
+        image = superblock_image()
+        self.assertEqual(damage.drop_root(image, 8), 2)
+        for o in superblock.offsets(image):
+            start = o + superblock.SB_FIELDS + damage.CLEAN_START
+            self.assertEqual([(b, k) for _, b, _, k in damage.items(image, start, start + 48)],
+                             [(1, ROOT), (8, LOG), (8, KEYS)])
+            self.assertEqual(struct.unpack_from("<I", image, o)[0], superblock.checksum(image, o))
+        self.assertEqual(damage.drop_root(image, 8), 0)
+
+    def test_the_mark_is_one_more_bit(self):
+        image = superblock_image()
+        self.assertEqual((damage.mark_lost(image, 1), damage.mark_lost(image, 4)), (2, 2))
+        at = image.index(struct.pack("<I", damage.FIELD_EXT), 4096 + superblock.SB_FIELDS) - 4
+        self.assertEqual(struct.unpack_from("<Q", image, at + damage.EXT_LOST_DATA)[0], 1 << 1 | 1 << 4)
+
+    def test_another_checksum_type_is_refused(self):
+        image = superblock_image()
+        struct.pack_into("<Q", image, 4096 + superblock.SB_FLAGS0, 5 << 2)
+        with self.assertRaisesRegex(ValueError, "not a crc32c one"):
+            damage.mark_lost(image, 1)
+
+
+class Journal(unittest.TestCase):
+    def test_only_whole_entries_are_found(self):
+        image = journal_image([(8, False, 0, b""), (7, True, 6, item(KEYS, 1)), (9, True, 9, b"")])
+        image[6 * 4096] ^= 1
+        self.assertEqual([(e.seq, e.at, e.flush, e.last_seq) for e in damage.entries(image)],
+                         [(7, 5 * 4096, True, 6), (8, 4 * 4096, False, 0)])
+        struct.pack_into("<I", image, 4 * 4096 + damage.FLAGS, 2)
+        with self.assertRaisesRegex(ValueError, "entry 8: checksum type 2"):
+            damage.entries(image)
+
+    def test_three_entries_are_replayed(self):
+        image = journal_image([(n, n == 13, 13, b"") for n in range(10, 15)])
+        self.assertEqual([e.seq for e in damage.replaying_three(image)], [11, 12, 13])
+        self.assertEqual([(e.seq, e.flush, e.last_seq) for e in damage.entries(image)][1:4],
+                         [(11, True, 11), (12, False, 13), (13, True, 11)])
+
+    def test_a_gap_or_too_few_are_an_error(self):
+        for seqs in ((10, 12, 13), (12, 13)):
+            with self.assertRaisesRegex(ValueError, "no three journal entries in a row"):
+                damage.replaying_three(journal_image([(n, True, n, b"") for n in seqs]))
+
+    def test_a_btree_in_the_journal_alone(self):
+        def of(*held, last_seq=3):
+            return damage.unwritten(journal_image([(2, True, 2, item(KEYS, 5)), (3, True, 3, item(KEYS, 1)),
+                                                   (4, True, last_seq, b"".join(held)),
+                                                   (5, False, 0, item(ROOT, 1) + item(ROOT, 2))]))
+        self.assertEqual(of(item(KEYS, 2)), {1, 2})
+        self.assertEqual(of(item(KEYS, 2), last_seq=4), {2})
+        self.assertEqual(of(item(KEYS, 2), item(ROOT, 1)), {2})
+        self.assertEqual(of(item(KEYS, 2, level=1)), {1})
+        self.assertEqual(damage.unwritten(bytes(64 << 10)), set())
+
+
+WHOLE, OLDER = b"f 0644 1 1.5 a\nf 0644 1 1.5 b\n", b"f 0644 1 1.5 a\n"
+DAMAGED = (b"bcw: the image is damaged: files may be missing or wrong. What was read is still there.\n"
+           b"bcw: Keep the original image unchanged; to repair it, do. (Damaged: journal entries: 1)\n")
+TORN = b"bcw: note: the last changes before a crash or power cut were incomplete and are left out.\n"
+
+
+def reply(code, out, err=b""):
+    return corpus.Answer(code, out, err, corpus.sha(out), {})
+
+
+def good_reader(args, imgs, key=b"", timeout=600, **places):
+    """list -R as bcw answers it, by the journal of the image."""
+    with open(imgs[0], "rb") as f:
+        image = f.read()
+    whole = {e.seq: e for e in damage.entries(image)}
+    if 13 not in whole:
+        return reply(0, OLDER, TORN)
+    return reply(0, WHOLE) if set(range(whole[13].last_seq, 13)) <= set(whole) else reply(6, WHOLE, DAMAGED)
+
+
+class CheckJournal(unittest.TestCase):
+    def check(self, windows=good_reader, native=good_reader):
+        with tempfile.TemporaryDirectory() as d:
+            img = os.path.join(d, "unclean.img")
+            with open(img, "wb") as f:
+                f.write(journal_image([(n, n == 13, 13, b"") for n in range(10, 15)]))
+            t = corpus.Tally()
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
+        self.assertEqual(out.getvalue(), "lost-journal   %s\n" % ("ok" if good else "FAIL"))
+        self.assertEqual(t.checks, 8)
+        return good, t.failures
+
+    def test_a_reader_that_notices(self):
+        self.assertEqual(self.check(), (True, []))
+
+    def flawed(self, was, now):
+        """What is said of a bcw.exe, then of a native bcw, that answers @now where a good one answers @was."""
+        def reader(args, imgs, *a, **kw):
+            got = good_reader(args, imgs)
+            return now if (got.returncode, got.stderr) == was else got
+        said = []
+        for kw in ({"windows": reader}, {"native": reader}):
+            good, failures = self.check(**kw)
+            self.assertFalse(good)
+            said += failures
+        return said
+
+    def test_each_flaw_of_either_reader_is_a_failure(self):
+        damaged, torn = (6, DAMAGED), (0, TORN)
+        for was, now, want in (
+                (damaged, reply(0, WHOLE), "journal: a replayed entry wrong: %s: exit 0, want 6; answer as undamaged"),
+                (damaged, reply(0, WHOLE, DAMAGED), "journal: a replayed entry wrong: %s: exit 0, want 6"),
+                (damaged, reply(6, WHOLE), "journal: a replayed entry wrong: %s: exit 6, want 6"),
+                (damaged, reply(6, OLDER, DAMAGED), "journal: a replayed entry wrong: %s: exit 6, want 6; answer another"),
+                (torn, reply(0, OLDER), "journal: the newest entry wrong: %s: exit 0, want 0; answer another"),
+                (torn, reply(6, OLDER, DAMAGED), "journal: the newest entry wrong: %s: exit 6, want 0")):
+            failures = self.flawed(was, now)
+            self.assertEqual(len(failures), 2, failures)
+            for f, who in zip(failures, ("bcw.exe", "native")):
+                self.assertTrue(f.startswith(want % who), f)
+
+    def test_an_alarm_on_an_undamaged_or_unused_entry_is_a_failure(self):
+        for answer in (reply(6, WHOLE, DAMAGED), reply(0, WHOLE, TORN)):
+            failures = self.flawed((0, b""), answer)
+            for what in ("nothing", "an entry not replayed"):
+                self.assertTrue(any(f.startswith("journal: %s wrong: bcw.exe" % what) for f in failures), failures)
+
+
+EARLY = [(4, True, 4, item(KEYS, 1) + item(KEYS, 4) + item(ROOT, 4))]
+LATE = [(4, True, 4, item(KEYS, 1) + item(ROOT, 1))]
+
+
+class Format:
+    """The oracle's `format`: leaves @image, and ends at once or not before it is killed."""
+    def __init__(self, image, ends=False):
+        self.image, self.ends = bytes(image), ends
+
+    def command(self, args, imgs):
+        assert args == ["format", corpus.IMGS]
+        code = "import sys, time; open(sys.argv[1], 'r+b').write(sys.stdin.buffer.read()); time.sleep(%d)"
+        with open(imgs[0] + ".src", "wb") as f:
+            f.write(self.image)
+        return [sys.executable, "-I", "-c", code.replace("sys.stdin.buffer", "open(sys.argv[1] + '.src', 'rb')")
+                % (0 if self.ends else 60), imgs[0]]
+
+
+class CheckEarly(unittest.TestCase):
+    def check(self, answers, fmt=None):
+        t = corpus.Tally()
+        oracle = fmt or Format(journal_image(EARLY))
+        readers = [lambda *a, answer=answer, **kw: answer for answer in answers]
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            good = corpus.check_early(t, corpus.Programs(oracle, readers[1], readers[0], False), d, images=1)
+        return good, t.failures
+
+    def test_no_damage_may_be_said(self):
+        fine, alarm = reply(0, b"", b"log\n"), reply(6, b"", b"log\n" + DAMAGED)
+        self.assertEqual(self.check((fine, fine)), (True, []))
+        for answers in ((alarm, fine), (fine, alarm), (fine, reply(0, b"", b"log\n" + TORN))):
+            good, failures = self.check(answers)
+            self.assertFalse(good)
+            self.assertTrue(failures[0].startswith("killed early, inodes in the journal alone: exit "), failures)
+
+    def test_a_format_that_is_never_caught_is_an_error(self):
+        with mock.patch.object(corpus, "EARLY_TRIES", 2), self.assertRaisesRegex(RuntimeError, "no format of 2"):
+            self.check((None, None), Format(journal_image(LATE), ends=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

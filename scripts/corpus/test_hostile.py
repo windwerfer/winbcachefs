@@ -41,10 +41,10 @@ def image(path):
 
 class FakeBcw:
     """bcw.exe by the damaged image's size: empty, refused at open; 511 bytes, a crash; 8191 bytes, a
-    hang; else read, but of a size in @wrong without the last file. @calls: (command, size, key, the other
+    hang; else read, but of a size in @wrong without the last file, with the exit code @code. @calls: (command, size, key, the other
     members)."""
-    def __init__(self, calls, healthy=False, wrong=()):
-        self.calls, self.healthy, self.wrong = calls, healthy, wrong
+    def __init__(self, calls, healthy=False, wrong=(), code=0):
+        self.calls, self.healthy, self.wrong, self.code = calls, healthy, wrong, code
 
     def __call__(self, args, imgs, key=b"", timeout=600, **places):
         size = os.path.getsize(imgs[0])
@@ -57,6 +57,7 @@ class FakeBcw:
         elif not self.healthy and size == 8191:
             raise subprocess.TimeoutExpired(args, timeout, stderr=b"\n".join(b"step %d" % i for i in range(10)))
         files = [] if code else [b"a"] if size in self.wrong else [b"a", b"b"]
+        code = code or (self.code if size in self.wrong else 0)
         if args[0] == "export":
             return corpus.Answer(code, b"", err, corpus.sha(b""), {f: corpus.sha(f) for f in files})
         text = b"".join(b"f 0644 1 1.5 %s\n" % f for f in files if args[0] == "list")
@@ -216,8 +217,8 @@ class HostileOne(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.calls = []
-        self.wrong = []
-        patch = mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, wrong=self.wrong))
+        self.wrong, self.code = [], 0
+        patch = mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, wrong=self.wrong, code=self.code))
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -246,6 +247,26 @@ class HostileOne(unittest.TestCase):
         self.assertEqual(self.one(4096), ("wrong", "wrong answer: list: 1 lines missing, first b'f 0644 1 1.5 b' | "
                                                    "export: 1 files missing, first b'b'"))
         self.assertEqual([c[0] for c in self.calls], ["list", "export", "subvolumes"])
+
+    def test_less_read_with_an_error_is_clean(self):
+        self.wrong.append(4096)
+        for self.code in (corpus.Exit.READ, corpus.Exit.TOO_BIG):
+            self.assertEqual(self.one(4096), ("clean", None))
+            self.assertEqual([c[0] for c in self.calls], ["list", "export", "subvolumes"])
+
+    def test_an_undamaged_image_that_does_not_end_with_exit_0_gives_no_base(self):
+        def base(code, exports=True, command=None):
+            def reader(args, imgs, key=b"", timeout=600, **places):
+                return corpus.Answer(code if command in (None, args[0]) else 0, b"", b"bcw: x", "", {})
+            with mock.patch.object(corpus, "windows", lambda exe: reader):
+                return corpus.hostile_base("bcw.exe", ["v.img"], self.dir.name, 7, b"", exports)
+        for code in corpus.Exit:
+            self.assertEqual(base(code), (None, ("wrong", "list: exit %d, want 0: bcw: x" % code)))
+        self.assertIsNone(base(0)[1])
+        # names Windows cannot hold: export refuses, and must
+        self.assertIsNone(base(corpus.Exit.NAME, False, "export")[1])
+        self.assertEqual(base(corpus.Exit.NAME, True, "export")[1], ("wrong", "export: exit 7, want 0: bcw: x"))
+        self.assertEqual(base(0, False)[1], ("wrong", "export: exit 0, want 7: bcw: x"))
 
     def test_a_crash_after_a_wrong_answer_is_a_crash(self):
         answers = [corpus.Answer(0, b"", b"", "", {}), corpus.Answer(139, b"", b"boom", "", {})]
@@ -329,9 +350,10 @@ class CmdHostile(unittest.TestCase):
     def imgs(self, row):
         return [os.path.join(self.work, row, n) for n in fakebti.image_names(row, fakebti.ROWS[row][0])]
 
-    def hostile(self, healthy=False, wrong=(), **kw):
+    def hostile(self, healthy=False, wrong=(), reader=None, **kw):
+        """@reader: what corpus.READER says of the rows; none by default, as FakeBcw exports the row `names` too."""
         out = io.StringIO()
-        with mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, healthy, wrong)), \
+        with mock.patch.object(corpus, "READER", reader or {}), mock.patch.object(corpus, "windows", lambda exe: FakeBcw(self.calls, healthy, wrong)), \
                 mock.patch.object(corpus.subprocess, "run", no_wineserver), contextlib.redirect_stdout(out):
             code = corpus.cmd_hostile(self.work, self.exe, self.results, **kw)
         with open(self.results) as f:
@@ -383,6 +405,11 @@ class CmdHostile(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual((values["hostile_variants"], values["hostile_crash"]), (0, len(SUBSET)))
         self.assertIn("BAD: names/undamaged list: exit 139: ", out)
+
+    def test_the_export_of_names_windows_cannot_hold_must_be_refused(self):
+        code, values, out = self.hostile(healthy=True, reader=corpus.READER, subset=True)
+        self.assertEqual((code, values["hostile_wrong"], values["hostile_variants"]), (1, 1, 32 * (len(SUBSET) - 1)))
+        self.assertIn("BAD: names/undamaged export: exit 0, want 7: ", out)
 
     def test_shards_judged_before_answers_were_compared_run_again(self):
         self.hostile(healthy=True, subset=True)

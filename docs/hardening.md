@@ -172,7 +172,8 @@ backend, name mapping) is held to the checklist and to the lint set in the works
   must come with the undamaged image's answer; another is a wrong answer, counted apart from crashes and hangs.
 - **Damaged btrees.** `corpus.py check` damages one btree of a copy of the `snapshots` image at a time: a loss that can
   change the answer must end with exit 6 and name the btree, one that cannot must stay exit 0
-  ([G7](gaps.md#g7-hostile-images)).
+  ([G7](gaps.md#g7-hostile-images)). It also damages the entries of a journal of which several are replayed, and reads
+  filesystems whose format was killed before their btrees were written: those are not damaged, exit 0.
 - **Regression rule.** A crash fix ships with the minimized image that crashed, plus provenance
   (which commit, what mutation, no personal data), added to the hostile corpus.
 - **Fuzz targets** (SAFE-4): superblock parse, btree node read, journal entry parse, extent and

@@ -44,7 +44,8 @@ trap 'rm -rf "$unpacked"; "$WINVM/stop.sh"' EXIT
 
 vm_ssh "mkdir $GUEST\\corpus $GUEST\\bundle"
 "$WINVM/copy-in.sh" "$python_zip" "$EXE" "$GUEST_SCP/"
-"$WINVM/copy-in.sh" "$ROOT/scripts/corpus/corpus.py" "$ROOT/scripts/corpus/expect" "$corpus/lib/bti" "$corpus/manifests" \
+"$WINVM/copy-in.sh" "$ROOT/scripts/corpus/corpus.py" "$ROOT/scripts/corpus/damage.py" "$ROOT/scripts/corpus/expect" \
+  "$corpus/lib/bti" "$corpus/manifests" \
   "$GUEST_SCP/corpus/"
 "$WINVM/copy-in.sh" "$bundle"/* "$GUEST_SCP/bundle/"
 "$WINVM/copy-in.sh" "$unpacked/encrypted.img" "$unpacked/umlaut.img" "$GUEST_SCP/"
