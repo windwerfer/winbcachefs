@@ -137,3 +137,7 @@ Entry shape:
   Reason: a forgotten process must not keep a turn alive, and no turn is taken by accident.
 - 2026-12-22, session manager-turn: at a limit or without a reading, `wait` reads usage every 15 minutes, not 5, and does
   not give up. Reason: each reading spends the quota it measures, and at a full window readings may fail until it opens.
+- 2026-12-22, session ci-findings: `scripts/ci-findings.py` is Python, not an xtask command: the standard library has
+  HTTPS and JSON, xtask would need new dependencies for both. It reads the check runs of a run's check suite, not its
+  jobs: one request then also says which jobs have annotations, so a pass takes about 15 of the 60 requests an hour.
+  A finding wins over "could not check" in the exit code; only annotations can be accepted, never a red job.

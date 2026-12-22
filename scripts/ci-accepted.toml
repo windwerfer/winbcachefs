@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Warnings of GitHub jobs that scripts/ci-findings.py counts but does not report as findings.
+# Only annotations can be accepted; a job or a run that did not succeed is always a finding.
+# Each entry needs all four keys:
+#
+#   [[accepted]]
+#   workflow = "CI"                      # the exact name of the workflow
+#   job = "Port, tests on Windows"       # the start of the job's name
+#   message = "text of the warning"      # a part of "title: message", at least 10 characters
+#   reason = "why it is harmless, and when the entry goes away"
+#
+# None on 2026-12-22: the only annotations of the runs on main were the canary's, which are real.

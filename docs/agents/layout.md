@@ -94,6 +94,7 @@ winbcachefs/                  # our repo (this project)
     env.sh                         # the build and test environment, sourced
     verify.sh                      # the full gate
     manager-turn.sh                # which of two manager sessions may work (agents/manager.md)
+    ci-findings.py                 # what GitHub's jobs found; ci-accepted.toml: known, harmless warnings
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
     apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
     export-patches.sh              # format-patch $SHA..HEAD into patches/
