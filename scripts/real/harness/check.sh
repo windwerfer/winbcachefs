@@ -55,7 +55,8 @@ gzip -dc "$BUNDLE/multi-2dev-0.img.gz" >"$work/m0.img"
 want "one member of two" "$work/one.log" '^This filesystem has 2 members, 1 given' '^RESULT: FAIL'
 
 gzip -dc "$BUNDLE/encrypted.img.gz" >"$work/enc.img"
-python3 -I "$H/pty.py" "$H/run.sh" "$zip" "$work/enc" -Image "$work/enc.img" -Encrypted \
+# on a terminal that can show colours PowerShell puts escape codes before each line, and no pattern matches
+TERM=dumb python3 -I "$H/pty.py" "$H/run.sh" "$zip" "$work/enc" -Image "$work/enc.img" -Encrypted \
   -Manifest "$BUNDLE/encrypted.tsv" >"$work/enc.log" 2>&1 || true
 want encrypted "$work/enc.log" '^PASS manifest: .* 0 differences' '^RESULT: PASS'
 ! grep -q 'test-only passphrase' "$work/enc.log" || fail "encrypted: the passphrase was shown"
