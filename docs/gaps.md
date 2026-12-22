@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: the fuzz targets make the checksums again; three open panics) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: the fuzz targets make the checksums again; the four panics found are fixed in the series) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -298,9 +298,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   counts exit 0 as clean and does not compare what was read.
 - **Open (larger):** the btree-node and journal fuzz targets make the checksums again since 2026-12-22
   ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
-  not fixed: `data_structures/enum_set.rs:63` (a key of an unknown btree in a journal entry),
-  `journal/validate.rs:318` and `alloc/accounting_mem.rs:531`. The extent and dirent targets do not make them
-  again yet. No AddressSanitizer run (needs nightly). Upstream's
+  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009, each with its test, not sent
+  upstream. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
   `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
   targets are where that would show.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something

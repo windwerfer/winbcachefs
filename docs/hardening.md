@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (fuzz targets make the checksums again; three open panics) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (fuzz targets make the checksums again; four panics fixed, third fuzz run) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -88,7 +88,7 @@ replay mode prints how many inputs `fs/` found a wrong checksum in, and leaves t
 
 A wrong checksum does not always end the reading: a btree node with no other copy is parsed all the same
 (`NodeValidate::err` in `fs/btree/validate.rs`), and if no journal entry with a flush is left, `fs/` uses the
-newest entry unverified (`fs/init/recovery.rs`).
+newest entry (`fs/init/recovery.rs`): unverified until patch 0009, which validates it.
 
 Until 2026-12-22 the `journal` target never touched the journal. `show-super` prints a bucket range with an
 exclusive end; `seed.py` took the end for the last bucket and picked the btree node behind the journal. The
@@ -112,14 +112,22 @@ input opens the whole filesystem. The replay mode ran 40 seeded mutations per ta
 Second run (2026-12-22, the same box, 25 to 28 min per target, the harness as above, cargo-fuzz's default build: release
 with overflow checks and debug assertions): `btree_node` 6942 inputs, no finding; `journal` 4257 inputs in 10
 starts, 9 of them ended by the first panic below, the first after 27 s. The replay mode found the other two.
-None is fixed.
+All three are fixed since, in the patch series:
 
-| Panic in `fs/` | Input, minimised to | Needs |
-|---|---|---|
-| `data_structures/enum_set.rs:63` (`EnumSet::from`), "index 128 out of range", from `set_btrees_lost_data_ever()` | 3 bytes: a journal entry's btree id above 63 whose key is then dropped as invalid | right checksum |
-| `journal/validate.rs:318` (`EntryOps::arm`), "its size, checked" | 1 bit of a journal entry | right checksum |
-| `alloc/accounting_mem.rs:531` (`validate_late`), "assertion failed: r.validate(..)" | 1 bit of the newest journal entry | wrong checksum, so that no entry with a flush is left |
+| Panic in `fs/` | Input, minimised to | Needs | Fixed by |
+|---|---|---|---|
+| `data_structures/enum_set.rs:63` (`EnumSet::from`), "index 128 out of range", from `set_btrees_lost_data_ever()` | 3 bytes: a journal entry's btree id above 63 whose key is then dropped as invalid | right checksum | 0007: such an entry is dropped, and the loss is flagged as btree 63, the bit no btree has |
+| `journal/validate.rs:318` (`EntryOps::arm`), "its size, checked" | 1 bit of a journal entry | right checksum | 0008: an entry that ends partway through an element has a bad size |
+| `alloc/accounting_mem.rs:531` (`validate_late`), "assertion failed: r.validate(..)" | 1 bit of the newest journal entry | wrong checksum, so that no entry with a flush is left | 0009: the entry recovery falls back to is validated |
 
+A fourth, `alloc/buckets.rs:1032`, "attempt to subtract with overflow", came from the hostile corpus in a debug
+build (`v1.24-empty`, variant `flip-05-block16128`: a member's first bucket past its last; a release build
+wrapped). Patch 0006 refuses the superblock. The tests are in the series too: `fs/sb/members.rs` for 0006, and
+`src/wrappers/fs.rs` for the others, which open images they make and damage. `port-tests.sh native` runs both.
+
+Third run (2026-12-22, the same box, with the four fixes, both targets at once, 20 min each, starting from the
+second run's corpus): `journal` 1330 inputs, 581 of them that corpus; `btree_node` 2898, 601 of them that
+corpus. No finding. The three inputs above no longer panic.
 
 ## What we do and do not change
 

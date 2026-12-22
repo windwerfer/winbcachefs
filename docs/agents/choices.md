@@ -151,3 +151,9 @@ Entry shape:
   byte would have changed the seed format and would almost never have been mutated.
 - 2026-12-22, fuzz-checksums: the fuzz crate depends on `bcachefs-kernel` directly (already in its lock through
   `bcw`), so checksums and header offsets are upstream's own and not a further copy.
+- 2026-12-22, fuzz-checksums: keys lost from a btree that can't exist are flagged as btree 63 (`BTREE_ID_NR_MAX`), the
+  one bit of the superblock's 64-bit masks that no btree has. Ignoring the ID would have hidden the loss.
+- 2026-12-22, fuzz-checksums: a journal entry that ends partway through an element is refused, not rounded down as C
+  did: what passes validation is read as its type from there on.
+- 2026-12-22, fuzz-checksums: the regression tests make their images in code (`src/wrappers/fs.rs` in the series), so
+  no image is in git and they can go upstream with the fixes.
