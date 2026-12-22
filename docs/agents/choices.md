@@ -202,3 +202,7 @@ Entry shape:
   lines and, if there are more, the whole of it in the file, so that nobody has to join two; if `bcw-not-copied.txt` is taken it is
   `bcw-not-copied-2.txt` and so on. Skipped symlinks and special files are in it, and stay exit 0. The damage message
   comes after both counts, whichever exit code wins. `DAMAGED`'s patterns for `export` changed with the message ("unreadable: ").
+- 2026-12-22, session lost-data: `LOST`'s check of a damaged dirents key allowed no line the undamaged listing lacks. That failed on
+  a new build of `snapshots` (26,487 of 26,488 checks; the same with the bcw before this work): the lost key was the one that
+  says `snaps/s2/.stage/d.v2` was deleted, so `fs/` showed the file of the snapshot before, exit 6 and the damage said. The
+  check now takes such a line if the undamaged listing has the same entry (kind, size, time, name) in another directory.

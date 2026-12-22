@@ -751,7 +751,16 @@ def lost_wanted(a, base, btree, what, code):
         return got == whole
     if what == ROOT:
         return got != whole
-    return got != whole and any(got) and set(got[0].splitlines()) <= set(whole[0].splitlines())
+    return got != whole and any(got) and all(as_elsewhere(line, whole[0]) for line in got[0].splitlines())
+
+
+def as_elsewhere(line, listing):
+    """Whether @line of a listing is one of @listing, or that of an entry it has elsewhere under the same name: with
+    a lost key that says a file was deleted in one snapshot, fs/ shows the one of the snapshot it was made from."""
+    def entry(text):
+        head, _, path = text.rpartition(b" ")
+        return head, path.rpartition(b"/")[2]
+    return entry(line) in map(entry, listing.splitlines())
 
 
 DAMAGE = {CHECKSUM: damage.break_nodes, KEY: damage.break_keys, ROOT: damage.drop_root, MARK: damage.mark_lost}

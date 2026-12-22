@@ -338,6 +338,8 @@ class Lost(unittest.TestCase):
         self.assertTrue(self.wanted(corpus.KEY, 6, self.PART))
         self.assertFalse(self.wanted(corpus.KEY, 6, b""), "what could be read is not given")
         self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 c\n"), "made up")
+        self.assertTrue(self.wanted(corpus.KEY, 6, b"f 0644 1 1.5 s2/a\n"), "deleted in the snapshot s2")
+        self.assertFalse(self.wanted(corpus.KEY, 6, b"f 0644 2 1.5 s2/a\n"), "another file")
         self.assertFalse(self.wanted(corpus.KEY, 0, self.PART, said=False), "bcw before the fix")
         self.assertFalse(self.wanted(corpus.KEY, 6, self.PART, said=False), "the damage not said")
         self.assertTrue(self.wanted(corpus.CHECKSUM, 0, self.WHOLE, said=False, want=0))
