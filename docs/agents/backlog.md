@@ -37,6 +37,11 @@ Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before 
    with a wrong checksum, and in what pieces a file can be read around a bad place; and compare with the
    documentation of the tools the decision names.
 
+4. **An ordinary torn write often looks like damage:** with the newest flushed journal entry's checksum broken, 46 of 60
+   unclean images ended with exit 6. A trial build with the engine's option `read_entire_journal` gave exit 0 and the note
+   on all 46, without a change in `fs/`. To find out first: are the listings right (compare them with the undamaged
+   image), and what does it cost in memory and time on a large journal? G7, "Torn, but exit 6".
+
 ## 2b. Alpha: one kit for one run on the real Windows PC
 
 Closes W1, W5 and W7 ([stage gates](../../ROADMAP.md#stage-gates)). Planned: [plan](plan-alpha-kit.md), briefs B1 to B5.
