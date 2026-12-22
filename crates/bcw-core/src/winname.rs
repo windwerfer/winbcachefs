@@ -61,6 +61,15 @@ fn is_device(name: &str) -> bool {
     })
 }
 
+/// The most UTF-16 units of a path on Windows, `\\?\` ones included.
+const MAX_PATH: usize = 32_767;
+
+/// Whether Windows can hold @path, by its length: the names are problem()'s.
+pub fn holds_path(path: &[u8]) -> bool {
+    // no byte makes more than one unit
+    path.len() <= MAX_PATH || String::from_utf8_lossy(path).encode_utf16().count() <= MAX_PATH
+}
+
 /// Why Windows cannot hold @name, if it cannot.
 pub fn problem(name: &[u8]) -> Option<Problem> {
     if name.is_empty() || name == b"." || name == b".." {
@@ -122,6 +131,15 @@ mod tests {
             assert_eq!(problem(n.as_bytes()), None, "{n}");
         }
         assert_eq!(problem("x".repeat(255).as_bytes()), None);
+    }
+
+    #[test]
+    fn a_path_is_measured_in_utf16_units() {
+        assert!(holds_path("x".repeat(32_767).as_bytes()));
+        assert!(!holds_path("x".repeat(32_768).as_bytes()));
+        assert!(holds_path("\u{e9}".repeat(32_767).as_bytes()));
+        assert!(!holds_path("\u{1f600}".repeat(16_384).as_bytes()));
+        assert!(!holds_path(&[0xff; 32_768]));
     }
 
     #[test]

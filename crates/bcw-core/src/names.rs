@@ -5,6 +5,8 @@
 //! `unescape` reverses it, so a name `list` prints can be passed back to
 //! `cat`.
 
+use std::path::Path;
+
 /// The lossless, printable form of @name.
 pub fn escape(name: &[u8]) -> String {
     let mut out = String::with_capacity(name.len());
@@ -26,6 +28,37 @@ pub fn escape(name: &[u8]) -> String {
         }
     }
     out
+}
+
+/// @path of the host as escape() shows a name, a file name the image chose may
+/// be in it. On Windows `\` separates names and is in none: it stays as it is.
+pub fn escape_host(path: &Path) -> String {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if cfg!(windows) {
+        let names: Vec<_> = bytes.split(|&b| b == b'\\').map(escape).collect();
+        names.join("\\")
+    } else {
+        escape(bytes)
+    }
+}
+
+/// The most characters shorten() leaves of a path, besides the note.
+const MAX_SHOWN: usize = 1024;
+
+/// @path, escaped, for a message: one of a hostile image can have megabytes,
+/// so the middle of a long one is left out.
+pub fn shorten(path: String) -> String {
+    let chars = path.chars().count();
+    if chars <= MAX_SHOWN {
+        return path;
+    }
+    let at = |n: usize| path.char_indices().nth(n).map_or(path.len(), |(i, _)| i);
+    let left_out = chars - MAX_SHOWN;
+    format!(
+        "{}[... {left_out} characters ...]{}",
+        &path[..at(MAX_SHOWN / 2)],
+        &path[at(MAX_SHOWN / 2 + left_out)..]
+    )
 }
 
 /// The bytes @s names, as escape() wrote them.
@@ -81,6 +114,32 @@ mod tests {
         assert_eq!(escape(b"\x7f"), "\\x7f");
         // a C1 control character, valid UTF-8 but not printable
         assert_eq!(escape("x\u{85}".as_bytes()), "x\\xc2\\x85");
+    }
+
+    #[test]
+    fn a_host_path_holds_no_control_characters() {
+        let sep = std::path::MAIN_SEPARATOR;
+        let path: std::path::PathBuf = ["out", "a\u{9b}31m\u{7f}\u{e9}"].iter().collect();
+        assert_eq!(
+            escape_host(&path),
+            format!("out{sep}a\\xc2\\x9b31m\\x7f\u{e9}")
+        );
+    }
+
+    #[test]
+    fn a_long_path_loses_its_middle() {
+        let whole = "\u{e9}".repeat(1024);
+        assert_eq!(shorten(whole.clone()), whole);
+        let long = format!("/{}{}z", "a".repeat(511), "\u{e9}".repeat(100_000));
+        let short = shorten(long);
+        assert_eq!(
+            short,
+            format!(
+                "/{}[... 99489 characters ...]{}z",
+                "a".repeat(511),
+                "\u{e9}".repeat(511)
+            )
+        );
     }
 
     #[test]
