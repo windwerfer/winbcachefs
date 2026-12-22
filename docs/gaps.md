@@ -180,7 +180,10 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
   cannot hold still stops the export whole.
-  **Open:** a file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
+  **Open:** one damaged inode that claims an absurd size puts the sum over the output limit, and then nothing is
+  exported (exit 8; two of the 640 hostile variants, `compress-lz4` flip-01 and `big-dir` flip-00, before exit 6 and
+  nothing exported either); the other files are reached by `cat`, or by `export` of a directory without that file;
+  a file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
   smaller file nothing is kept; if `bcw` is killed or crashes, the file it was writing stays under its own name; on
   Windows a file too large for a FAT32 target looks like a full disk and ends the export.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
