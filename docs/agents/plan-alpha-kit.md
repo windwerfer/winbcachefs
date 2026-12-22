@@ -21,7 +21,8 @@ the script asks for 4 GB.
 - **The judge is `corpus.py`** (new `check-hostile`): `list -R`, `export`, `subvolumes`, 120 s each. Clean means an allowed
   exit code *and* the same exit code, output and exported hashes as recorded on Linux. Crash, hang, different from Linux
   and could not start are counted apart.
-- **W7 is `yes` only with** 640 variants, 640 clean, 0 of each bad kind, all base images unchanged.
+- **W7 is `yes` only with** 640 variants, 640 clean, 0 of each bad kind, all base images unchanged. An exit 0 with an
+  answer that differs from the undamaged image's is a bad kind of its own (owner, 2026-12-22), also if Linux agrees.
 
 ## Found on the way
 

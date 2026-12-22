@@ -3,11 +3,10 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
-## 0. Findings of the GitHub jobs reach the owner
+## 0. The canary goes red when a stage fails
 
-A manager sees them with `scripts/ci-findings.py`; without an open session nobody does. Once the owner has agreed: a last
-step in each canary job that fails if a stage failed, so that GitHub's own mail about failed scheduled runs applies.
-The present finding, the series on upstream master, is the rebase trial in section 4.
+Decided on 2026-12-22 ([decisions](decisions.md)). The present failure, the series on upstream master, is the rebase
+trial in section 4.
 
 ## 1. Adopt the new test images
 
@@ -28,8 +27,9 @@ Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before 
 
 1. **Lost data ends with exit 0.** One flipped bit in `snapshots` hides a directory and a file. `bcw` must report it and
    end with an error code; the hostile run must compare what exit 0 printed with the undamaged image.
-2. **The panic at `buckets.rs:1032`:** a patch to `validate_member()` that refuses `first_bucket` past `nbuckets`, with a
-   regression test; a candidate for upstream.
+2. **Four panics in `fs/`:** `buckets.rs:1032` (`validate_member()` must refuse `first_bucket` past `nbuckets`), and three
+   from the repaired journal fuzz target: `enum_set.rs:63`, `journal/validate.rs:318`, `accounting_mem.rs:531`. One patch
+   and one regression test each; candidates for upstream.
 
 ## 2b. Alpha: one kit for one run on the real Windows PC
 

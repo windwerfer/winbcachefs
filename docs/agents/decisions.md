@@ -658,3 +658,16 @@ On the owner's decision (Thomas, 2026-12-22), for the [kit plan](plan-alpha-kit.
    That workflow is improved now, ahead of the queue (checksums repaired after the damage, longer runs), and the known
    debug-build panic on `v1.24-empty`, `flip-05-block16128` is checked in the release build.
 3. The test-images contract may now be changed to match the kit, as the entry on Python in the kit foresaw.
+
+## 2026-12-22 (adopted, owner): W7 also asks that damage never looks like success
+
+On the owner's decision (Thomas, 2026-12-22), adding to the W7 entry above: a variant is clean only if it also never ends
+with exit 0 and an answer that differs from the undamaged image's. Equal to Linux is not enough: Linux gave the same
+wrong answer. Reason: one flipped bit hid two entries of `snapshots` while `bcw` reported success, and the 640 "clean"
+variants did not show it ([G7](../gaps.md#g7-hostile-images)).
+
+## 2026-12-22 (adopted, owner): the nightly canary goes red when a stage fails
+
+On the owner's decision (Thomas, 2026-12-22): each canary job fails if one of its stages failed, so that GitHub can mail
+the owner about it, every night until it is fixed. All stages still run first. No issue is opened by a job and no
+workflow gets write permission. A manager still runs `scripts/ci-findings.py` daily: a schedule that stopped sends no mail.

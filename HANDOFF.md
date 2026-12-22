@@ -16,17 +16,18 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   `scripts/ci-findings.py` shows such failures; run it daily.
 
 ## Exact next step
-Running on 2026-12-22, one worktree each under `/var/tmp`: `fuzz-checksums` (the btree and journal fuzz targets repair
-checksums), `lost-data` (section 2 of the [backlog](docs/agents/backlog.md): `bcw` must not end with exit 0 when the engine
-dropped damaged keys). After them: the panic's fix, longer runs in `fuzz.yml`, then B1 of the
-[kit plan](docs/agents/plan-alpha-kit.md), whose questions are answered. Adopting the new images waits for the push of
-`bcachefs-test-images`.
+Running on 2026-12-22, one worktree each under `/var/tmp`:
+- `lost-data`: `bcw` must not end with exit 0 when the engine dropped damaged keys (section 2 of the
+  [backlog](docs/agents/backlog.md)).
+- `fuzz-checksums`: the repaired fuzz targets are finished; now the four engine panics they and the hostile images showed.
+  Do not merge before those are fixed: the daily fuzz job would go red.
+- `canary-red`: the canary fails when a stage failed.
+
+Then a separate review of the first two, `scripts/verify.sh 1` once, longer runs in `fuzz.yml`, and B1 of the
+[kit plan](docs/agents/plan-alpha-kit.md). Adopting the new images waits for the push of `bcachefs-test-images`.
 
 ## Open questions to the owner
-1. W7 also asks that no damaged image ends with exit 0 and an answer that differs from the undamaged one (recommended)?
-2. May the canary go red when a stage fails, so that GitHub mails the owner (recommended; a mail every night until
-   it is fixed)? The other way is a job that keeps one public issue, with `issues: write`.
-3. Not urgent: which drive replaces the retired SD card as the correctness drive?
+1. Not urgent: which drive replaces the retired SD card as the correctness drive?
 
 ## Uncommitted work
 None.
