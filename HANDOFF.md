@@ -1,3 +1,66 @@
+# HANDOFF: session bti-s3 (+ bti-s3b), winbcachefs switched over to bcachefs-test-images (2026-12-21)
+
+## Goal
+Brief bti-s3 (S3 of [plan-shared-corpus](docs/agents/plan-shared-corpus.md)): pin `bcachefs-test-images` at
+0a67790 in `CORPUS`, fetch it with `scripts/corpus-fetch.sh`, keep only the check half of `corpus.py` (it runs
+`bti build`/`pack`/`mutate`), delete the moved files, update scripts, CI and docs. bti-s3 stopped at the usage
+limit after 073423c and d62815c; bti-s3b reviewed its uncommitted edits (kept, with fixes; rewrote the tests) and finished.
+
+## Result: done, gates passed, committed
+- `corpus.py`: check half only. Builds with `bti build` (profile `windi-full`, `windi-subset` with `--subset`,
+  `windi-bundle --reuse` for the bundle; the damaged rows by `--row` too), reads `WORK/index.json` (row flags,
+  images, BLOCKED/failed, base rows), counts bti's self-checks as checks, packs with `bti pack` and adds
+  `bundle.json` (`images`, `answers`, `order`), lists hostile variants with `bti mutate --list`. Reader
+  expectations stay here (`READER`, `REFUSALS`, `DAMAGED`, `Exit`); goldens moved to `scripts/corpus/expect/`.
+  Of bti's library only `manifest.py` is imported (plus `fuzz/seed.py`'s generator imports: choices.md).
+- Deleted: `scripts/corpus/{trees,superblock}.py`, `manifests/` (incl. `dev-encrypted.tsv`), `build-writer.sh`,
+  `writer-fix.patch`, `crates/bcw-fixture/` (not a workspace member, so `Cargo.toml`/`Cargo.lock` unchanged).
+- `realdev.py` keeps its cases' format arguments, trees via `bti gen`; `prepare_nvme.py`, `scripts/real/manifest.py`
+  (`bti/` beside it in the kit, else the checkout's), `fuzz/seed.py` follow.
+- Scripts: `lib.sh` `use_corpus`, `corpus_short`, `build_writer`, `build_fixture`; `verify.sh` (images in
+  `BCW_IMAGES`, since `BCW_CORPUS` is now the checkout), `port-tests.sh` (`fixture` builds `bc-fixture`),
+  `realdev.sh`, `real/kit.sh` (copies `lib/bti/` whole), `winvm/corpus.sh`. CI (`ci.yml`, `fuzz.yml`,
+  `sonarcloud.yml`) runs `scripts/corpus-fetch.sh`, which clones the pin to `../bcachefs-test-images`.
+- Tests rewritten for the new shape: `scripts/corpus/fakebti.py` fakes what `bti build` leaves; the real `bti`
+  runs for `list`/`gen`/`mutate`/`pack`. New `RealdevFormats` checks realdev's cases against bti's device rows.
+- Docs: test-images contract (major, decision 2026-12-21), development.md, gaps G6, scorecard TEST-1/2/4,
+  upstream-update.md, sonarcloud.md (e10 dropped), choices.md.
+
+## Verification (this box, `. /var/tmp/bcw/env.sh`, `BCW_CORPUS` = `/var/tmp/bti-s3/bcachefs-test-images`, a clean clone at 0a67790)
+1. `cargo xtask ci`: exit 0. `cargo xtask verify` (with `BCW_BUNDLE` the new bundle): exit 0, `CORPUS: bcachefs-test-images
+   at 0a67790`, kit harness self-test 33 of 33. `cargo xtask scorecard --check`, `roadmap --check`: current.
+2. `BCW_IMAGES=/var/tmp/bti-s3/images BCW_FIXTURE_TARGET=/var/tmp/bti-s3/fixture-target scripts/verify.sh 1`: exit 0
+   (1 h 39 min). Python tests OK (131; 136 after `RealdevFormats` was added, rerun with `scripts/pycover.py`: OK);
+   `build_fixture` built `bc-fixture` against `bcachefs-tools/` (11 unit + 4 oracle tests pass); `bti build`: 30 rows,
+   30 done; **20 images, 26404 of 26404 checks**; hostile **20 rows, 640 variants, 640 clean, 0 crash, 0 hang**.
+   `corpus-results.toml`: every count equal except `checks`/`passes` 26403 -> 26404; `hostile-results.toml` unchanged.
+   The NVMe script tests were skipped (no `../.devcontainer` beside this worktree).
+3. `BCW_FIXTURE=... scripts/port-tests.sh bundle /var/tmp/bti-s3/bundle-work $ORACLE /var/tmp/bti-s3/bundle`: images 9,
+   **562 of 562**; then `scripts/port-tests.sh check-bundle /var/tmp/bti-s3/bundle ...` under Wine: **562 of 562**
+   (561 before + bti's unclean self-check, which `windi-bundle` includes).
+4. `BCW_BUNDLE=/var/tmp/bti-s3/bundle scripts/real/harness/check.sh`: kit self-test **33 of 33** (Wine, pwsh 7.4.22).
+5. `actionlint .github/workflows/*.yml` (shellcheck on PATH): exit 0. `shellcheck scripts/corpus-fetch.sh`: clean.
+6. `corpus-fetch.sh` by hand: pinned clean checkout accepted; another commit and a dirty one refused (exit 1);
+   `BCW_CORPUS_UNPINNED=1` accepted with a note; a missing checkout clones GitHub's repository, which **has no
+   0a67790 yet** (refused). Nothing ran on Windows or on a device.
+
+## Open / notes for S4
+- **CI needs the push:** `corpus-fetch.sh` clones `https://github.com/windwerfer/bcachefs-test-images.git`. Until
+  0a67790 is pushed there, every CI job that fetches it fails. Push bcachefs-test-images before (or with) this branch.
+- The full check's `checks`/`passes` rose 26403 -> 26404 and the bundle 561 -> 562: bti's unclean self-check is
+  now counted. Every other count is equal; floors unchanged.
+- `bc-fixture` has no `version` subcommand (`index.json` `engines.fixture.version` is null), as S2 noted.
+- The NVMe drive's script tests were skipped by `verify.sh` in this worktree (no `../.devcontainer` here).
+
+## Commits
+073423c (decision), d62815c (`CORPUS`, `corpus-fetch.sh`, xtask pin check), 31bc635 (the switchover), and this
+records commit. Uncommitted: nothing.
+
+## Exact next step
+Thomas pushes bcachefs-test-images (0a67790) and this branch; then S4 (Android rows, abfs projection, `bti matrix`).
+
+---
+
 # HANDOFF: session corpus-plan, shared test-image repository planned; testing notes split (2026-12-21)
 
 ## Goal
@@ -75,36 +138,3 @@ See `git log docs-readmes`: one docs commit and this records commit. Uncommitted
 
 ## Exact next step
 Thomas pushes `docs-readmes`.
-
----
-
-# HANDOFF: session w6-s6, the 2026-12-21 real-Windows run recorded; W6 and W8 done (2026-12-21)
-
-## Goal
-Brief w6-s6: record the owner's real Windows 11 Pro run of `bcw.exe` at ff671ea (LENOVO 20JTS0CV01, build 26100):
-`test-real.ps1 -SelfTest` and `corpus.py check-bundle`; W6 and W8 to `done`; real-PC evidence on W1/W5/W7/W12;
-G10. Records only, no code.
-
-## Result: done, gates passed, committed
-- `docs/real-windows-results.md`: section "2026-12-21, kit ff671ea" (self-test 33 of 33 per row, 0 manifest
-  differences; check-bundle 561 of 561 on 9 images, every counter); "What was not covered" rewritten.
-- `scorecard/stage-gates.toml`: W6 `done` (gap G10 dropped; D1 kernel cross-check named as follow-up), W8 `done`;
-  W1, W5, W7, W12 stay `partial` with the new evidence (W12: `multi-2dev` has no replicas, so replicas=2 with all
-  members is still open). `docs/scorecard.md` and ROADMAP's table regenerated; ROADMAP's stage line, phase rows,
-  focus item 2 and progress log updated.
-- `docs/gaps.md`: G6's W6 line (open: D1 only), G10 real-PC bullet and its new "Missing" list. G10 stays open.
-- The kit SHA-256 (`789bbf08…40f1`) is quoted from the brief; the report file itself does not print it.
-
-## Verification (box)
-`source /var/tmp/bcw/env.sh; scripts/apply-patches.sh` (16 patches on 66f0d49, needed by verify's kit harness),
-then `cargo clean -p xtask && cargo xtask ci && cargo xtask verify && cargo xtask scorecard --check &&
-cargo xtask roadmap --check`: all exit 0. Nothing new ran on Windows or a device in this session; the inputs were
-`/home/vscode/rw-results-2026-12-21/{selftest-report,check-bundle}.txt` (owner's run).
-
-## Commits
-ea7c857 (results, scorecard, gaps, ROADMAP) and this records commit. Uncommitted: nothing.
-
-## Exact next step
-Thomas pushes `w6-s6`. Next real-PC work (G10): the NVMe 4K test with replicas=2 and every member (W12, W13),
-lz4/gzip and the older milestones in the kit (W1, W5), the hostile corpus on the real PC (W7). The D1 kernel
-cross-check of `snapshots.img` needs a Linux host with kernel bcachefs.
