@@ -175,3 +175,15 @@ Entry shape:
   leave that. A btree without a root is lost, unless the journal holds keys of its leaves and none of its
   inner nodes: so every btree starts. The message is two lines, so that with a command's own error stderr has three
   of ours; the superblocks are read again only once there is damage, to tell a mark of earlier loss from a new one.
+- 2026-12-22, session lost-data (rescue): a file that fails halfway keeps what was read of it as `NAME.incomplete`, because
+  for a rescue the start of a file can be worth something; if nothing was read, or that name cannot be made, it is removed.
+  It is written under its own name and renamed on failure, not the other way round: a rename for every good file costs
+  time, and on Windows a virus scanner that holds a new file makes renames fail. The price: a killed `bcw` leaves the file
+  it was writing under its own name. After an error of the target disk the file is removed, not kept: the image still has it.
+- 2026-12-22, session lost-data (rescue): an error of the target for one entry (name too long, no permission) is named and
+  the export goes on, exit 3 at the end, also if the image is damaged. A full disk, a quota, a read-only target and a file
+  that is there already end it at once: the first three meet every other file too, and the last means that the directory
+  belongs to something else. A time that cannot be set does not cost the file. 100 lines name unread entries: enough to
+  see a pattern, and the count is exact.
+- 2026-12-22, session lost-data (rescue): of a directory that cannot be read to its end, the names read before the error are
+  given and the directory is named; if the directory asked for gives no name at all, the command ends as before.

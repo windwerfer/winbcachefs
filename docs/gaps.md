@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G7: damage no longer ends with exit 0, and what is still not noticed) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -174,9 +174,15 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   damaged image (G7), 7 name Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
   (no mangling until the phase 2 mapping, G8); symlinks and special files are skipped, each said
   on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
-- **Degraded listing:** `list` reads each symlink's target, which is file data, so with a member missing
-  one unreadable target ends the whole listing (exit 6), on Linux as under Wine (`dev-replicas`,
-  2026-12-13). Better: list the rest and say which target could not be read.
+- **Rescue (2026-12-22):** an entry that cannot be read (its inode, a directory, a symlink's target, a file's data)
+  no longer ends `list` or `export`: it is named on stderr (`bcw: not read: PATH: why`, at most 100 lines), all of them
+  are counted at the end, and the exit code is 6. A file read only in part is kept as `NAME.incomplete`. An error of
+  the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
+  export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
+  cannot hold still stops the export whole.
+  **Open:** a file is read 1 MiB at a time, and a piece with an unreadable extent is lost whole with all after it, so of a
+  smaller file nothing is kept; if `bcw` is killed or crashes, the file it was writing stays under its own name; on
+  Windows a file too large for a FAT32 target looks like a full disk and ends the export.
 - **Not done:** `show-super` prints the superblock above the member list (upstream's member list
   needs a device scan from `src/`); symlinks and special files on export (G8); xattrs; speed (G16).
 - **Subvolumes (2026-12-20, W6 S3):** `bcw subvolumes <image>` lists every subvolume and snapshot
@@ -270,14 +276,16 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Damaged subvolumes (2026-12-20, W6 S3):** the corpus `DAMAGED` rows break a copy of the
   `snapshots` image with `bcw-fixture --damage` (a subvolume dirent to a subvolume that does not
   exist, a dirent from subvolume 4 back to subvolume 1, a subvolume key deleted); every command exits
-  with its code and message, the same under Wine and on Linux, no crash, no hang, image unchanged
+  with its code and message, the same under Wine and on Linux, no crash, no hang, image unchanged, and since 2026-12-22
+  `list -R` and `export` give all that is not below the damaged directory
   ([hardening](hardening.md#review-of-2026-12-20-damaged-subvolumes)). A loop is caught by `walk()`
   (exit 6, "a directory reached twice"); paths around the damage stay readable.
   **Known limitation (upstream behaviour, not patched):** one subvolume dirent whose subvolume is
-  missing makes its whole directory unreadable (exit 6, "/keep: reading a directory:
-  ENOENT_bkey_type_mismatch"): `fs/`'s `dirent::readdir` looks up the subvolume of every DT_SUBVOL
+  missing ends the reading of its directory (exit 6, "not read: /keep: reading a directory:
+  ENOENT_bkey_type_mismatch"); `bcw` gives the names `fs/` gave before that, in the order of their hashes, so all,
+  some or none of the others: `fs/`'s `dirent::readdir` looks up the subvolume of every DT_SUBVOL
   entry (`read_target()`, `subvolume::lookup_not_deleted()`) and ends the walk on its error. The other names in that directory are still reached by
-  path (`cat /keep/k`). As with the degraded listing (G5), listing the rest would need a change in
+  path (`cat /keep/k`). Listing the rest would need a change in
   upstream's readdir; it would go upstream, not into our tree.
 - **An overflow on a hostile superblock (2026-12-22, fixed by patch 0006):** a member whose `first_bucket` is past its `nbuckets`
   passes upstream's `validate_member()` (`fs/sb/members.rs:373`, the subtraction wraps, "as C's"); `buckets_alloc()`
@@ -292,8 +300,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Damage that ended with exit 0 (2026-12-22, closed but for the limits below):** `fs/` drops a key it finds invalid and
   reads on, and uses a btree node or a journal entry whose checksum is wrong. `bcw` now reads what `fs/` noted of that in
   its own state (`crates/bcw/src/damage.rs`), says so on stderr in two lines (what happened, what to do, last the damaged
-  parts) and ends with exit 6. Not everything readable is given: `export` stops at the first file it cannot
-  read, and `list -R` prints nothing of a directory with an unreadable inode (open, the next step). A btree no
+  parts) and ends with exit 6. What can still be read is given (G5): of the 24 files of `snapshots`, `export` wrote 5, 5
+  and 3 on the variants flip-03, flip-06 and flip-22, one of them each time empty; now 20, 20 and 21, and the others share the damaged data. A btree no
   answer comes from does not count ([choices](agents/choices.md), 2026-12-22). Before: `snapshots`,
   `flip-01-block736` (one bit) listed 51 of 53 paths; two devices with the second one's `first_bucket` set to 512, 1025
   or 2048 exported zeroes; and on an image that replays several journal entries, one with a flipped byte gave a file

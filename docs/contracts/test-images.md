@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (`hostile` compares every exit 0 with the undamaged image's answer; the copies with lost data; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-22 · **Change:** minor (`hostile` compares every exit 0 with the undamaged image's answer; the copies with lost data and with damaged files; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -89,7 +89,7 @@ extents`, `big-dir` its dirent btree nodes, `unclean` its clean bit 0, a fixture
 | `multi-2dev` | two 64 MiB member files | the `v1.40-plain` tree | equal; both members given as one argument (`a.img;b.img` under Windows, `a.img:b.img` on Linux); show-super equal member by member; one member alone is refused (exit 4) |
 | `encrypted`, `encrypted-zstd`, `encrypted-big-dir` | `--encrypted --no_passphrase`, then the oracle's `set-passphrase` (decision 2026-12-13) | the trees of `v1.40-plain`, `compress-zstd` and `big-dir` | equal, the passphrase on stdin; `chacha20_poly1305` extents present; opens with `--passphrase-file`; typed at a terminal (Wine's console) it is not shown, and a wrong one is asked again; without one, with a wrong one and with a wrong file every command exits 4, and the oracle refuses too; no output holds the passphrase |
 | `snapshots`, `snapshots-deep` | default, then `bc-fixture` (FIXTURE, bcachefs-test-images `fixture/`, built against our `bcachefs-tools/`) with the ops of its `lib/bti/trees.py` | subvolumes, rw and ro snapshots with divergent content, a snapshot of a non-root subvolume; `snapshots-deep`: 72 chained ro snapshots | `list -R`, `cat` and `export` equal to `trees.model()` and to bcw on Linux; `bcw subvolumes` equal to `scripts/corpus/expect/ROW.subvolumes`; the oracle's subvolume and snapshot keys present and its `fsck -n` exit 0; image unchanged. Without FIXTURE the rows are BLOCKED, never passes |
-| `dangling-subvol`, `subvol-loop`, `drop-subvol` | copies of `snapshots` broken by FIXTURE `--damage` | a subvolume dirent to a missing subvolume; a subvolume reached twice; a dropped snapshot | each command's exit code and message as in `corpus.py`'s `DAMAGED` (a read error, exit 6, naming the directory or the loop; exit 5 for the missing name; the files beside it still read), the same for Wine and Linux; image unchanged; a failed `export` writes nothing |
+| `dangling-subvol`, `subvol-loop`, `drop-subvol` | copies of `snapshots` broken by FIXTURE `--damage` | a subvolume dirent to a missing subvolume; a subvolume reached twice; a dropped snapshot | each command's exit code and message as in `corpus.py`'s `DAMAGED` (a read error, exit 6, naming the directory or the loop; exit 5 for the missing name; the files beside it still read), the same for Wine and Linux; `list -R` and `export` give everything of `snapshots` that is not below that directory, equal to the manifest; image unchanged |
 
 Refusal rows (SAFE-5) are copies of `v1.40-plain` with the superblock changed in every copy and its
 crc32c made again (bcachefs-test-images' `lib/bti/superblock.py`); `list -R`, `cat` and `export` must each exit as
@@ -115,11 +115,13 @@ image gives (stdout but for `lost+found`'s time, every exported file's sha256). 
 `export` of `names`), else its row fails and none of its variants run. An error's answer is not compared.
 
 `check` also makes copies in which `fs/` loses data and reads on, and wants exit 6 and the message whenever
-that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the three parts):
+that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the five parts):
 
 | Made from | Change | Expected |
 |---|---|---|
 | `snapshots` | one btree's node checksums, a key in each node, its root, or the superblock's mark of lost data (`corpus.py`'s `LOST`) | exit 6 and the btree named; exit 0 and the same answer for `accounting`, which no answer comes from |
+| `snapshots` | the data of one file; the inode of one; the row's 24 bit flips | exit 6; every file exported is the undamaged image's or named as `not read`, and none is missing without a word, unless the image is said to be damaged |
+| `v1.40-plain` | the data of a 1.5 MB file, past its first MiB | exit 6; that MiB kept as `NAME.incomplete`, every other file right |
 | `unclean` | three journal entries replayed; then one of them with a wrong checksum | all right: exit 0, the same answer; one replayed: exit 6; one not replayed: exit 0; the newest: exit 0 and a note, as after a power cut |
 | nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
 
@@ -250,3 +252,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-20 | minor | `snapshots` and `snapshots-deep` through the fixture writer, the damaged subvolume rows, FIXTURE in `check` and `bundle`, `testdrive.sh` outside the repository (decision 2026-12-20) |
 | 2026-12-21 | major | Generator, manifests, fixture and writer build move to bcachefs-test-images, pinned by `CORPUS`; goldens to `scripts/corpus/expect/`; manifest in place of an image hash (decision 2026-12-21) |
 | 2026-12-22 | minor | `hostile` compares every exit 0 with the undamaged image's answer, and that image must be readable; `check`'s copies with lost data (decisions 2026-12-22: "W7 is `yes` when all 640 hostile variants pass on the real PC", point 3, and "W7 also asks that damage never looks like success") |
+| 2026-12-22 | minor | The damaged subvolume rows and `check`'s copies with damaged files: `list -R` and `export` give all that can be read, equal to the undamaged image, and name the rest (part of the work on W7, decisions 2026-12-22 as above, point 3) |

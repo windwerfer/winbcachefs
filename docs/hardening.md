@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-22 · **Change:** minor (`list` and `export` go on past what cannot be read, within limits; damage that `fs/` reads past ends with an error; the hostile run compares answers) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -44,8 +44,8 @@ reviewed here: they are exercised by the hostile corpus and the fuzz targets, an
 | `crates/bcw/src/unlock.rs` `check_kdf` (2026-12-13) | scrypt's N, r and p, from the superblock | 1 GiB of memory, 32 times the work upstream's `format` asks for; more is refused before a key is derived (upstream's `derive_passphrase()` would abort on the allocation), row `scrypt-huge` | ok |
 | `engine.rs` `readlink` | a symlink inode's `bi_size` | was read whole into memory: a hostile inode claiming 2^63 bytes looped reading zeroes into a growing buffer. Now refused above 4096 bytes (Linux's `PATH_MAX`), `Class::Read`, unit test `a_symlink_longer_than_any_target_is_refused` | **fixed** |
 | `engine.rs` `readdir` | names per directory | one `Vec` per directory, bounded by the dirents the image holds | ok (bounded by the image) |
-| `crates/bcw/src/lib.rs` `walk` | directory depth and cycles | iterative (no recursion); a directory reached twice is a damaged image, an error | ok |
-| `lib.rs` `cat`, `export` | a file's `bi_size`, the sum over an export | streamed 1 MiB at a time, never held whole. An output limit (default 64 GiB, holes counted; `--max-output BYTES`, `--no-limit`) is checked before anything is written: `cat` against the file's size, `export` against the sum of every file's, so a damaged inode claiming exabytes exits 8 (`Class::TooBig`) with nothing written. `export` writes zero blocks sparse (`bcw_core::sparse`; sparse on Linux, allocated on Windows until FSCTL_SET_SPARSE is reachable without `unsafe` in our crates). Tests: `sparse` and `cli::tests::output_limits` (bcw-core), `within_limit` (bcw), the corpus `output-limit` check (Wine and Linux) | **fixed** (2026-12-06) |
+| `crates/bcw/src/walk.rs` `walk` | directory depth and cycles | iterative (no recursion); a directory reached twice is a damaged image, an error, and not entered again | ok |
+| `lib.rs` `cat`, `export.rs` `export` | a file's `bi_size`, the sum over an export | streamed 1 MiB at a time, never held whole. An output limit (default 64 GiB, holes counted; `--max-output BYTES`, `--no-limit`) is checked before anything is written: `cat` against the file's size, `export` against the sum of every file's, so a damaged inode claiming exabytes exits 8 (`Class::TooBig`) with nothing written. `export` writes zero blocks sparse (`bcw_core::sparse`; sparse on Linux, allocated on Windows until FSCTL_SET_SPARSE is reachable without `unsafe` in our crates). Tests: `sparse` and `cli::tests::output_limits` (bcw-core), `within_limit` (bcw), the corpus `output-limit` check (Wine and Linux) | **fixed** (2026-12-06) |
 | `os/windows_user/compress.rs` lz4 | match length, offset, literal run | output never past the caller's buffer (`min(out.len())`), every length `checked_add`, offset 0 or before the start refused, each loop step consumes input; tests `hostile_streams_fail_cleanly` (1500 bit flips per codec, truncations) | ok |
 | `compress.rs` zlib (miniz_oxide) | output size | non-wrapping output buffer of the caller's size; a stream that would write more ends as an error, not a reallocation | ok |
 | `compress.rs` zstd (ruzstd) | window size | `set_max_window_size(8 MiB)`; test `zstd_refuses_a_huge_window` (a 2 GiB window) | ok |
@@ -60,10 +60,22 @@ each command's exit code and message checked under Wine and on Linux, image unch
 
 | Where | Input-sized value | Bound | Result |
 |---|---|---|---|
-| `crates/bcw/src/lib.rs` `walk` | a directory `fs/` cannot read (a subvolume dirent to a missing subvolume, row `dangling-subvol`; a deleted subvolume key, row `drop-subvol`) | exit 6, no hang, nothing exported; but the message ("reading a directory: ENOENT_bkey_type_mismatch") did not say which directory. It now names it ("/keep: reading a directory: ..."); unit test `a_directory_that_cannot_be_read_is_named`, the two rows failed before the fix | **fixed** |
-| `lib.rs` `walk` | a subvolume dirent back to subvolume 1 (row `subvol-loop`) | a directory reached twice is an error (exit 6); `list` of the directory and `cat` through the loop still read | ok |
+| `crates/bcw/src/walk.rs` `walk` | a directory `fs/` cannot read (a subvolume dirent to a missing subvolume, row `dangling-subvol`; a deleted subvolume key, row `drop-subvol`) | exit 6, no hang, nothing exported (since 2026-12-22 the rest is, [below](#review-of-2026-12-22-going-on-past-damage)); but the message ("reading a directory: ENOENT_bkey_type_mismatch") did not say which directory. It now names it ("/keep: reading a directory: ..."); the two rows failed before the fix | **fixed** |
+| `walk.rs` `walk` | a subvolume dirent back to subvolume 1 (row `subvol-loop`) | a directory reached twice is an error (exit 6); `list` of the directory and `cat` through the loop still read | ok |
 | `crates/bcw/src/engine.rs` `subvolumes` | subvolume keys, each root's path | one line per key the image holds; an ID above `u32::MAX` is refused; the path is upstream's `namei::inum_to_path()`, which stops at a loop or a broken backpointer with a note in the path, not an error. Run on every hostile variant | ok |
-| upstream `dirent::readdir` | a DT_SUBVOL dirent whose subvolume is missing | the whole directory is unreadable; the other names are still reached by path. Upstream behaviour, recorded in [G7](gaps.md#g7-hostile-images), not patched | open (upstream) |
+| upstream `dirent::readdir` | a DT_SUBVOL dirent whose subvolume is missing | the directory ends there; the names after it are still reached by path. Upstream behaviour, recorded in [G7](gaps.md#g7-hostile-images), not patched | open (upstream) |
+
+## Review of 2026-12-22: going on past damage
+
+`list` and `export` no longer end at the first entry that cannot be read ([G5](gaps.md#g5-image-reader)). What keeps
+a hostile image from using that:
+
+| Where | Input-sized value | Bound | Result |
+|---|---|---|---|
+| `walk.rs` `walk` | entries that fail | each dirent is looked at once and each directory entered once, whether it fails or not: the work is bounded by the image, as for an undamaged one | ok |
+| `report.rs` `Report` | lines on stderr | 100 that name an unread entry and 100 an unwritten one, then one that says so; the count goes on | ok |
+| `export.rs` `export` | names, total size | both checked over all that was found before anything is written: a name Windows cannot hold exits 7, a sum over the output limit 8, with nothing written | ok |
+| `export.rs` `part_name` | the name of a file read in part | `.incomplete`, then `-2` to `-100`, never one an entry of the export or a file on the disk has; without one the part is removed | ok |
 
 ## Fuzz targets (SAFE-4)
 
@@ -174,6 +186,9 @@ backend, name mapping) is held to the checklist and to the lint set in the works
   change the answer must end with exit 6 and name the btree, one that cannot must stay exit 0
   ([G7](gaps.md#g7-hostile-images)). It also damages the entries of a journal of which several are replayed, and reads
   filesystems whose format was killed before their btrees were written: those are not damaged, exit 0.
+- **Rescue.** `corpus.py check` exports copies of `snapshots` with one file's data damaged, one inode missing and the row's
+  24 bit flips, and one of `v1.40-plain` with a large file damaged past its first MiB: each file must be the undamaged
+  image's or be named as unread, unless the image is said to be damaged; a part has a name of its own.
 - **Regression rule.** A crash fix ships with the minimized image that crashed, plus provenance
   (which commit, what mutation, no personal data), added to the hostile corpus.
 - **Fuzz targets** (SAFE-4): superblock parse, btree node read, journal entry parse, extent and
