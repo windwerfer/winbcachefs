@@ -15,7 +15,6 @@ needs a line here.
 | Entries | Rules | Paths | Why |
 |---|---|---|---|
 | e1-e8 | `pythonsecurity:S8701` command injection, `S8703` SSRF, `S8705` argument injection, `S8707` path traversal | `scripts/**`, `fuzz/**` | Taint rules for servers: they flag a command-line argument reaching `open()`, `subprocess` or a socket. In `scripts/corpus/*.py`, `scripts/winvm/*.py` and `fuzz/seed.py` that is the purpose: the developer who runs the tool names the image, the oracle, the output directory and the QMP socket. No tool runs with privileges the caller lacks, takes input from a network or another user, or ships. Findings inside these tools that are not about their own arguments (a world-writable path, a backtracking regex, a division) stay on and are fixed. |
-| e9 | `shell:S7688` `[[` instead of `[` | `scripts/run-gated.sh` | Sessions may not edit that file (the owner's wrapper that starts and stops sessions by usage). Every other bash script uses `[[`. |
 | (e10) | `python:S2612` permissive file mode | was `scripts/corpus/trees.py` | Dropped 2026-12-21 (session bti-s3): `trees.py` moved to bcachefs-test-images (decision 2026-12-21), whose chmods the rule flagged; nothing here sets a mode any more. |
 
 First set 2026-12-15 (session S1): 34 open taint findings in those paths (S8707 28, S8705 3, S8701 2,

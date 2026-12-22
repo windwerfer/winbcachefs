@@ -93,7 +93,6 @@ winbcachefs/                  # our repo (this project)
   scripts/
     env.sh                         # the build and test environment, sourced
     verify.sh                      # the full gate
-    run-gated.sh                   # unused since 2026-12-22 (decisions.md)
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
     apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
     export-patches.sh              # format-patch $SHA..HEAD into patches/

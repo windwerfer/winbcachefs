@@ -75,13 +75,6 @@ gap = "G13"
 note = "needs the patch series (PORT-0-1) and a recorded hook shape; see docs/agents/layout.md"
 
 [[item]]
-id = "TOOL-11"
-target = "Headless Claude loop with usage gating run end to end"
-status = "done"
-phase = 0
-note = "scripts/run-gated.sh; the first gated session (phase 0 spike, 2026-12-06 06:25-06:45 UTC, ~20 min, commits 4309a10..67a23db) ran end to end, not blocked by the usage cap"
-
-[[item]]
 id = "CANARY-1"
 target = "Nightly canary: the series applies on upstream master, the engine checks for windows-gnu"
 status = "missing"

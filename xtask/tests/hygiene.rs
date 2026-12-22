@@ -144,7 +144,6 @@ fn the_baton_guard_covers_public_docs_contracts_scorecard_and_the_unsafe_scan() 
         "docs/agents/manager.md",
         "xtask/src/hygiene.rs",
         "xtask/tests/hygiene.rs",
-        "scripts/run-gated.sh",
         "mydocs/x.md",
     ] {
         assert!(!baton_guarded(p), "{p}");

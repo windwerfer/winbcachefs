@@ -46,4 +46,4 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **The SD card is retired.** `testdrive.sh path` without `nvme`, and `realdev.sh run` without `--on`, look for it
   and fail. The recorded results in `scorecard/realdev-results.toml` are the card's.
 - **The shell is zsh:** `$var` is not split into words and an unmatched `*` is an error. Quote globs.
-- **`prompts/`, `tmp/` and `.Trash-1000/` are ignored leftovers** of the old workflow. Do not read them for facts.
+- **`tmp/` is an ignored leftover** the owner wants kept. Do not read it for facts, do not delete it.

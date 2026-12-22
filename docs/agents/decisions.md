@@ -613,3 +613,8 @@ are the manager" knows its role, the state and the next step by itself.
 4. **Everything an agent needs is in this repository.** Briefs are not kept as files.
 5. Unchanged: the owner pushes; code is made in a worktree; read-only; the device rules; the scorecard, the gaps,
    the contracts and their checks.
+
+## 2026-12-22 (adopted, owner): the old session launcher leaves the repository
+
+On the owner's decision (Thomas, 2026-12-22): `scripts/run-gated.sh`, its scorecard row TOOL-11 and its SonarCloud
+exception e9 are removed. It is kept outside this repository. Point 1 of the entry above called it unused.
