@@ -323,25 +323,30 @@ impl Tree for Image {
         }
     }
 
-    /// The names in directory @dir, without `.` and `..`, in byte order.
-    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> Result<Vec<Vec<u8>>> {
+    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>) {
         let fs = self.fs();
-        let mut hash = str_hash::hash_info_init(fs, dir_u)
-            .map_err(|e| engine_error(Class::Read, "a directory's hash", &e))?;
+        let mut hash = match str_hash::hash_info_init(fs, dir_u) {
+            Ok(hash) => hash,
+            Err(e) => {
+                let e = engine_error(Class::Read, "a directory's hash", &e);
+                return (Vec::new(), Err(e));
+            }
+        };
         let mut names = Vec::new();
-        self.noted(dirent::readdir(
-            fs,
-            dir,
-            &mut hash,
-            // 0 and 1 are `.` and `..`, which readdir's caller adds
-            &mut Names {
-                pos: 2,
-                names: &mut names,
-            },
-        ))
-        .map_err(|e| engine_error(Class::Read, "reading a directory", &e))?;
+        let read = self
+            .noted(dirent::readdir(
+                fs,
+                dir,
+                &mut hash,
+                // 0 and 1 are `.` and `..`, which readdir's caller adds
+                &mut Names {
+                    pos: 2,
+                    names: &mut names,
+                },
+            ))
+            .map_err(|e| engine_error(Class::Read, "reading a directory", &e));
         names.sort();
-        Ok(names)
+        (names, read)
     }
 
     /// The whole file, in pieces of at most MAX_IO, to @sink.

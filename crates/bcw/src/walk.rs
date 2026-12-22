@@ -2,6 +2,7 @@
 //! The tree in an image: a path followed from the root, and every entry below
 //! a directory.
 
+use crate::report::Report;
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
 use bcw_core::error::{Class, Error, Result};
@@ -21,8 +22,9 @@ pub trait Tree {
         name: &[u8],
     ) -> Result<Option<SubvolInum>>;
 
-    /// The names in directory @dir, without `.` and `..`, in byte order.
-    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> Result<Vec<Vec<u8>>>;
+    /// The names in directory @dir, without `.` and `..`, in byte order: all
+    /// of them, or those before the error that comes with them.
+    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>);
 
     /// The whole file, in pieces, to @sink.
     fn read_file(
@@ -74,83 +76,100 @@ pub fn resolve(img: &dyn Tree, path: &[Vec<u8>]) -> Result<(SubvolInum, InodeUnp
     Ok((inum, bi))
 }
 
-pub fn kind(bi: &InodeUnpacked, path: &[u8]) -> Result<Kind> {
+pub fn kind(bi: &InodeUnpacked) -> Result<Kind> {
     Kind::from_mode(mode(bi)).ok_or_else(|| {
         Error::new(
             Class::Read,
-            format!("{}: unknown file type, mode {:o}", escape(path), mode(bi)),
+            format!("unknown file type, mode {:o}", mode(bi)),
         )
     })
 }
 
-/// A directory's children: name, inode number, inode.
-fn children(
+/// @e, said of @path.
+pub fn of(path: &[Vec<u8>], e: Error) -> Error {
+    Error::new(e.class, format!("{}: {}", shown(path), e.msg))
+}
+
+/// An entry walk() came to.
+#[derive(Clone)]
+pub struct Entry {
+    /// From the directory the walk started from.
+    pub path: Vec<u8>,
+    pub inum: SubvolInum,
+    pub inode: InodeUnpacked,
+    pub kind: Kind,
+}
+
+/// The entry @name, at @path, of directory @dir.
+fn child(
     img: &dyn Tree,
-    dir: SubvolInum,
-    dir_u: &InodeUnpacked,
-) -> Result<Vec<(Vec<u8>, SubvolInum, InodeUnpacked)>> {
-    let mut out = Vec::new();
-    for name in img.readdir(dir, dir_u)? {
-        let Some(inum) = img.lookup(dir, dir_u, &name)? else {
-            return Err(Error::new(
-                Class::Read,
-                format!("{}: listed but not found", escape(&name)),
-            ));
-        };
-        let bi = img.inode(inum)?;
-        out.push((name, inum, bi));
-    }
-    Ok(out)
+    (dir, dir_u): (SubvolInum, &InodeUnpacked),
+    name: &[u8],
+    path: Vec<u8>,
+) -> Result<Entry> {
+    let inum = img
+        .lookup(dir, dir_u, name)?
+        .ok_or_else(|| Error::new(Class::Read, "listed but not found"))?;
+    let inode = img.inode(inum)?;
+    Ok(Entry {
+        path,
+        inum,
+        kind: kind(&inode)?,
+        inode,
+    })
 }
 
-/// What walk() calls for each entry: its path, inode number and inode.
-pub type Visit<'a> = dyn FnMut(&[u8], SubvolInum, &InodeUnpacked) -> Result<()> + 'a;
-
-/// @e, said of the directory @rel below @at (the path walk() started from).
-fn in_dir(at: &[Vec<u8>], rel: &[u8], e: Error) -> Error {
-    let mut path = at.to_vec();
-    if !rel.is_empty() {
-        path.extend(rel.split(|&b| b == b'/').map(<[u8]>::to_vec));
-    }
-    Error::new(e.class, format!("{}: {}", shown(&path), e.msg))
-}
-
-/// Every entry below @top, the directory at path @at, depth first in byte
-/// order, each directory once: a directory reached twice is a damaged
-/// image, not a reason to loop. A directory that cannot be read is named.
+/// Every entry below the directory @top, at path @at, given to @visit: depth
+/// first in byte order. One that cannot be read, or that @visit cannot, is
+/// noted in @report and the walk goes on; but there is none without @top. Each
+/// directory is entered once: one reached twice is damage, not a reason to loop.
 pub fn walk(
     img: &dyn Tree,
     at: &[Vec<u8>],
-    top: SubvolInum,
-    top_u: InodeUnpacked,
+    top: (SubvolInum, InodeUnpacked),
     recursive: bool,
-    visit: &mut Visit<'_>,
+    report: &mut Report<'_>,
+    visit: &mut dyn FnMut(&Entry) -> Result<()>,
 ) -> Result<()> {
-    let mut seen = HashSet::new();
-    seen.insert((top.subvol, top.inum));
-    let mut stack = vec![(Vec::new(), top, top_u)];
-    while let Some((path, dir, dir_u)) = stack.pop() {
+    let mut seen = HashSet::from([(top.0.subvol, top.0.inum)]);
+    let mut stack = vec![(Vec::new(), top.0, top.1)];
+    while let Some((dir_path, dir, dir_u)) = stack.pop() {
+        let (names, read) = img.readdir(dir, &dir_u);
+        if dir_path.is_empty() && names.is_empty() {
+            return read.map_err(|e| of(at, e));
+        }
+        report.past_unread(&below(at, &dir_path), read)?;
         let mut subdirs = Vec::new();
-        let entries = children(img, dir, &dir_u).map_err(|e| in_dir(at, &path, e))?;
-        for (name, inum, bi) in entries {
-            let p = join(&path, &name);
-            visit(&p, inum, &bi)?;
-            if recursive && kind(&bi, &p)? == Kind::Dir {
-                if !seen.insert((inum.subvol, inum.inum)) {
-                    return Err(Error::new(
-                        Class::Read,
-                        format!(
-                            "{}: a directory reached twice: the image is damaged",
-                            escape(&p)
-                        ),
-                    ));
+        for name in names {
+            let path = join(&dir_path, &name);
+            let shown = below(at, &path);
+            let visited = child(img, (dir, &dir_u), &name, path).and_then(|e| {
+                visit(&e)?;
+                if recursive && e.kind == Kind::Dir {
+                    if !seen.insert((e.inum.subvol, e.inum.inum)) {
+                        return Err(Error::new(
+                            Class::Read,
+                            "a directory reached twice: the image is damaged",
+                        ));
+                    }
+                    subdirs.push((e.path, e.inum, e.inode));
                 }
-                subdirs.push((p, inum, bi));
-            }
+                Ok(())
+            });
+            report.past_unread(&shown, visited)?;
         }
         stack.extend(subdirs.into_iter().rev());
     }
     Ok(())
+}
+
+/// The path from the root of @rel, below the directory @at.
+pub fn below(at: &[Vec<u8>], rel: &[u8]) -> String {
+    let mut path = at.to_vec();
+    if !rel.is_empty() {
+        path.extend(rel.split(|&b| b == b'/').map(<[u8]>::to_vec));
+    }
+    shown(&path)
 }
 
 #[cfg(test)]
@@ -158,21 +177,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_directory_that_cannot_be_read_is_named() {
-        let e = || Error::new(Class::Read, "reading a directory: ENOENT");
+    fn paths_are_shown_from_the_root() {
         let keep = [b"keep".to_vec()];
         for (at, rel, want) in [
-            (&keep[..], &b""[..], "/keep: reading a directory: ENOENT"),
-            (
-                &keep[..],
-                b"a/b c",
-                "/keep/a/b c: reading a directory: ENOENT",
-            ),
-            (&[], b"", "/: reading a directory: ENOENT"),
-            (&[], b"x\n", "/x\\x0a: reading a directory: ENOENT"),
+            (&keep[..], &b""[..], "/keep"),
+            (&keep[..], b"a/b c", "/keep/a/b c"),
+            (&[], b"", "/"),
+            (&[], b"x\n", "/x\\x0a"),
         ] {
-            let got = in_dir(at, rel, e());
-            assert_eq!((got.class, got.msg.as_str()), (Class::Read, want));
+            assert_eq!(below(at, rel), want);
         }
     }
 }

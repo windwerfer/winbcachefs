@@ -7,6 +7,9 @@
 pub mod damage;
 pub mod engine;
 mod export;
+mod report;
+#[cfg(test)]
+mod test_tree;
 mod unlock;
 mod walk;
 
@@ -15,12 +18,12 @@ use bcachefs_kernel::snapshots::subvolume::SubvolInum;
 use bcw_core::cli::{self, Command, Source};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Entry, Kind};
-use damage::Damage;
 use engine::Image;
-use export::export;
+use export::{create, export};
+use report::Report;
 use std::ffi::OsString;
 use std::io::Write;
-use walk::{Tree, kind, leaf, mode, resolve, shown, walk};
+use walk::{Tree, kind, leaf, mode, of, resolve, shown, walk};
 
 const UPSTREAM: &str = include_str!("../../../UPSTREAM");
 
@@ -31,22 +34,29 @@ fn upstream_short() -> &'static str {
         .unwrap_or("unknown")
 }
 
-fn host(what: impl std::fmt::Display, e: std::io::Error) -> Error {
+fn host(what: impl std::fmt::Display, e: &std::io::Error) -> Error {
     Error::new(Class::HostIo, format!("{what}: {e}"))
 }
 
 fn write_out(out: &mut dyn Write, bytes: &[u8]) -> Result<()> {
-    out.write_all(bytes).map_err(|e| host("standard output", e))
+    out.write_all(bytes)
+        .map_err(|e| host("standard output", &e))
 }
 
 /// Runs @args (without the program name); the exit code.
 pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let r = cli::parse(args).and_then(|c| dispatch(c, out, err));
     let flushed = out.flush();
-    match r.and_then(|()| flushed.map_err(|e| host("standard output", e))) {
+    let r = r.and_then(|()| flushed.map_err(|e| host("standard output", &e)));
+    exit_code(r, err)
+}
+
+/// The exit code of a command that came to @r, its error said.
+fn exit_code(r: Result<()>, err: &mut dyn Write) -> i32 {
+    match r {
         Ok(()) => 0,
         Err(e) => {
-            let _ = writeln!(err, "bcw: {e}");
+            Report::new(err).say(&e);
             e.class.exit_code()
         }
     }
@@ -73,7 +83,9 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             source,
             path,
             recursive,
-        } => reading(&source, err, |img, _| list(img, &path, recursive, out)),
+        } => reading(&source, err, |img, report| {
+            list(img, &path, recursive, out, report)
+        }),
         Command::Cat {
             source,
             path,
@@ -84,8 +96,8 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             dir,
             path,
             max_output,
-        } => reading(&source, err, |img, err| {
-            export(img, &path, &dir, max_output, err)
+        } => reading(&source, err, |img, report| {
+            export(img, &create, &path, &dir, max_output, report)
         }),
         Command::Subvolumes { source } => reading(&source, err, |img, _| {
             for s in img.subvolumes()? {
@@ -96,20 +108,21 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
     }
 }
 
-/// @command on @source's filesystem. If `fs/` lost data on the way, it fails,
-/// whatever the command could give.
+/// @command on @source's filesystem. If part of it could not be read, or
+/// `fs/` lost data on the way, it fails, whatever the command could give.
 fn reading(
     source: &Source,
     err: &mut dyn Write,
-    command: impl FnOnce(&Image, &mut dyn Write) -> Result<()>,
+    command: impl FnOnce(&Image, &mut Report<'_>) -> Result<()>,
 ) -> Result<()> {
     let img = Image::open(source)?;
-    let done = command(&img, err);
+    let mut report = Report::new(err);
+    let done = command(&img, &mut report);
     let damage = img.damage();
     if damage.is_none() && img.torn() {
-        let _ = writeln!(err, "bcw: {TORN}");
+        report.say(TORN);
     }
-    outcome(done, damage, err)
+    report.end(done, damage)
 }
 
 /// A power cut leaves the last write to the journal half done, and leaving it
@@ -117,21 +130,8 @@ fn reading(
 const TORN: &str = "note: the last changes before a crash or power cut were incomplete and are \
                     left out; this is the state just before them.";
 
-/// A command's result on an image with @damage: an error it ended with stays
-/// its error, the damage said before it.
-fn outcome(done: Result<()>, damage: Option<Damage>, err: &mut dyn Write) -> Result<()> {
-    let Some(damage) = damage else {
-        return done;
-    };
-    if done.is_err() {
-        let _ = writeln!(err, "bcw: {damage}");
-        return done;
-    }
-    Err(Error::new(Class::Read, damage.to_string()))
-}
-
 fn entry(img: &dyn Tree, path: Vec<u8>, inum: SubvolInum, bi: &InodeUnpacked) -> Result<Entry> {
-    let kind = kind(bi, &path)?;
+    let kind = kind(bi)?;
     let (mtime_sec, mtime_nsec) = img.time(bi.bi_mtime);
     let target = match kind {
         Kind::Symlink => Some(img.readlink(inum, bi)?),
@@ -148,14 +148,20 @@ fn entry(img: &dyn Tree, path: Vec<u8>, inum: SubvolInum, bi: &InodeUnpacked) ->
     })
 }
 
-fn list(img: &dyn Tree, path: &[Vec<u8>], recursive: bool, out: &mut dyn Write) -> Result<()> {
+fn list(
+    img: &dyn Tree,
+    path: &[Vec<u8>],
+    recursive: bool,
+    out: &mut dyn Write,
+    report: &mut Report<'_>,
+) -> Result<()> {
     let (inum, bi) = resolve(img, path)?;
-    if kind(&bi, leaf(path))? != Kind::Dir {
+    if kind(&bi).map_err(|e| of(path, e))? != Kind::Dir {
         let line = entry(img, leaf(path).to_vec(), inum, &bi)?.line();
         return write_out(out, format!("{line}\n").as_bytes());
     }
-    walk(img, path, inum, bi, recursive, &mut |p, inum, bi| {
-        let line = entry(img, p.to_vec(), inum, bi)?.line();
+    walk(img, path, (inum, bi), recursive, report, &mut |e| {
+        let line = entry(img, e.path.clone(), e.inum, &e.inode)?.line();
         write_out(out, format!("{line}\n").as_bytes())
     })
 }
@@ -176,7 +182,7 @@ fn within_limit(what: &str, bytes: u64, max: u64) -> Result<()> {
 
 fn cat(img: &dyn Tree, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -> Result<()> {
     let (inum, bi) = resolve(img, path)?;
-    match kind(&bi, leaf(path))? {
+    match kind(&bi).map_err(|e| of(path, e))? {
         Kind::File => {
             within_limit(&shown(path), bi.bi_size, max_output)?;
             img.read_file(inum, &bi, &mut |d| write_out(out, d))
@@ -188,9 +194,70 @@ fn cat(img: &dyn Tree, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -
     }
 }
 
+/// A command of a test: its exit code, and what it said.
+#[cfg(test)]
+fn ended(command: impl FnOnce(&mut Report<'_>) -> Result<()>) -> (i32, String) {
+    let mut err = Vec::new();
+    let mut report = Report::new(&mut err);
+    let done = command(&mut report);
+    let done = report.end(done, None);
+    let code = exit_code(done, &mut err);
+    (code, String::from_utf8_lossy(&err).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_tree::TestTree;
+
+    /// @img listed whole: the exit code, stdout's last columns, and stderr.
+    fn listed(img: &TestTree) -> (i32, Vec<String>, String) {
+        let mut out = Vec::new();
+        let (code, said) = ended(|report| list(img, &[], true, &mut out, report));
+        let out = String::from_utf8(out).unwrap();
+        let paths = out.lines().map(|l| l.splitn(5, ' ').last().unwrap().into());
+        (code, paths.collect(), said)
+    }
+
+    #[test]
+    fn a_listing_goes_on_past_what_cannot_be_read() {
+        let img = TestTree::new()
+            .no_inode("a")
+            .dir("bad")
+            .file("bad/early", b"1")
+            .cut_dir("bad")
+            .dir("d")
+            .bad_symlink("d/l")
+            .file_cut("d/m", b"only its data is unreadable", 0)
+            .file("z", b"1");
+        let (code, paths, said) = listed(&img);
+        assert_eq!(code, 6, "{said}");
+        assert_eq!(paths, ["bad", "d", "z", "bad/early", "d/m"]);
+        let named: Vec<_> = said.lines().collect();
+        assert_eq!(named.len(), 4, "{said}");
+        assert!(named[0].starts_with("bcw: not read: /a: inode 1:"));
+        assert_eq!(named[1], "bcw: not read: /bad: reading a directory: EIO");
+        assert_eq!(named[2], "bcw: not read: /d/l: reading file data: EIO");
+        assert!(named[3].starts_with("bcw: not read, in all: 3."));
+    }
+
+    #[test]
+    fn a_directory_reached_twice_is_not_entered_again() {
+        let img = TestTree::new()
+            .dir("d")
+            .loop_to("d/back", "d")
+            .loop_to("d/top", "")
+            .file("z", b"1");
+        let (code, paths, said) = listed(&img);
+        assert_eq!(code, 6, "{said}");
+        assert_eq!(paths, ["d", "z", "d/back", "d/top"]);
+        assert!(
+            said.contains(
+                "bcw: not read: /d/back: a directory reached twice: the image is damaged\n"
+            )
+        );
+        assert!(said.contains("bcw: not read, in all: 2."));
+    }
 
     fn run_args(a: &[&str]) -> (i32, String, String) {
         let args: Vec<OsString> = a.iter().map(OsString::from).collect();
@@ -235,21 +302,6 @@ mod tests {
             assert_eq!(code, Class::HostIo.exit_code(), "{cmd:?}: {err}");
             assert!(err.contains("bcw-test-no-such-image.img"));
         }
-    }
-
-    #[test]
-    fn a_damaged_image_never_ends_well() {
-        let damage = || Some(Damage::of_btrees(&["snapshots"]));
-        let mut err = Vec::new();
-        assert_eq!(outcome(Ok(()), None, &mut err), Ok(()));
-        let e = outcome(Ok(()), damage(), &mut err).unwrap_err();
-        assert_eq!(e.class, Class::Read);
-        assert!(e.msg.ends_with("(Damaged: btrees: snapshots)"), "{}", e.msg);
-        assert!(err.is_empty(), "run() says the error");
-
-        let missing = || Error::new(Class::NotFound, "/a: no such file or directory");
-        assert_eq!(outcome(Err(missing()), damage(), &mut err), Err(missing()));
-        assert!(String::from_utf8_lossy(&err).starts_with("bcw: the image is damaged"));
     }
 
     #[test]
