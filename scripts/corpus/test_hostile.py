@@ -65,19 +65,34 @@ class FakeBcw:
 
 
 KEEP_SHA = "50c6dc519122ee28540c3fa12b7203aa7546108e9ce254fed5611b9a4a871f46"
-MANIFEST = {p: {"kind": "f", "sha256": KEEP_SHA} for p in (b"keep/k", b"snaps/s1/keep/k")}
+MANIFEST = {p: {"kind": "f", "perm": 0o644, "size": 2, "mtime": "1.5", "target": None, "sha256": KEEP_SHA}
+            for p in (b"keep/k", b"snaps/s1/keep/k", b"vol/x/k")}
 
 
-def damaged_reply(name, args):
-    """What bcw answers to @args on the DAMAGED row @name's image: stderr as the fs/ log and bcw's line."""
+def listing(m, now="2.5"):
+    """bcw list -R of the manifest @m; @now: lost+found's time, made at open on an empty image."""
+    lines = ["d 700 0 %s lost+found" % now]
+    for p in sorted(m):
+        e = m[p]
+        line = "%s %o %d %s %s" % (e["kind"], e["perm"], e["size"], e["mtime"], corpus.esc(p))
+        lines.append(line + (" -> " + corpus.esc(e["target"]) if e["kind"] == "l" else ""))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def damaged_reply(name, args, m=None):
+    """What bcw answers to @args on the DAMAGED row @name's image, whose manifest is @m: stderr as the fs/ log and
+    bcw's line, and all but what is below the unreadable directory."""
+    m = {p: e for p, e in (m or MANIFEST).items() if not p.startswith(corpus.UNREAD[name] + b"/")}
     for want_args, code, want in corpus.DAMAGED[name]:
         if want_args == args:
             break
     else:
         raise AssertionError("%s: %r is not asked" % (name, args))
     if code:
-        line = re.sub(rb"\(\?m\)\^|\\", b"", want)
-        return corpus.Answer(code, b"", b"missing subvolume 999\n" + line + b"ENOENT\n", corpus.sha(b""), {})
+        line = re.sub(rb"\(\?m\)\^|\\|\(not read: \)\?", b"", want)
+        out = listing(m) if args == corpus.LIST else b""
+        files = {p: e["sha256"] for p, e in m.items() if e["kind"] == "f"} if args == corpus.EXPORT else {}
+        return corpus.Answer(code, out, b"missing subvolume 999\n" + line + b"ENOENT\n", corpus.sha(out), files)
     if args[0] == "cat":
         return corpus.Answer(0, b"<k>", b"", MANIFEST[want]["sha256"], {})
     return corpus.Answer(0, b"d 0755 0 1.5 back\n", b"", corpus.sha(b"d 0755 0 1.5 back\n"), {})
@@ -146,14 +161,45 @@ class Damaged(unittest.TestCase):
 
     def test_a_list_without_the_loop_dirent_fails(self):
         def empty(args, a):
-            return dataclasses.replace(a, stdout=b"", sha=corpus.sha(b"")) if args[0] == "list" else a
+            return dataclasses.replace(a, stdout=b"", sha=corpus.sha(b"")) if args[1:] == [corpus.IMGS, "/vol/x"] else a
         good, t, _ = self.check("subvol-loop", empty)
         self.assertFalse(good)
         self.assertEqual(len(t.failures), 1, t.failures)
 
-    def test_a_failed_export_that_wrote_something_fails(self):
+    def test_what_can_be_read_must_be_given_and_right(self):
+        def changed(what, change):
+            def flaw(args, a):
+                if args != what:
+                    return a
+                out, files = change(a.stdout, dict(a.files))
+                return dataclasses.replace(a, stdout=out, sha=corpus.sha(out), files=files)
+            return flaw
+        k = b"f 644 2 1.5 vol/x/k\n"
+        for what, change in (
+                (corpus.LIST, lambda out, files: (b"", files)),  # bcw before the fix
+                (corpus.LIST, lambda out, files: (out.replace(k, b""), files)),
+                (corpus.LIST, lambda out, files: (out.replace(k, k.replace(b"2", b"3")), files)),
+                (corpus.LIST, lambda out, files: (out + k.replace(b"x/k", b"x/new"), files)),
+                (corpus.EXPORT, lambda out, files: (out, {})),
+                (corpus.EXPORT, lambda out, files: (out, {**files, b"vol/x/k": corpus.sha(b"other")})),
+                (corpus.EXPORT, lambda out, files: (out, {**files, b"vol/x/new": KEEP_SHA}))):
+            flaw = changed(what, change)
+            with mock.patch.object(FakeReader, "__call__", lambda self, args, imgs, *a, **kw: flaw(
+                    args, damaged_reply("dangling-subvol", args))):  # both readers alike
+                good, t, _ = self.check("dangling-subvol")
+            self.assertFalse(good)
+            self.assertEqual(len(t.failures), 1, t.failures)
+
+    def test_what_is_below_the_unreadable_directory_may_be_given(self):
+        a = damaged_reply("dangling-subvol", corpus.LIST)
+        self.assertNotIn(b"keep/k", a.stdout.replace(b"snaps/s1/keep/k", b""))
+        for out in (a.stdout, listing(MANIFEST), listing(MANIFEST) + b"d 755 0 1.5 keep\n"):
+            a = dataclasses.replace(a, stdout=out)
+            self.assertTrue(corpus.rest_given(corpus.LIST, a, b"keep", MANIFEST))
+
+    def test_another_command_that_failed_must_write_nothing(self):
         def writes(args, a):
-            if args[0] == "export":
+            if args[:1] == ["list"] and args != corpus.LIST:
                 os.makedirs(os.path.join(self.dir.name, "dangling-subvol.img.wine.out"))
             return a
         good, t, _ = self.check("dangling-subvol", writes)

@@ -80,6 +80,26 @@ class Btrees(unittest.TestCase):
             self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [at])
             self.assertEqual(change(btree_image(), 3), 0)
 
+    def test_a_dirent_s_inode_number_is_changed(self):
+        before = btree_image()
+        for at in (1000, 8192 + 600):  # in no node, and in one of the dirents; then a longer name, and a directory
+            before[at:at + 16] = struct.pack("<QB", 4100, 8) + b"name\0\0\0"
+        before[8192 + 700:8192 + 716] = struct.pack("<QB", 4101, 8) + b"name2\0\0"
+        before[8192 + 800:8192 + 816] = struct.pack("<QB", 4102, 4) + b"name\0\0\0"
+        image = bytearray(before)
+        self.assertEqual(damage.break_dirent(image, b"name"), 1)
+        self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [8192 + 605])
+        self.assertEqual(struct.unpack_from("<Q", image, 8192 + 600)[0], 4100 | 1 << 40)
+
+    def test_every_copy_of_a_sector_is_changed(self):
+        sector = bytes(range(1, 129)) * 4
+        before = bytearray(8 << 10)
+        for at in (512, 4096, 6000):  # the last is no sector
+            before[at:at + 512] = sector
+        image = bytearray(before)
+        self.assertEqual(damage.break_data(image, sector), 2)
+        self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [512, 4096])
+
     def test_a_root_is_dropped_from_every_superblock_copy(self):
         image = superblock_image()
         self.assertEqual(damage.drop_root(image, 8), 2)

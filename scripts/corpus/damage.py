@@ -17,6 +17,7 @@ BTREE_NODE_MAGIC, BTREE_NODE = 0x90135c78b99e07f5, 64 << 10  # bytes, the defaul
 JSET_MAGIC = 0x245235c1a3625032
 CSUM, MAGIC, SEQ, FLAGS, U64S, LAST_SEQ, START = 0, 16, 24, 36, 40, 48, 56
 NO_FLUSH = 1 << 5
+DIRENTS, DT_REG = 2, 8  # the btree; a dirent's type, which its inode number is before and its name after
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
 
 
@@ -47,6 +48,29 @@ def break_keys(image, number):
         seq = image[node + 136:node + 144]
         image[max(b for b in range(node, node + BTREE_NODE, 512) if image[b + 16:b + 24] == seq) + 40] ^= 1
     return len(found)
+
+
+def break_dirent(image, name):
+    """The inode number in every dirent @name, bytes, of a file made one that no inode has; how many."""
+    entry, changed = bytes([DT_REG]) + name + bytes(1), 0
+    for node in nodes(image, DIRENTS):
+        at = image.find(entry, node, node + BTREE_NODE)
+        while at >= 0:
+            image[at - 3] ^= 1  # one of the 8 bytes before the type: bit 40
+            changed += 1
+            at = image.find(entry, at + 1, node + BTREE_NODE)
+    return changed
+
+
+def break_data(image, sector):
+    """A bit of every copy in @image of @sector, 512 bytes of a file, flipped; how many."""
+    changed, at = 0, image.find(sector)
+    while at >= 0:
+        if at % 512 == 0:
+            image[at] ^= 1
+            changed += 1
+        at = image.find(sector, at + 1)
+    return changed
 
 
 def change_fields(image, kind, change):

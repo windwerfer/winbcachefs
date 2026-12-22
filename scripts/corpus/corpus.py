@@ -14,9 +14,11 @@ manifest.py (schema v1) is imported, to read manifests.
         unknown feature): each must be refused with a clean exit code and a message; with the snapshots
         row, the damaged rows (copies of it broken by FIXTURE --damage), each command with its exit code
         and message; and copies of it with one btree's nodes or root damaged (LOST): a loss that can change an
-        answer must not end with exit 0; with the unclean row, copies that replay several journal entries, one
-        of them damaged, and filesystems whose format was killed early, which are not damaged. bti's self-checks of each image (index.json) count as checks. Every image must be
-        unchanged by the reads. Write the counts to RESULTS (TOML). Exit 1 on any difference.
+        answer must not end with exit 0; and copies with damaged files (v1.40-plain too): all but those must
+        be given, and those named; with the unclean row, copies that replay several journal entries, one
+        of them damaged, and filesystems whose format was killed early, which are not damaged. bti's
+        self-checks of each image (index.json) count as checks. Every image must be unchanged by the reads.
+        Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (lib.sh build_writer) writes the rows the pure oracle cannot write; without it they are
         BLOCKED, never passes. FIXTURE (bc-fixture, lib.sh build_fixture) adds the subvolumes and
         snapshots of the fixture rows; without it they are BLOCKED. An empty WRITER is none.
@@ -162,33 +164,39 @@ REFUSALS = {
 
 # Damaged subvolume rows (docs/hardening.md): copies of the snapshots image, broken by `bc-fixture --damage`
 # (bti's rows). Each (command, code, want) must hold for bcw.exe under Wine and bcw on Linux alike, with the
-# same stdout; nothing may hang or crash, the image must not change, and a failed export writes nothing.
+# same answer; nothing may hang or crash, and the image must not change.
 # @want: a failure's message (a regex on stderr); a list's line (a regex on stdout); for cat, the manifest
-# path of the file it must print. One dangling subvolume dirent makes its whole directory unreadable: the
-# error comes from fs/'s readdir (docs/gaps.md G7).
+# path of the file it must print. A dangling subvolume dirent ends the reading of its directory: the error comes
+# from fs/'s readdir (docs/gaps.md G7), and the names before it, in the order of their hashes, are given.
 DAMAGED_BASE = "snapshots"
 IMGS, OUT = "{imgs}", "{out}"
+LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
 DAMAGED = {
     "dangling-subvol": [
-        (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
-        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
-        (["export", IMGS, OUT], Exit.READ, rb"(?m)^bcw: /keep: reading a directory: "),
+        (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: (not read: )?/keep: reading a directory: "),
+        (LIST, Exit.READ, rb"(?m)^bcw: not read: /keep: reading a directory: "),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /keep: reading a directory: "),
         (["cat", IMGS, "/keep/k"], 0, b"keep/k"),
         (["cat", IMGS, "/keep/ghost"], Exit.NOT_FOUND, rb"(?m)^bcw: /keep/ghost: no such file or directory"),
     ],
     "subvol-loop": [
-        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: vol/x/back: a directory reached twice: the image is damaged"),
-        (["export", IMGS, OUT], Exit.READ, rb"(?m)^bcw: vol/x/back: a directory reached twice"),
+        (LIST, Exit.READ, rb"(?m)^bcw: not read: /vol/x/back: a directory reached twice: the image is damaged"),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /vol/x/back: a directory reached twice"),
         (["list", IMGS, "/vol/x"], 0, rb"(?m)^d 0755 \d+ [\d.]+ back$"),
         (["cat", IMGS, "/vol/x/back/keep/k"], 0, b"keep/k"),
     ],
     "drop-subvol": [
-        (["list", IMGS, "/snaps"], Exit.READ, rb"(?m)^bcw: /snaps: reading a directory: "),
-        (["list", "-R", IMGS], Exit.READ, rb"(?m)^bcw: /snaps: reading a directory: "),
+        (["list", IMGS, "/snaps"], Exit.READ, rb"(?m)^bcw: (not read: )?/snaps: reading a directory: "),
+        (LIST, Exit.READ, rb"(?m)^bcw: not read: /snaps: reading a directory: "),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /snaps: reading a directory: "),
         (["cat", IMGS, "/snaps/s1/keep/k"], 0, b"snaps/s1/keep/k"),
         (["cat", IMGS, "/snaps/s2/keep/k"], Exit.NOT_FOUND, rb"(?m)^bcw: /snaps/s2: no such file or directory"),
     ],
 }
+
+# The directory of each that cannot be read: `list -R` and `export` must give all of the undamaged image but what
+# is below it, and may give that
+UNREAD = {"dangling-subvol": b"keep", "subvol-loop": b"vol/x/back", "drop-subvol": b"snaps"}
 
 
 # Copies of the DAMAGED_BASE image with every node of one btree damaged so that fs/ reads on past it, dropping
@@ -198,7 +206,6 @@ DAMAGED = {
 # of a clean image names, all of them. The MARK is the superblock's, of data lost before: nothing more is lost.
 # bcw must fail and say why; but not for a btree that no answer comes from.
 CHECKSUM, KEY, ROOT, MARK = "checksum", "key", "root", "mark"
-LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
 LOST = [
     *(("snapshots", 9, CHECKSUM, args, Exit.READ) for args in (LIST, EXPORT, SUBVOLUMES)),
     *(("dirents", 2, KEY, args, Exit.READ) for args in (LIST, EXPORT)),
@@ -425,6 +432,12 @@ def file_shas(d):
     return {os.path.relpath(f, root).replace(os.fsencode(os.sep), b"/"): file_sha(f) for f in paths}
 
 
+def same_entry(want, got):
+    """Whether a listing's entry @got is the manifest's @want."""
+    same = all(want[k] == got[k] for k in ("kind", "perm", "target"))
+    return same and (want["kind"] not in "fl" or all(want[k] == got[k] for k in ("size", "mtime")))
+
+
 def compare_generator(t, row, m, listing):
     """Every path, type, mode, size, mtime and target as generated; for the unclean row, every
     listed path is one the generator made, with its type and mode (what was written is a prefix)."""
@@ -442,11 +455,7 @@ def compare_generator(t, row, m, listing):
         bad = [p for p in sorted(want & got) if (m[p]["kind"], m[p]["perm"]) != (listing[p]["kind"], listing[p]["perm"])]
         return ok & t.check(not bad, "%s: %d paths differ in type or mode, first %r" % (row, len(bad), bad[:1]))
     for p in sorted(want & got):
-        e, g = m[p], listing[p]
-        same = e["kind"] == g["kind"] and e["perm"] == g["perm"] and e["target"] == g["target"]
-        if e["kind"] in "fl":
-            same &= e["size"] == g["size"] and e["mtime"] == g["mtime"]
-        ok &= t.check(same, "%s: %r: generator %s, bcw %s" % (row, p, e, g))
+        ok &= t.check(same_entry(m[p], listing[p]), "%s: %r: generator %s, bcw %s" % (row, p, m[p], listing[p]))
     return ok
 
 
@@ -687,13 +696,27 @@ def check_refusal(t, name, img, p):
 def damaged_wanted(args, code, want, w, n, m):
     """Whether bcw.exe's answer @w and bcw's @n are what DAMAGED wants of @args."""
     # the sha, not stdout: a recorded cat keeps its stdout's sha alone (Recorder)
-    if w.returncode != code or n.returncode != code or w.sha != n.sha:
+    if w.returncode != code or n.returncode != code or (w.sha, w.files) != (n.sha, n.files):
         return False
     if code:
         return all(re.search(want, a.stderr) is not None for a in (w, n))
     if args[0] == "cat":
         return want in m and w.sha == m[want]["sha256"]
     return re.search(want, w.stdout) is not None
+
+
+def rest_given(args, a, below, m):
+    """Whether the answer @a to @args, LIST or EXPORT, is that of the undamaged image, whose manifest is @m, but for
+    entries below the directory @below; which may be listed itself where @m has none."""
+    if args == LIST:
+        got = parse_listing(a.stdout.decode())
+        got.pop(LOST_FOUND, None)
+        want, right = set(m), all(same_entry(m[p], e) for p, e in got.items() if p in m)
+    else:
+        got, want = a.files, {p for p, e in m.items() if e["kind"] == "f"}
+        right = all(m[p]["sha256"] == s for p, s in got.items() if p in m)
+    needed = {p for p in want if not p.startswith(below + b"/")}
+    return right and needed <= set(got) <= want | {below}
 
 
 def check_damaged(t, name, img, p, m):
@@ -703,7 +726,8 @@ def check_damaged(t, name, img, p, m):
     for args, code, want in DAMAGED[name]:
         w, n, out = run_both(args, [img], img, p)
         asked = " ".join(a for a in args if a not in (IMGS, OUT))
-        good &= t.check(damaged_wanted(args, code, want, w, n, m) and (code == 0 or not os.path.exists(out)),
+        good &= t.check(damaged_wanted(args, code, want, w, n, m) and (
+                            rest_given(args, w, UNREAD[name], m) if args in (LIST, EXPORT) else not os.path.exists(out)),
                         "%s: %s: exit %d (native %d), want %d and %r: %s"
                         % (name, asked, w.returncode, n.returncode, code, want, w.stderr[-300:]))
     good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
@@ -822,6 +846,7 @@ def journal_only(img):
         return sorted(NEEDED[b] for b in damage.unwritten(f.read(JOURNAL_END)) if b in NEEDED)
 
 
+MIB, EXTENT = 1 << 20, 256 << 10  # what bcw reads of a file at a time; the most that one checksum covers
 JOURNAL_END = 4 << 20  # past the first journal entries of a new 64 MiB image
 
 
@@ -838,9 +863,108 @@ def check_early(t, p, scratch, images=5):
     return good
 
 
+PART = re.compile(rb"\.incomplete(-\d+)?$")  # what bcw puts after the name of a file it read a part of
+
+
+def named(a, path):
+    """Whether bcw's answer @a says that @path of the image could not be read."""
+    return b"\nbcw: not read: /%s: " % esc(path).encode() in b"\n" + a.stderr
+
+
+def unexplained(a, base):
+    """What is wrong with @a, bcw's export of a damaged image, beside @base, the undamaged one's: every file must be
+    the undamaged image's, or named as unread and then not there under its own name, or the image be said to be
+    damaged."""
+    if a.returncode not in CLEAN_CODES:
+        return ["exit %d" % a.returncode]
+    if a.returncode not in (0, Exit.READ):
+        return ["exit %d, but files written" % a.returncode] if a.files else []
+    damaged = any(re.search(line % rb".*", a.stderr) for line in (LOST_LINE, MARKED_LINE))
+    wrong = []
+    for f, data in sorted(a.files.items()):
+        part_of = PART.sub(b"", f)
+        if named(a, f):
+            wrong.append("%r named as unread, but there" % f)
+        elif data != base.files.get(f) and not damaged and not (part_of != f and named(a, part_of)):
+            wrong.append("%r with other data" % f)
+    for f in sorted(set(base.files) - set(a.files)):
+        above = [f[:i] for i, c in enumerate(f) if c == ord("/")]
+        if not damaged and not any(named(a, p) for p in [b"", *above, f]):
+            wrong.append("%r missing, and not named" % f)
+    return wrong
+
+
+def all_but(a, base, gone):
+    """Whether bcw's answer @a, a listing or an export, is @base but for the paths @gone, each named as unread."""
+    (lines, files), (all_lines, all_files) = ((parse_listing(x.stdout.decode()), x.files) for x in (a, base))
+    return (a.returncode == Exit.READ and all(named(a, path) for path in gone)
+            and lines == {path: e for path, e in all_lines.items() if path not in gone}
+            and files == {path: s for path, s in all_files.items() if path not in gone})
+
+
+def check_rescue(t, img, p, scratch):
+    """What the export of a damaged image gives and says, by bcw.exe and by bcw on Linux: copies of the undamaged
+    @img with one file's data damaged, with one inode missing, and `bti mutate`'s bit flips of its row."""
+    with open(img, "rb") as f:
+        whole = f.read()
+    good, copy = True, os.path.join(scratch, "rescue.img")
+    listed, base = (p.native(args, [img], out=copy + ".base") for args in (LIST, EXPORT))
+    sector = p.native(["cat", IMGS, "keep/k"], [img]).stdout[:512]
+    shared = {f for f, s in base.files.items() if s == base.files[b"keep/k"]}  # in the snapshots too
+    for what, change, args, undamaged, gone in (
+            ("a file's data", lambda d: damage.break_data(d, sector), EXPORT, base, shared),
+            ("an inode", lambda d: damage.break_dirent(d, b"d.v2"), LIST, listed, {b"snaps/s1/.stage/d.v2"}),
+            ("an inode", lambda d: damage.break_dirent(d, b"d.v2"), EXPORT, base, {b"snaps/s1/.stage/d.v2"})):
+        data = bytearray(whole)
+        changed = change(data)
+        with open(copy, "wb") as f:
+            f.write(data)
+        for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+            good &= t.check(changed > 0 and all_but(a, undamaged, gone),
+                            "rescue: %s: %s: %s: exit %d, want %d, all but %s, and those named; %d places changed: %s"
+                            % (what, args[0], who, a.returncode, Exit.READ, sorted(gone), changed, a.stderr[-300:]))
+    for name, how in variants(img, DAMAGED_BASE):
+        if how[0] == "truncate":
+            continue
+        mutate(img, copy, how)
+        for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [copy], copy, p)):
+            wrong = unexplained(a, base)
+            good &= t.check(not wrong, "rescue: %s: %s: exit %d: %s" % (name, who, a.returncode, wrong[:5]))
+    print("%-14s %s" % ("rescue", ok(good)))
+    return good
+
+
+BIG = b"files/size-1500000.bin"
+
+
+def check_halfway(t, img, p, scratch):
+    """A copy of the v1.40-plain image @img whose file BIG has damaged data past its first MiB: that one is kept,
+    under a name that says it is a part, and every other file is right."""
+    with open(img, "rb") as f:
+        data = bytearray(f.read())
+    base = p.native(EXPORT, [img], out=os.path.join(scratch, "base"))
+    text = p.native(["cat", IMGS, BIG.decode()], [img]).stdout
+    changed = damage.break_data(data, text[MIB + EXTENT:][:512])
+    copy = os.path.join(scratch, "halfway.img")
+    with open(copy, "wb") as f:
+        f.write(data)
+    want = {**base.files, BIG + b".incomplete": sha(text[:MIB])}
+    del want[BIG]
+    good = True
+    for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [copy], copy, p)):
+        good &= t.check(changed == 1 and a.returncode == Exit.READ and a.files == want and named(a, BIG)
+                        and b"; its first %d of %d bytes are in " % (MIB, len(text)) in a.stderr,
+                        "halfway: %s: exit %d, want %d; %d places changed; files not as wanted: %s: %s"
+                        % (who, a.returncode, Exit.READ, changed, sorted(set(a.files.items()) ^ set(want.items()))[:5],
+                           a.stderr[-300:]))
+    print("%-14s %s" % ("halfway", ok(good)))
+    return good
+
+
 def check_losses(t, built, p, work):
     """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
-    checks = [(DAMAGED_BASE, check_lost), ("unclean", check_journal),
+    checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue), ("v1.40-plain", check_halfway),
+              ("unclean", check_journal),
               ("unclean", lambda t, img, p, scratch: check_early(t, p, scratch))]
     passed = 0
     for row, check in checks:
@@ -850,7 +974,7 @@ def check_losses(t, built, p, work):
             try:
                 passed += check(t, built.row(row)[0][0], p, scratch)
             except STOPS as e:
-                t.check(False, "lost data: %s: %s" % (type(e).__name__, e))
+                t.check(False, "lost data: %s: %s: %s" % (row, type(e).__name__, e))
     return passed
 
 
