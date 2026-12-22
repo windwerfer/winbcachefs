@@ -175,20 +175,20 @@ DAMAGED = {
     "dangling-subvol": [
         (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: (not read: )?/keep: reading a directory: "),
         (LIST, Exit.READ, rb"(?m)^bcw: not read: /keep: reading a directory: "),
-        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /keep: reading a directory: "),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /keep: unreadable: reading a directory: "),
         (["cat", IMGS, "/keep/k"], 0, b"keep/k"),
         (["cat", IMGS, "/keep/ghost"], Exit.NOT_FOUND, rb"(?m)^bcw: /keep/ghost: no such file or directory"),
     ],
     "subvol-loop": [
         (LIST, Exit.READ, rb"(?m)^bcw: not read: /vol/x/back: a directory reached twice: the image is damaged"),
-        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /vol/x/back: a directory reached twice"),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /vol/x/back: unreadable: a directory reached twice"),
         (["list", IMGS, "/vol/x"], 0, rb"(?m)^d 0755 \d+ [\d.]+ back$"),
         (["cat", IMGS, "/vol/x/back/keep/k"], 0, b"keep/k"),
     ],
     "drop-subvol": [
         (["list", IMGS, "/snaps"], Exit.READ, rb"(?m)^bcw: (not read: )?/snaps: reading a directory: "),
         (LIST, Exit.READ, rb"(?m)^bcw: not read: /snaps: reading a directory: "),
-        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /snaps: reading a directory: "),
+        (EXPORT, Exit.READ, rb"(?m)^bcw: not read: /snaps: unreadable: reading a directory: "),
         (["cat", IMGS, "/snaps/s1/keep/k"], 0, b"snaps/s1/keep/k"),
         (["cat", IMGS, "/snaps/s2/keep/k"], Exit.NOT_FOUND, rb"(?m)^bcw: /snaps/s2: no such file or directory"),
     ],
@@ -870,9 +870,17 @@ def check_early(t, p, scratch, images=5):
 PART = re.compile(rb"\.incomplete(-\d+)?$")  # what bcw puts after the name of a file it read a part of
 
 
+NOT_COPIED = re.compile(rb"^bcw-not-copied(-\d+)?\.txt$")  # bcw's list of more than it names on stderr
+SUMMARY = b"\nbcw: summary: not copied, or not completely: "
+
+
 def named(a, path):
     """Whether bcw's answer @a says that @path of the image could not be read."""
-    return b"\nbcw: not read: /%s: " % esc(path).encode() in b"\n" + a.stderr
+    return says_unread(a.stderr, path)
+
+
+def says_unread(text, path):
+    return b"\nbcw: not read: /%s: " % esc(path).encode() in b"\n" + text
 
 
 def unexplained(a, base):
@@ -887,6 +895,8 @@ def unexplained(a, base):
     wrong = [] if a.returncode or a.files == base.files else ["exit 0, but not the undamaged image's files"]
     for f, data in sorted(a.files.items()):
         part_of = PART.sub(b"", f)
+        if NOT_COPIED.match(f) and f not in base.files and b"listed in " in a.stderr:
+            continue
         if named(a, f):
             wrong.append("%r named as unread, but there" % f)
         elif data != base.files.get(f) and not damaged and not (part_of != f and named(a, part_of)):
@@ -899,9 +909,11 @@ def unexplained(a, base):
 
 
 def all_but(a, base, gone):
-    """Whether bcw's answer @a, a listing or an export, is @base but for the paths @gone, each named as unread."""
+    """Whether bcw's answer @a, a listing or an export, is @base but for the paths @gone, each named as unread; by an
+    export once more in its summary."""
     (lines, files), (all_lines, all_files) = ((parse_listing(x.stdout.decode()), x.files) for x in (a, base))
-    return (a.returncode == Exit.READ and all(named(a, path) for path in gone)
+    summary = a.stderr.partition(SUMMARY)[2] if base.files else a.stderr
+    return (a.returncode == Exit.READ and all(named(a, path) and says_unread(summary, path) for path in gone)
             and lines == {path: e for path, e in all_lines.items() if path not in gone}
             and files == {path: s for path, s in all_files.items() if path not in gone})
 

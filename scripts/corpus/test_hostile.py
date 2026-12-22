@@ -134,7 +134,7 @@ class Damaged(unittest.TestCase):
 
     def test_a_message_that_does_not_name_the_directory_fails(self):
         def unfixed(args, a):  # bcw before the fix
-            return dataclasses.replace(a, stderr=a.stderr.replace(b"/keep: reading", b"reading")) if a.returncode else a
+            return dataclasses.replace(a, stderr=a.stderr.replace(b"/keep: ", b"")) if a.returncode else a
         good, t, out = self.check("dangling-subvol", unfixed)
         self.assertFalse(good)
         self.assertEqual(len(t.failures), 3, t.failures)

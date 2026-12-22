@@ -186,13 +186,13 @@ pub fn walk(
     Ok(())
 }
 
-/// The path from the root of @rel, below the directory @at.
+/// The path from the root of @rel, below the directory @at, whole and escaped.
 pub fn below(at: &[Vec<u8>], rel: &[u8]) -> String {
     let mut path = at.to_vec();
     if !rel.is_empty() {
         path.extend(rel.split(|&b| b == b'/').map(<[u8]>::to_vec));
     }
-    shown(&path)
+    format!("/{}", escape(&path.join(&b'/')))
 }
 
 #[cfg(test)]

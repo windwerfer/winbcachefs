@@ -393,6 +393,11 @@ def not_read(*paths):
     return b"log\n" + b"".join(b"bcw: not read: /%s: EIO; nothing of it was exported\n" % p for p in paths)
 
 
+def summed_up(err):
+    """What an export says that names the lines @err as it goes, and again at its end."""
+    return err + b"bcw: summary: not copied, or not completely: 1\n" + err
+
+
 class Unexplained(unittest.TestCase):
     """What an export of a damaged image must say of each file that is not the undamaged image's."""
     BASE = {b"a": "1", b"d/b": "2", b"d/c": "3"}
@@ -422,6 +427,12 @@ class Unexplained(unittest.TestCase):
             self.assertEqual(self.of({**rest, part: "9"}, not_read(b"d/b")), [])
             self.assertEqual(self.of({**self.BASE, part: "9"}), ["%r with other data" % part])
 
+    def test_the_list_of_what_was_not_copied_is_no_file_of_the_image(self):
+        files = {b"a": "1", b"d/c": "3", b"bcw-not-copied.txt": "9"}
+        said = not_read(b"d/b") + b"bcw: all are listed in out/bcw-not-copied.txt\n"
+        self.assertEqual(self.of(files, said), [])
+        self.assertEqual(self.of(files, not_read(b"d/b")), ["b'bcw-not-copied.txt' with other data"])
+
     def test_an_image_said_to_be_damaged_may_give_anything_else(self):
         self.assertEqual(self.of({b"a": "9"}, damaged_line(b"btrees: extents")), [])
 
@@ -443,9 +454,9 @@ class Rescue(unittest.TestCase):
         with open(path, "wb") as f:
             f.write(image)
 
-    def reader(self, before=False, silent=False, code=6):
+    def reader(self, before=False, silent=False, code=6, summary=True):
         """bcw, or as it was @before: an unreadable file ends the export, under its own name; @silent: names none;
-        @code: how it ends when something is unread."""
+        @code: how it ends when something is unread; without @summary: it is named only as it goes."""
         def read(args, imgs, key=b"", timeout=600, **places):
             with open(imgs[0], "rb") as f:
                 image = f.read()
@@ -460,7 +471,7 @@ class Rescue(unittest.TestCase):
             err = b"" if silent else not_read(*gone)
             if args == corpus.LIST:
                 return answer(code if gone else 0, b"".join(b"f 644 1 1.5 %s\n" % p for p in rest), err)
-            return answer(code if gone else 0, err=err, files=rest)
+            return answer(code if gone else 0, err=summed_up(err) if gone and summary else err, files=rest)
         return read
 
     def check(self, windows, native):
@@ -488,6 +499,12 @@ class Rescue(unittest.TestCase):
                     "rescue: a file's data: export: ", "rescue: an inode: list: ", "rescue: an inode: export: ",
                     "rescue: flip-00: "])
 
+    def test_an_export_without_a_summary(self):
+        good, failures = self.check(self.reader(), self.reader(summary=False))
+        self.assertFalse(good)
+        self.assertEqual([f.split("native")[0] for f in failures], [
+            "rescue: a file's data: export: ", "rescue: an inode: export: "])
+
     def test_success_with_something_unread(self):
         good, failures = self.check(self.reader(code=0), self.reader())
         self.assertFalse(good)
@@ -504,7 +521,7 @@ class Rescue(unittest.TestCase):
             gone = {b"snaps/s1/.stage/d.v2"} if self.copies.pop(0) else {b"keep/k", b"snaps/s1/keep/k"}
             rest = {p: s for p, s in self.whole.items() if p not in gone}
             lines = b"".join(b"f 644 1 1.5 %s\n" % p for p in rest) if args == corpus.LIST else b""
-            return answer(6, lines, not_read(*gone), {} if args == corpus.LIST else rest)
+            return answer(6, lines, summed_up(not_read(*gone)), {} if args == corpus.LIST else rest)
         self.whole = {p: corpus.sha(d) for p, d in self.FILES.items()}
         self.copies = [False, False, True, True, True, True, False, False]
         with mock.patch.object(corpus.damage, "break_data", lambda *a: 0), \
