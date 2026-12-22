@@ -178,7 +178,7 @@ ORACLE = textwrap.dedent('''\
     import sys
     a = sys.argv[1:]
     if a[:2] == ["show-super", "-f"]:
-        print("Journal:\\n  Buckets:  3-5")
+        print("Journal:\\n  Buckets:  2-5")
     elif a[0] == "show-super":
         print("External UUID: x\\nBucket size:              64.0k\\nVersion: 1.20")
     elif a[0] == "list":
@@ -199,12 +199,13 @@ class Seed(unittest.TestCase):
         self.made = []
 
     def format_image(self, oracle, tree, img, killed=False):
-        """An image as the oracle would leave it: the superblocks, and journal buckets 3 and 4 with
-        sequence numbers 7 and 9. Bucket 5, after the journal, holds more than either at the same offset."""
+        """An image as the oracle would leave it: the superblocks, and journal buckets 2 to 4: entries 7
+        and 8 in one, 9, and 10, which is no flush. Bucket 5, after the journal, looks like a newer one."""
         self.made.append((oracle, os.listdir(tree), os.path.basename(img), killed))
         d = sb_bytes()
-        for bucket, seq in ((3, 7), (4, 9), (5, 1 << 32)):
-            struct.pack_into("<Q", d, bucket * 65536 + 24, seq)
+        for at, seq, flags in ((2 * 65536, 7, 1), (2 * 65536 + 512, 8, 1), (3 * 65536, 9, 1),
+                               (4 * 65536, 10, 1 | seed.JSET_NO_FLUSH), (5 * 65536, 1 << 32, 1)):
+            struct.pack_into("<QQIII", d, at + 16, 0x1234, seq, 0, flags, 3)
         with open(img, "wb") as f:
             f.write(d)
 
@@ -218,7 +219,7 @@ class Seed(unittest.TestCase):
         self.assertEqual(len(self.made[1][1]), 8)  # gen_many's directories
         want = {"superblock": (4096, sb.SB_FIELDS + 32), "btree_node": (65536, 4096),
                 "extent": (2 * 65536 + 8 * 512, 4096), "dirent": (3 * 65536 + 16 * 512, 4096),
-                "journal": (4 * 65536, 65536)}
+                "journal": (3 * 65536, 65536)}
         for target, (offset, length) in want.items():
             with open(os.path.join(out, target + ".region")) as f:
                 self.assertEqual(f.read(), "%d %d\n" % (offset, length))

@@ -27,6 +27,8 @@ from bti import build, superblock, trees  # noqa: E402
 
 SIZE = 32 << 20
 MAX_REGION = 64 << 10
+JSET_HEADER = 56
+JSET_NO_FLUSH = 1 << 5
 
 
 def run(cmd):
@@ -59,16 +61,28 @@ def root_node(oracle, img, btree):
     return bucket * bucket_size(oracle, img) + sector * 512, written * 512
 
 
-def newest_journal_bucket(oracle, img):
-    """The journal bucket whose first jset has the highest sequence number."""
+def jsets(bucket):
+    """(sequence number, whether it is a flush) of each entry of a journal bucket, on 512-byte blocks as our
+    images have: struct Jset, fs/format.rs."""
+    at, magic = 0, bucket[16:24]
+    while any(magic) and bucket[at + 16:at + 24] == magic:
+        seq, _version, flags, u64s = struct.unpack_from("<QIII", bucket, at + 24)
+        yield seq, not flags & JSET_NO_FLUSH
+        at += (JSET_HEADER + u64s * 8 + 511) // 512 * 512
+
+
+def replayed_journal_bucket(oracle, img):
+    """The journal bucket with the newest flush entry: recovery replays that one, and ignores the newer
+    ones that are no flush."""
     m = re.search(r"Buckets:\s+(\d+)-(\d+)", run([oracle, "show-super", "-f", "journal_v2", img]))
     first, end = int(m.group(1)), int(m.group(2))  # end is one past the last: fs/journal/sb.rs to_text()
     bs = bucket_size(oracle, img)
     with open(img, "rb") as f:
         d = f.read()
-    best = max(range(first, end), key=lambda b: struct.unpack_from("<Q", d, b * bs + 24)[0]
-               if any(d[b * bs:b * bs + 64]) else -1)
-    return best * bs, min(bs, MAX_REGION)
+    flushes = [(seq, b) for b in range(first, end) for seq, flush in jsets(d[b * bs:(b + 1) * bs]) if flush]
+    if not flushes:
+        raise SystemExit("seed: no flush entry in the journal of %s" % img)
+    return max(flushes)[1] * bs, min(bs, MAX_REGION)
 
 
 def format_image(oracle, tree, img, killed=False):
@@ -103,7 +117,7 @@ def main(argv):
         "btree_node": (clean, root_node(oracle, clean, "inodes")),
         "extent": (clean, root_node(oracle, clean, "extents")),
         "dirent": (clean, root_node(oracle, clean, "dirents")),
-        "journal": (unclean, newest_journal_bucket(oracle, unclean)),
+        "journal": (unclean, replayed_journal_bucket(oracle, unclean)),
     }
     for target, (img, (offset, length)) in regions.items():
         length = min(length, MAX_REGION)
