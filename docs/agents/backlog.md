@@ -3,11 +3,11 @@
 The work queue, in order. Keep items short, link the plan or gap, delete an item once it is merged. Every known
 shortfall, queued or not, is in [gaps](../gaps.md).
 
-## 0. Findings of the GitHub jobs reach someone
+## 0. Findings of the GitHub jobs reach the owner
 
-The owner does not look at them daily (2026-12-22). One command that reads every workflow's newest result, also failures
-hidden behind `continue-on-error`, and that a manager runs at start-up and daily. The canary shows why: green, while the
-series did not apply on upstream master. What to do about upstream is the rebase trial in section 4.
+A manager sees them with `scripts/ci-findings.py`; without an open session nobody does. Once the owner has agreed: a last
+step in each canary job that fails if a stage failed, so that GitHub's own mail about failed scheduled runs applies.
+The present finding, the series on upstream master, is the rebase trial in section 4.
 
 ## 1. Adopt the new test images
 

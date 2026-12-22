@@ -11,18 +11,20 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 - To push (2026-12-22): `bcachefs-test-images` (three commits, S5) first, then this repository. CI on GitHub is green
   at c7eb11e.
 - Two manager sessions on two accounts take turns with `scripts/manager-turn.sh` ([how](docs/agents/manager.md#taking-turns)).
-  Its background `hold` has not run in a real session yet.
+  `hold` runs in a real session since 2026-12-22; ending at a limit, and `wait`, have only run in tests.
 - The nightly canary is green on GitHub but fails inside: on 2026-12-22 the patch series did not apply on upstream master.
+  `scripts/ci-findings.py` shows such failures; run it daily.
 
 ## Exact next step
 Running on 2026-12-22, one worktree each under `/var/tmp`: `fuzz-checksums` (the btree and journal fuzz targets repair
-checksums), `flip05-crash` (the known panic, in a release build), `ci-findings` (item 0 of the
-[backlog](docs/agents/backlog.md)). After them: longer runs in `fuzz.yml`, then B1 of the
+checksums), `flip05-crash` (the known panic, in a release build). After them: longer runs in `fuzz.yml`, then B1 of the
 [kit plan](docs/agents/plan-alpha-kit.md), whose questions are answered. Adopting the new images waits for the push of
 `bcachefs-test-images`.
 
 ## Open questions to the owner
-1. Not urgent: which drive replaces the retired SD card as the correctness drive?
+1. May the canary go red when a stage fails, so that GitHub mails the owner (recommended; a mail every night until
+   it is fixed)? The other way is a job that keeps one public issue, with `issues: write`.
+2. Not urgent: which drive replaces the retired SD card as the correctness drive?
 
 ## Uncommitted work
 None.
