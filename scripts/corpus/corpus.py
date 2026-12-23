@@ -217,6 +217,7 @@ LOST = [
     ("extents", 0, ROOT, EXPORT, Exit.READ),
     *(("extents", 0, KEY, args, Exit.READ) for args in (EXPORT, RESCUE)),
     ("inodes", 1, MARK, LIST, Exit.READ),
+    ("extents", 0, MARK, EXPORT, Exit.READ),  # every healthy file under its own name
     *(("accounting", 20, CHECKSUM, args, 0) for args in (LIST, EXPORT, SUBVOLUMES)),
 ]
 LOST_LINE = (rb"(?m)^bcw: the image is damaged: files may be missing or wrong\. .*\n"
@@ -716,14 +717,14 @@ def damaged_wanted(args, code, want, w, n, m):
 
 def rest_given(args, a, below, m):
     """Whether the answer @a to @args, LIST or EXPORT, is that of the undamaged image, whose manifest is @m, but for
-    entries below the directory @below; which may be listed itself where @m has none."""
+    entries below the directory @below; which may be listed itself where @m has none. An export has its list too."""
     if args == LIST:
         got = parse_listing(a.stdout.decode())
         got.pop(LOST_FOUND, None)
         want, right = set(m), all(same_entry(m[p], e) for p, e in got.items() if p in m)
     else:
-        got, want = a.files, {p for p, e in m.items() if e["kind"] == "f"}
-        right = all(m[p]["sha256"] == s for p, s in got.items() if p in m)
+        got, want = {f: s for f, s in a.files.items() if f != SKIPPED}, {p for p, e in m.items() if e["kind"] == "f"}
+        right = a.files.get(SKIPPED) == list_of(a) and all(m[p]["sha256"] == s for p, s in got.items() if p in m)
     needed = {p for p in want if not p.startswith(below + b"/")}
     return right and needed <= set(got) <= want | {below}
 
@@ -763,7 +764,7 @@ def lost_wanted(a, base, btree, what, code, roots=()):
     # a lost key can leave another in sight, of a file that is gone: named as unread then
     changed = got != whole or b"\nbcw: not read: " in a.stderr
     parts = {f for f in a.files if f not in base.files and PART.search(f) and named(a, PART.sub(b"", f))}
-    got = got[0], {f: data for f, data in a.files.items() if f not in parts}
+    got = got[0], {f: data for f, data in a.files.items() if f not in parts and not is_list(a, f)}
     return changed and any(got) and entries_of(got, roots) <= entries_of(whole, roots)
 
 
@@ -942,8 +943,39 @@ def check_early(t, p, scratch, images=5):
 PART = re.compile(rb"\.incomplete(-\d+)?$")  # what bcw puts after the name of a file it read a part of
 
 
-NOT_COPIED = re.compile(rb"^bcw-not-copied(-\d+)?\.txt$")  # bcw's list of more than it names on stderr
-SUMMARY = b"\nbcw: summary: not copied, or not completely: "
+SKIPPED = b"bcw-skipped.txt"  # bcw's list of all that an export did not copy, or not whole
+
+
+def is_list(a, path):
+    """Whether bcw's answer @a says that the file @path it wrote is its list."""
+    return re.fullmatch(rb"bcw-skipped(-\d+)?\.txt", path) is not None and b" (list: %s)" % path in a.stderr
+
+
+def list_of(a):
+    """The sha256 of the list that bcw's answer @a must have written: every line that names an unread entry, then the
+    symlinks and special files. For at most 100 of each, as past that stderr names no more."""
+    return sha(b"".join(line + b"\n" for kind in (rb"read", rb"supported")
+                        for line in re.findall(rb"(?m)^bcw: (not %s: .*?)\r?$" % kind, a.stderr)))
+
+
+def unsupported(a):
+    """How many symlinks and special files bcw's answer @a names."""
+    return len(re.findall(rb"(?m)^bcw: not supported: ", a.stderr))
+
+
+def ending(copied, damaged, rescue=False, others=0):
+    """The end of an export of an image not known to be damaged, with @copied files, and @damaged ones that were skipped,
+    or saved in part (@rescue), and @others that are symlinks or special files."""
+    def count(n, what):
+        return b"\n  %d %s" % (n, what if n != 1 else what.replace(b"files", b"file").replace(b"symlinks", b"symlink"))
+    text = b"\nbcw: Export finished with errors."
+    text += count(copied, b"files copied") if copied else b""
+    text += count(damaged, b"damaged files saved in part, as NAME.incomplete" if rescue else b"damaged files skipped")
+    text += b" (list: %s)" % SKIPPED
+    text += count(others, b"symlinks or special files left out: not supported yet") if others else b""
+    text += b"\n"
+    again = b"To save what can be read of the skipped %s, run it again with --rescue.\n"
+    return text if rescue else text + again % (b"file" if damaged == 1 else b"files")
 
 
 def named(a, path):
@@ -967,7 +999,7 @@ def unexplained(a, base, rescue=False):
     wrong = [] if a.returncode or a.files == base.files else ["exit 0, but not the undamaged image's files"]
     for f, data in sorted(a.files.items()):
         part_of = PART.sub(b"", f)
-        if NOT_COPIED.match(f) and f not in base.files and b"listed in " in a.stderr:
+        if f not in base.files and is_list(a, f):
             continue
         if named(a, f):
             wrong.append("%r named as unread, but there" % f)
@@ -984,13 +1016,16 @@ def unexplained(a, base, rescue=False):
 
 def all_but(a, base, gone):
     """Whether bcw's answer @a, a listing or an export, is @base but for the paths @gone, each named as unread; by an
-    export as it goes and once more in its summary."""
+    export as it goes and in its list, and counted at its end."""
     (lines, files), (all_lines, all_files) = ((parse_listing(x.stdout.decode()), x.files) for x in (a, base))
-    going, _, summary = a.stderr.partition(SUMMARY)
-    said = [going, summary] if base.files else [going]
-    return (a.returncode == Exit.READ and all(says_unread(text, path) for text in said for path in gone)
+    rest = {path: s for path, s in all_files.items() if path not in gone}
+    ends = True
+    if base.files:
+        ends = a.stderr.endswith(ending(len(rest), len(gone), others=unsupported(base)))
+        rest[SKIPPED] = list_of(a)
+    return (a.returncode == Exit.READ and ends and all(named(a, path) for path in gone)
             and lines == {path: e for path, e in all_lines.items() if path not in gone}
-            and files == {path: s for path, s in all_files.items() if path not in gone})
+            and files == rest)
 
 
 def check_rescue(t, img, p, scratch):
@@ -1061,11 +1096,13 @@ def check_parts(t, row, img, p, scratch):
         missing = sum(min(e.end, len(text)) - e.start for e in broken)
         rest = {f: s for f, s in base.files.items() if f != path}
         for args, want, said in (
-                (EXPORT, rest, b"--rescue"),
+                (EXPORT, rest, b""),
                 (RESCUE, {**rest, path + b".incomplete": sha(part)},
                  b"; %d of its %d bytes are missing, " % (missing, len(text)))):
             for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
-                good &= t.check(a.returncode == Exit.READ and a.files == want and named(a, path) and said in a.stderr,
+                want = {**want, SKIPPED: list_of(a)}
+                good &= t.check(a.returncode == Exit.READ and a.files == want and named(a, path) and said in a.stderr
+                                and a.stderr.endswith(ending(len(rest), 1, args == RESCUE, unsupported(base))),
                                 "parts: %s: %s: %s: %s: exit %d, want %d and %r; files not as wanted: %s: %s"
                                 % (row, which, asked(args), who, a.returncode, Exit.READ, said,
                                    sorted(set(a.files.items()) ^ set(want.items()))[:5], a.stderr[-300:]))
@@ -1073,11 +1110,47 @@ def check_parts(t, row, img, p, scratch):
     return good
 
 
+def check_counts(t, img, p, scratch):
+    """Copies of the image @img of v1.40-plain in which the inode of BIG says something else than its extents do. Of a
+    healthy image that proves nothing; of one marked as having lost data BIG is then a damaged file (R1, R2, R4)."""
+    with open(img, "rb") as f:
+        whole = f.read()
+    base = p.native(EXPORT, [img], out=os.path.join(scratch, "base"))
+    text = p.native(["cat", IMGS, BIG.decode()], [img]).stdout
+    size, sectors, cut = len(text), (len(text) + 511) // 512, 1000000
+    rest = {f: s for f, s in base.files.items() if f != BIG}
+    good, copy = t.check(sha(text) == base.files[BIG], "counts: %r is not the file wanted" % BIG), os.path.join(scratch, "c.img")
+    for what, change, marked, args, part in (
+            ("8 sectors too many", {"new_sectors": sectors + 8}, False, EXPORT, None),
+            ("8 sectors too many", {"new_sectors": sectors + 8}, True, EXPORT, b""),
+            ("8 sectors too many", {"new_sectors": sectors + 8}, True, RESCUE, text),
+            ("8 too many, said to be unsure", {"new_sectors": sectors + 8, "flags": damage.SECTORS_DIRTY}, True, EXPORT, None),
+            ("data past the end", {"new_size": cut}, True, EXPORT, b""),
+            ("data past the end", {"new_size": cut}, True, RESCUE, text[:cut])):
+        data = bytearray(whole)
+        changed = damage.change_inodes(data, sectors, size, **change)
+        if marked:
+            damage.mark_lost(data, 0)
+        with open(copy, "wb") as f:
+            f.write(data)
+        for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+            want = base.files if part is None else {**rest, SKIPPED: list_of(a)}
+            if part:
+                want[BIG + b".incomplete"] = sha(part)
+            good &= t.check(changed == 1 and a.returncode == (Exit.READ if marked else 0) and a.files == want
+                            and named(a, BIG) == (part is not None),
+                            "counts: %s%s: %s: %s: exit %d; %d inodes changed; files not as wanted: %s: %s"
+                            % (what, ", marked" if marked else "", asked(args), who, a.returncode, changed,
+                               sorted(set(a.files.items()) ^ set(want.items()))[:5], a.stderr[-300:]))
+    print("%-14s %s" % ("counts", ok(good)))
+    return good
+
+
 def check_losses(t, built, p, work):
     """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
     checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue),
               *((row, functools.partial(check_parts, row=row)) for row in PARTS),
-              ("unclean", check_journal),
+              ("v1.40-plain", check_counts), ("unclean", check_journal),
               ("unclean", lambda t, img, p, scratch: check_early(t, p, scratch))]
     passed = 0
     for row, check in checks:

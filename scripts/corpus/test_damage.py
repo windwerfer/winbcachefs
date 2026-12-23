@@ -121,6 +121,25 @@ class Btrees(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "files end where"):
                 damage.extents(text, 4096)
 
+    def test_an_inode_says_something_else(self):
+        image, crc = bytearray(64 << 10), superblock.crc32c
+        struct.pack_into("<Q", image, 4096 + 40, UUID)
+        struct.pack_into("<QQ", image, 8192 + 16, UUID ^ damage.BTREE_NODE_MAGIC, damage.INODES)
+        sets = ((8192, 8192 + 136), (8192 + 512, 8192 + 528))
+        for csum, at in sets:
+            struct.pack_into("<QQIHH", image, at, 0xabcd, 0, superblock.CSUM_CRC32C_NONZERO, 0, 4)
+            struct.pack_into("<QQQ", image, at + 32, 1, 24, 12000)
+            struct.pack_into("<I", image, csum, crc(image[csum + 16:at + 56]))
+        self.assertEqual(damage.change_inodes(image, 23, 12000, new_sectors=1), 0)
+        self.assertEqual(damage.change_inodes(image, 24, 12000, flags=damage.SECTORS_DIRTY, new_sectors=32), 2)
+        self.assertEqual(damage.change_inodes(image, 32, 12000, new_size=5), 2)
+        for csum, at in sets:
+            self.assertEqual(struct.unpack_from("<QQQ", image, at + 32), (1 | 64, 32, 5))
+            self.assertEqual(struct.unpack_from("<I", image, csum)[0], crc(image[csum + 16:at + 56]))
+        image[8192] ^= 1
+        with self.assertRaisesRegex(ValueError, "not a right crc32c"):
+            damage.change_inodes(image, 32, 5)
+
     def test_a_dirent_s_inode_number_is_changed(self):
         before = btree_image()
         for at in (1000, 8192 + 600):  # in no node, and in one of the dirents; then a longer name, and a directory
@@ -131,6 +150,17 @@ class Btrees(unittest.TestCase):
         self.assertEqual(damage.break_dirent(image, b"name"), 1)
         self.assertEqual([i for i in range(len(image)) if image[i] != before[i]], [8192 + 605])
         self.assertEqual(struct.unpack_from("<Q", image, 8192 + 600)[0], 4100 | 1 << 40)
+
+    def test_the_checksum_of_a_node_with_a_changed_dirent_stays_as_right_as_it_was(self):
+        image, node = bytearray(64 << 10), 8192
+        struct.pack_into("<Q", image, 4096 + 40, UUID)
+        struct.pack_into("<QQ", image, node + 16, UUID ^ damage.BTREE_NODE_MAGIC, damage.DIRENTS)
+        struct.pack_into("<QQIHH", image, node + 136, 0xabcd, 0, superblock.CSUM_CRC32C_NONZERO, 0, 4)
+        image[node + 160:node + 174] = struct.pack("<QB", 4100, 8) + b"name\0"
+        for wrong in (0, 1):
+            struct.pack_into("<I", image, node, superblock.crc32c(image[node + 16:node + 192]) ^ wrong)
+            self.assertEqual(damage.break_dirent(image, b"name"), 1)
+            self.assertEqual(damage.key_checksum(image, node, node + 136), (node, node + 192, not wrong))
 
     def test_every_copy_of_a_sector_is_changed(self):
         sector = bytes(range(1, 129)) * 4

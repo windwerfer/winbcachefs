@@ -92,7 +92,10 @@ def damaged_reply(name, args, m=None):
         line = re.sub(rb"\(\?m\)\^|\\|\(not read: \)\?", b"", want)
         out = listing(m) if args == corpus.LIST else b""
         files = {p: e["sha256"] for p, e in m.items() if e["kind"] == "f"} if args == corpus.EXPORT else {}
-        return corpus.Answer(code, out, b"missing subvolume 999\n" + line + b"ENOENT\n", corpus.sha(out), files)
+        a = corpus.Answer(code, out, b"missing subvolume 999\n" + line + b"ENOENT\n", corpus.sha(out), files)
+        if args == corpus.EXPORT:
+            files[corpus.SKIPPED] = corpus.list_of(a)
+        return a
     if args[0] == "cat":
         return corpus.Answer(0, b"<k>", b"", MANIFEST[want]["sha256"], {})
     return corpus.Answer(0, b"d 0755 0 1.5 back\n", b"", corpus.sha(b"d 0755 0 1.5 back\n"), {})
@@ -181,6 +184,7 @@ class Damaged(unittest.TestCase):
                 (corpus.LIST, lambda out, files: (out.replace(k, k.replace(b"2", b"3")), files)),
                 (corpus.LIST, lambda out, files: (out + k.replace(b"x/k", b"x/new"), files)),
                 (corpus.EXPORT, lambda out, files: (out, {})),
+                (corpus.EXPORT, lambda out, files: (out, {**files, corpus.SKIPPED: corpus.sha(b"")})),
                 (corpus.EXPORT, lambda out, files: (out, {**files, b"vol/x/k": corpus.sha(b"other")})),
                 (corpus.EXPORT, lambda out, files: (out, {**files, b"vol/x/new": KEEP_SHA}))):
             flaw = changed(what, change)

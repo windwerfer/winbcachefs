@@ -2,6 +2,7 @@
 //! A tree in memory for the tests, with entries that cannot be read, and a
 //! target disk of limited size.
 
+use crate::doubt::Doubt;
 use crate::export::{Out, create};
 use crate::walk::{File as Inode, Tree};
 use bcachefs_kernel::posix::inode::InodeUnpacked;
@@ -31,7 +32,9 @@ struct Node {
     /// It is read in extents of this many bytes, of which these cannot be.
     extent: usize,
     bad: Vec<Range<usize>>,
-    uncounted: i64,
+    doubt: Option<u64>,
+    /// Where its extents are cannot be read here.
+    blind: Range<usize>,
     entries: Vec<(Vec<u8>, u64)>,
     /// Reading a symlink's target fails, or a directory after its entries.
     fails: bool,
@@ -130,10 +133,18 @@ impl TestTree {
         self.add(path, node)
     }
 
-    /// The inode of @path counts @more bytes than there are.
-    pub fn miscounted(mut self, path: &str, more: i64) -> Self {
+    /// A file whose data and extents cannot be read in @gone.
+    pub fn file_blind(mut self, path: &str, data: &[u8], gone: Range<usize>) -> Self {
+        self = self.file_in(path, data, PIECE, std::iter::once(gone.clone()));
         let file = self.find(path);
-        self.nodes.get_mut(&file).unwrap().uncounted = more;
+        self.nodes.get_mut(&file).unwrap().blind = gone;
+        self
+    }
+
+    /// The extents of @path show that it is damaged, up to @missing bytes gone.
+    pub fn doubtful(mut self, path: &str, missing: u64) -> Self {
+        let file = self.find(path);
+        self.nodes.get_mut(&file).unwrap().doubt = Some(missing);
         self
     }
 
@@ -256,15 +267,21 @@ impl Tree for TestTree {
         Ok(node.data[range].to_vec())
     }
 
-    fn cuts(&self, file: Inode<'_>, range: Range<u64>) -> Vec<u64> {
-        let extent = self.nodes[&file.0.inum].extent as u64;
-        let all = || (0..range.end).step_by(extent as usize);
-        self.cuts.clone().unwrap_or_else(|| all().collect())
+    fn cuts(&self, file: Inode<'_>, range: Range<u64>) -> Option<Vec<u64>> {
+        let node = &self.nodes[&file.0.inum];
+        let blind = node.blind.start as u64..node.blind.end as u64;
+        if range.start < blind.end && blind.start < range.end {
+            return None;
+        }
+        let all = || (0..range.end).step_by(node.extent);
+        Some(self.cuts.clone().unwrap_or_else(|| all().collect()))
     }
 
-    fn miscounted(&self, file: Inode<'_>) -> Option<(u64, u64)> {
-        let node = &self.nodes[&file.0.inum];
-        (node.uncounted != 0).then(|| (node.size.saturating_add_signed(node.uncounted), node.size))
+    fn doubt(&self, file: Inode<'_>) -> Option<Doubt> {
+        self.nodes[&file.0.inum].doubt.map(|missing| Doubt {
+            why: "its extents are wrong".into(),
+            missing,
+        })
     }
 
     fn readlink(&self, inum: SubvolInum, _: &InodeUnpacked) -> Result<Vec<u8>> {

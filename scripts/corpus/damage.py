@@ -19,6 +19,7 @@ JSET_MAGIC = 0x245235c1a3625032
 CSUM, MAGIC, SEQ, FLAGS, U64S, LAST_SEQ, START = 0, 16, 24, 36, 40, 48, 56
 NO_FLUSH = 1 << 5
 SET_U64S, SET_KEYS = 22, 24  # in a set of keys: how long they are; the first one, which starts with its size
+SECTORS_DIRTY = 1 << 6  # an inode's flag: its count of sectors is not to be believed
 INODES, DIRENTS, DT_REG = 1, 2, 8  # btrees; a dirent's type, which its inode number is before and its name after
 KEY_TYPE, KEY_OFFSET, KEY_VALUE, DIRENT = 2, 24, 40, 10  # in an unpacked key; the type of a dirent's
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
@@ -63,15 +64,51 @@ def break_keys(image, number, back=0):
     return changed
 
 
+def key_checksum(image, node, at):
+    """Where the checksum of the set of keys at @at in @node is, where the set ends, and whether that is a right crc32c."""
+    kind, = struct.unpack_from("<I", image, at + 16)
+    # the first set's checksum is the node's, and has its header in it
+    csum = node if at == node + 136 else at - 16
+    end = at + SET_KEYS + 8 * struct.unpack_from("<H", image, at + SET_U64S)[0]
+    return csum, end, (kind & 0xf == CSUM_CRC32C_NONZERO
+                       and struct.unpack_from("<I", image, csum)[0] == crc32c(image[csum + 16:end]))
+
+
+def change_inodes(image, sectors, size, flags=0, new_sectors=None, new_size=None):
+    """Every inode of @size bytes that counts @sectors made one with what is given of the rest, @flags added, the
+    checksums of their sets of keys made again; how many."""
+    old, changed = struct.pack("<QQ", sectors, size), 0
+    values = struct.pack("<QQ", sectors if new_sectors is None else new_sectors, size if new_size is None else new_size)
+    for node in nodes(image, INODES):
+        for at in key_sets(image, node):
+            csum, end, right = key_checksum(image, node, at)
+            if not right:
+                raise ValueError("keys at %d: not a right crc32c checksum" % at)
+            found = image.find(old, at + SET_KEYS, end)
+            while found >= 0:
+                before, = struct.unpack_from("<Q", image, found - 8)
+                struct.pack_into("<Q", image, found - 8, before | flags)
+                image[found:found + 16] = values
+                changed += 1
+                found = image.find(old, found + 16, end)
+            struct.pack_into("<I", image, csum, crc32c(image[csum + 16:end]))
+    return changed
+
+
 def break_dirent(image, name):
-    """The inode number in every dirent @name, bytes, of a file made one that no inode has; how many."""
+    """The inode number in every dirent @name, bytes, of a file made one that no inode has; how many. The checksums that
+    were right are made again: it is the file that is damaged, not the node with its name."""
     entry, changed = bytes([DT_REG]) + name + bytes(1), 0
     for node in nodes(image, DIRENTS):
+        sums = [key_checksum(image, node, at) for at in key_sets(image, node)]
+        right = [(csum, end) for csum, end, was_right in sums if was_right]
         at = image.find(entry, node, node + BTREE_NODE)
         while at >= 0:
             image[at - 3] ^= 1  # one of the 8 bytes before the type: bit 40
             changed += 1
             at = image.find(entry, at + 1, node + BTREE_NODE)
+        for csum, end in right:
+            struct.pack_into("<I", image, csum, crc32c(image[csum + 16:end]))
     return changed
 
 

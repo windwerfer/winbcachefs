@@ -5,6 +5,8 @@
 //! (`bcw_core::error::Class`), never a panic of ours.
 
 pub mod damage;
+mod doubt;
+mod ending;
 pub mod engine;
 mod export;
 mod report;

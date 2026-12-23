@@ -29,17 +29,16 @@ zero blocks sparse where the host can (not on Windows yet). It never overwrites
 a file: one that is there already ends it, and so does a full disk.
 
 What a damaged image does not give is left out: list and export name it on
-stderr (`not read: PATH: why`, the first 100), count it at the end, and exit
-with 6. Export ends with a summary of what was not copied, or not completely:
-first what could not be read or written, then the symlinks and special files it
-skipped. If that is more than 100, a list of up to 16 MiB is in
-bcw-not-copied.txt in dir, or bcw-not-copied-2.txt and so on if the image or dir
-has that name; the summary says which. If the export stopped early (a full
-disk), both say where: what comes after that is in neither.
-A damaged file, one whose data cannot all be read, is not copied, unless you ask
-with --rescue for what can be read of it. That is copied as NAME.incomplete, never
-under the file's own name: each part at its place, zeroes for what is missing, and
-the summary says how many bytes that is. The exit code stays 6. bcw repairs
+stderr (`not read: PATH: why`, the first 100) and exit with 6. Export ends with
+how many files it copied and how many damaged ones it skipped, and lists all of
+these in bcw-skipped.txt in dir (at most 16 MiB; bcw-skipped-2.txt and so on if
+the image or dir has that name). If it stopped early (a full disk), it says
+where: what comes after that is not listed.
+A damaged file is not copied, unless you ask with --rescue for what can be read
+of it. That is copied as NAME.incomplete, never under the file's own name: each
+part at its place, zeroes for what could not be read. The list says how much is
+missing. The exit code stays 6. Some damage leaves no trace on a single file: if
+export says that the image is damaged, any file of it may be wrong. bcw repairs
 nothing: copy a dying disk with ddrescue first, then give bcw the copy.
 A large file that export was writing when it was killed is NAME.incomplete too.
 A file that claims more than the limit is left out too, so that the others are

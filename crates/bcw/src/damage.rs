@@ -421,6 +421,11 @@ pub struct Damage {
 }
 
 impl Damage {
+    /// Whether the image itself is, and not just given without a device.
+    pub fn of_the_image(&self) -> bool {
+        !matches!(self.cause, Cause::DeviceMissing(..))
+    }
+
     #[cfg(test)]
     pub fn of_btrees(btrees: &[&str]) -> Self {
         Damage {

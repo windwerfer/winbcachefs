@@ -2,6 +2,7 @@
 //! The tree in an image: a path followed from the root, and every entry below
 //! a directory.
 
+use crate::doubt::Doubt;
 use crate::report::Report;
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
@@ -43,12 +44,13 @@ pub trait Tree {
     fn read(&self, file: File<'_>, range: Range<u64>) -> Result<Vec<u8>>;
 
     /// Where @range of @file, which could not be read() at once, may be cut to
-    /// get at what can be: between two cuts there is nothing more to gain.
-    fn cuts(&self, file: File<'_>, range: Range<u64>) -> Vec<u64>;
+    /// get at what can be: between two cuts there is nothing more to gain. None
+    /// if where its extents are cannot be read.
+    fn cuts(&self, file: File<'_>, range: Range<u64>) -> Option<Vec<u64>>;
 
-    /// How many bytes of data the inode of @file counts, and how many are there,
-    /// if that shows that a part was lost: it reads as a hole.
-    fn miscounted(&self, file: File<'_>) -> Option<(u64, u64)>;
+    /// What is wrong with @file though all of it could be read, as far as its
+    /// extents show it.
+    fn doubt(&self, file: File<'_>) -> Option<Doubt>;
 
     /// The whole of @file, in pieces, to @sink.
     fn read_file(&self, file: File<'_>, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {
@@ -169,12 +171,14 @@ pub fn walk(
         if dir_path.is_empty() && names.is_empty() {
             return read.map(|()| unread).map_err(|e| of(at, e));
         }
-        report.past_unread(&below(at, &dir_path), read)?;
+        report.past_unread(&below(at, &dir_path), read, true)?;
         let mut subdirs = Vec::new();
         for name in names {
             let path = join(&dir_path, &name);
             let shown = below(at, &path);
+            let mut folder = false;
             let visited = child(img, (dir, &dir_u), &name, path).and_then(|e| {
+                folder = e.kind == Kind::Dir;
                 if recursive && e.kind == Kind::Dir && !winname::holds_path(&e.path) {
                     return Err(Error::new(
                         Class::Read,
@@ -197,7 +201,7 @@ pub fn walk(
             if visited.is_err() {
                 unread.push(join(&dir_path, &name));
             }
-            report.past_unread(&shown, visited)?;
+            report.past_unread(&shown, visited, folder)?;
         }
         stack.extend(subdirs.into_iter().rev());
     }

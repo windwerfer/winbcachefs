@@ -3,12 +3,11 @@
 //! all of them counted at the end, and which error the command ends with.
 
 use crate::damage::Damage;
-use crate::walk::host_shown;
+use crate::ending::Ending;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::names::shorten;
 use std::fmt::Display;
 use std::io::Write;
-use std::path::PathBuf;
 
 /// The most lines that name an entry, of each kind: a hostile image can hold
 /// any number of unreadable ones. The engine's own log is not counted: `fs/`
@@ -20,25 +19,30 @@ const MAX_NAMED: u64 = 100;
 const TORN: &str = "note: the last changes before a crash or power cut were incomplete and are \
                     left out; this is the state just before them.";
 
-/// The most bytes kept of what an export did not copy, for its summary: a
+/// The most bytes kept of what an export did not copy, for its list: a
 /// hostile image can have any number of long paths.
 const MAX_KEPT: usize = 16 << 20;
 
 pub struct Report<'a> {
     err: &'a mut dyn Write,
     unread: u64,
+    /// Those of them that are directories, and files of which a part was kept.
+    folders: u64,
+    parts: u64,
     unwritten: u64,
-    skipped: u64,
-    /// What is named, for a command that ends with a summary.
+    unsupported: u64,
+    /// What is named, for a command that ends with a list.
     kept: Option<Kept>,
+    /// How an export ended, for its last words.
+    ending: Option<Ending>,
 }
 
-/// What is not there comes before what was skipped, which is no error: neither
-/// the lines of a summary nor MAX_KEPT are used up by skipped entries first.
+/// What was lost comes before what is not supported, which is no error, and
+/// MAX_KEPT is not used up by that first.
 #[derive(Default)]
 struct Kept {
     lost: Group,
-    skipped: Group,
+    unsupported: Group,
     bytes: usize,
 }
 
@@ -66,7 +70,7 @@ impl Named {
 impl Kept {
     fn add_lost(&mut self, named: Named) {
         while self.bytes + named.bytes() > MAX_KEPT {
-            let Some(last) = self.skipped.entries.pop() else {
+            let Some(last) = self.unsupported.entries.pop() else {
                 break;
             };
             self.bytes -= last.bytes();
@@ -74,17 +78,17 @@ impl Kept {
         self.lost.add(named, &mut self.bytes);
     }
 
-    fn add_skipped(&mut self, named: Named) {
-        self.skipped.add(named, &mut self.bytes);
+    fn add_unsupported(&mut self, named: Named) {
+        self.unsupported.add(named, &mut self.bytes);
     }
 
     fn all(&self) -> usize {
-        self.lost.all + self.skipped.all
+        self.lost.all + self.unsupported.all
     }
 
     /// What is kept, in the order of the list.
     fn entries(&self) -> impl Iterator<Item = &Named> {
-        self.lost.entries.iter().chain(&self.skipped.entries)
+        self.lost.entries.iter().chain(&self.unsupported.entries)
     }
 
     /// The list, a line each, after @stopped, if the export did not come to
@@ -97,10 +101,10 @@ impl Kept {
         let more = self.all() - self.entries().count();
         if more != 0 {
             text += &format!(
-                "... and {more} more ({} not read or not written, {} skipped): \
+                "... and {more} more ({} not read or not written, {} not supported): \
                  this list ends at {MAX_KEPT} bytes\n",
                 self.lost.left_out(),
-                self.skipped.left_out()
+                self.unsupported.left_out()
             );
         }
         text
@@ -128,13 +132,16 @@ impl<'a> Report<'a> {
         Report {
             err,
             unread: 0,
+            folders: 0,
+            parts: 0,
             unwritten: 0,
-            skipped: 0,
+            unsupported: 0,
             kept: None,
+            ending: None,
         }
     }
 
-    /// Keep what is named from here on for summary().
+    /// Keep what is named from here on for ended().
     pub fn keep(&mut self) {
         self.kept = Some(Kept::default());
     }
@@ -150,6 +157,12 @@ impl<'a> Report<'a> {
         self.name("not read", self.unread, path, why, Kept::add_lost);
     }
 
+    /// @path of the image is damaged, and a part of it was kept.
+    pub fn unread_in_part(&mut self, path: &str, why: impl Display) {
+        self.parts += 1;
+        self.unread(path, why);
+    }
+
     /// @path of the image was not written to the host, or not whole.
     pub fn unwritten(&mut self, path: &str, why: impl Display) {
         self.unwritten += 1;
@@ -157,9 +170,15 @@ impl<'a> Report<'a> {
     }
 
     /// @path of the image is of a kind that is not exported: no error.
-    pub fn skipped(&mut self, path: &str, why: impl Display) {
-        self.skipped += 1;
-        self.name("skipped", self.skipped, path, why, Kept::add_skipped);
+    pub fn unsupported(&mut self, path: &str, why: impl Display) {
+        self.unsupported += 1;
+        self.name(
+            "not supported",
+            self.unsupported,
+            path,
+            why,
+            Kept::add_unsupported,
+        );
     }
 
     fn name(
@@ -190,57 +209,34 @@ impl<'a> Report<'a> {
         self.say(format_args!("{}: {path}: {}", e.what, e.why));
     }
 
-    /// All that was named since keep(), once more in one place: nobody reads
-    /// the whole output of a long export. If it is more than MAX_NAMED, all of
-    /// it goes to a file, which @write_list makes of its text. An export that
-    /// ended at the path @stopped has not named what comes after it: that is
-    /// said, there too.
-    pub fn summary(
+    /// An export came to its end, or to the path @stopped, with @copied files.
+    /// If something was lost, all that was named since keep() goes to a list,
+    /// which @write_list makes of its text; it gives the list's name.
+    pub fn ended(
         &mut self,
-        stopped: Option<&str>,
-        write_list: impl FnOnce(&str) -> Result<PathBuf>,
+        copied: u64,
+        rescue: bool,
+        stopped: Option<String>,
+        write_list: impl FnOnce(&str) -> Result<String>,
     ) {
-        let Some(kept) = self.kept.take() else {
-            return;
-        };
-        let stop = |path: &str| {
-            format!(
-                "the export stopped at {path}: neither it nor what comes after it was copied, \
-                 and what comes after it is not listed"
-            )
-        };
-        if let Some(path) = stopped {
-            self.say(format_args!("summary: {}", stop(&shorten(path.into()))));
-        }
-        let all = kept.all();
-        if all == 0 {
-            return;
-        }
-        self.say(match stopped {
-            Some(_) => format!("not copied, or not completely, before that: {all}"),
-            None => format!("summary: not copied, or not completely: {all}"),
+        let kept = self.kept.take().unwrap_or_default();
+        let list = (kept.lost.all != 0).then(|| {
+            let stop = stopped.as_ref().map(|path| {
+                format!("The export stopped at {path}: what comes after it is not listed.")
+            });
+            write_list(&kept.text(stop.as_deref())).map_err(|e| e.msg)
         });
-        for e in kept.entries().take(MAX_NAMED as usize) {
-            self.say_named(e);
-        }
-        if all <= MAX_NAMED as usize {
-            return;
-        }
-        let listed = kept.entries().count();
-        self.say(format_args!(
-            "... and {} more",
-            all - listed.min(MAX_NAMED as usize)
-        ));
-        match write_list(&kept.text(stopped.map(stop).as_deref())) {
-            Ok(file) => {
-                let first = if listed < all { "first " } else { "" };
-                self.say(format_args!(
-                    "the {first}{listed} of them are listed in {}",
-                    host_shown(&file)
-                ));
-            }
-            Err(why) => self.say(format_args!("the list of them could not be written: {why}")),
-        }
+        self.ending = Some(Ending {
+            copied,
+            unsupported: self.unsupported,
+            damaged: self.unread - self.folders,
+            parts: self.parts,
+            folders: self.folders,
+            unwritten: self.unwritten,
+            list,
+            stopped: stopped.map(shorten),
+            rescue,
+        });
     }
 
     /// Whether something of the image could not be read.
@@ -250,9 +246,10 @@ impl<'a> Report<'a> {
 
     /// What reading @path gave; an entry the image does not give is noted, for
     /// the command to go on with the next one. Any other error ends it.
-    pub fn past_unread(&mut self, path: &str, r: Result<()>) -> Result<()> {
+    pub fn past_unread(&mut self, path: &str, r: Result<()>, folder: bool) -> Result<()> {
         match r {
             Err(e) if e.class == Class::Read => {
+                self.folders += u64::from(folder);
                 match self.kept {
                     Some(_) => self.unread(path, format_args!("unreadable: {e}")),
                     None => self.unread(path, e),
@@ -271,36 +268,37 @@ impl<'a> Report<'a> {
         if damage.is_none() && torn {
             self.say(TORN);
         }
-        let mut errors = Vec::new();
-        if self.any_unread() {
-            errors.push(Error::new(
-                Class::Read,
-                format!(
+        let class = match &done {
+            Err(e) => Some(e.class),
+            Ok(()) if self.unwritten != 0 => Some(Class::HostIo),
+            Ok(()) if self.any_unread() || damage.is_some() => Some(Class::Read),
+            Ok(()) => None,
+        };
+        let known = damage.as_ref().is_some_and(Damage::of_the_image);
+        let damage = damage.map(|d| d.to_string());
+        let mut words = Vec::new();
+        if let Some(ending) = self.ending.take() {
+            words.extend(damage);
+            let why = done.err().map_or(String::new(), |e| e.msg);
+            words.push(ending.text(known, &why));
+        } else {
+            if self.any_unread() {
+                words.push(format!(
                     "not read, in all: {}. What is in an unreadable directory is not counted.",
                     self.unread
-                ),
-            ));
+                ));
+            }
+            words.extend(damage);
+            words.extend(done.err().map(|e| e.msg));
         }
-        if self.unwritten != 0 {
-            errors.push(Error::new(
-                Class::HostIo,
-                format!("not written, or not whole, in all: {}.", self.unwritten),
-            ));
-        }
-        if let Some(damage) = damage {
-            errors.push(Error::new(Class::Read, damage.to_string()));
-        }
-        let class = match &done {
-            Err(e) => e.class,
-            Ok(()) if self.unwritten != 0 => Class::HostIo,
-            Ok(()) => Class::Read,
+        let last = match class {
+            Some(_) => words.pop(),
+            None => None,
         };
-        errors.extend(done.err());
-        let last = errors.pop();
-        for e in errors {
-            self.say(e);
+        for w in words {
+            self.say(w);
         }
-        last.map_or(Ok(()), |e| Err(Error::new(class, e.msg)))
+        class.map_or(Ok(()), |c| Err(Error::new(c, last.unwrap_or_default())))
     }
 }
 
@@ -337,67 +335,69 @@ mod tests {
         assert!(said.starts_with("bcw: the image is damaged"));
     }
 
-    #[test]
-    fn the_damage_is_said_last_whichever_code_wins() {
+    /// An export's list, and all it said, that met what @met notes.
+    fn listed(met: impl FnOnce(&mut Report<'_>)) -> (String, String) {
         let mut err = Vec::new();
         let mut report = Report::new(&mut err);
+        report.keep();
+        met(&mut report);
+        let mut text = String::new();
+        report.ended(3, false, None, |t| {
+            text = t.into();
+            Ok("list".into())
+        });
+        report.end(Ok(()), None, false).unwrap_err();
+        (text, String::from_utf8(err).unwrap())
+    }
+
+    #[test]
+    fn r3_an_export_s_own_words_come_last_whichever_code_wins() {
+        let mut err = Vec::new();
+        let mut report = Report::new(&mut err);
+        report.keep();
         report.unwritten("/f", "refused");
+        report.ended(3, false, None, |_| Ok("list".into()));
         let e = report
             .end(Ok(()), Some(Damage::of_btrees(&["inodes"])), false)
             .unwrap_err();
         assert_eq!(e.class, Class::HostIo);
-        assert!(e.msg.starts_with("the image is damaged"));
+        assert_eq!(
+            e.msg,
+            "Export finished, but the image is damaged.\n  3 files copied\n  \
+             1 problem with writing to the target (list: list)\nSome files may be damaged."
+        );
         let said = String::from_utf8(err).unwrap();
-        assert!(said.ends_with("bcw: not written, or not whole, in all: 1.\n"));
+        assert!(said.ends_with("(Damaged: btrees: inodes)\n"));
     }
 
     #[test]
     fn a_list_past_its_size_says_where_it_ends() {
-        let mut err = Vec::new();
-        let mut report = Report::new(&mut err);
-        report.keep();
         let path = format!("/{}", "p".repeat(MAX_KEPT / 200));
-        for _ in 0..300 {
-            report.unread(&path, "EIO");
-        }
-        let mut text = String::new();
-        report.summary(None, |t| {
-            text = t.into();
-            Ok("list".into())
-        });
+        let (text, said) = listed(|report| (0..300).for_each(|_| report.unread(&path, "EIO")));
         let listed = text.lines().count() - 1;
         assert!((190..200).contains(&listed), "{listed}");
         assert!(text.len() <= MAX_KEPT + 100);
         let last = format!(
-            "... and {0} more ({0} not read or not written, 0 skipped): \
+            "... and {0} more ({0} not read or not written, 0 not supported): \
              this list ends at 16777216 bytes",
             300 - listed
         );
         assert_eq!(text.lines().last(), Some(last.as_str()));
-        let said = String::from_utf8(err).unwrap();
-        let last = format!("bcw: the first {listed} of them are listed in list\n");
-        assert!(said.ends_with(&last));
-        assert!(said.len() < 250 * 1200, "{}", said.len());
+        assert!(said.len() < 150 * 1200, "{}", said.len());
     }
 
     #[test]
-    fn what_was_skipped_takes_no_place_in_the_list_from_what_was_lost() {
-        let mut err = Vec::new();
-        let mut report = Report::new(&mut err);
-        report.keep();
+    fn what_is_not_supported_takes_no_place_in_the_list_from_what_was_lost() {
         let path = |of: &str| format!("/{of}{}", "p".repeat(MAX_KEPT / 200));
-        for _ in 0..300 {
-            report.skipped(&path("link"), "a symlink");
-        }
-        for _ in 0..50 {
-            report.unread(&path("lost"), "EIO");
-            report.unwritten(&path("lost"), "refused");
-        }
-        report.skipped("/short", "a symlink");
-        let mut text = String::new();
-        report.summary(None, |t| {
-            text = t.into();
-            Ok("list".into())
+        let (text, _) = listed(|report| {
+            for _ in 0..300 {
+                report.unsupported(&path("link"), "a symlink");
+            }
+            for _ in 0..50 {
+                report.unread(&path("lost"), "EIO");
+                report.unwritten(&path("lost"), "refused");
+            }
+            report.unsupported("/short", "a symlink");
         });
         let kinds: Vec<_> = text
             .lines()
@@ -405,19 +405,20 @@ mod tests {
             .collect();
         let lost = ["not read", "not written"].repeat(50);
         assert_eq!(kinds[..100], lost);
-        let skipped = kinds.len() - 101;
-        assert!((90..100).contains(&skipped), "{skipped}");
-        assert!(kinds[100..100 + skipped].iter().all(|k| *k == "skipped"));
+        let links = kinds.len() - 101;
+        assert!((90..100).contains(&links), "{links}");
+        assert!(
+            kinds[100..100 + links]
+                .iter()
+                .all(|k| *k == "not supported")
+        );
         assert!(text.len() <= MAX_KEPT + 200);
         let last = format!(
-            "... and {0} more (0 not read or not written, {0} skipped): \
+            "... and {0} more (0 not read or not written, {0} not supported): \
              this list ends at 16777216 bytes",
-            301 - skipped
+            301 - links
         );
         assert_eq!(text.lines().last(), Some(last.as_str()));
-        let said = String::from_utf8(err).unwrap();
-        let summary = said.split_once("bcw: summary: ").unwrap().1;
-        assert!(!summary.contains("bcw: skipped: "));
     }
 
     #[test]
@@ -451,7 +452,7 @@ mod tests {
         let mut err = Vec::new();
         let mut report = Report::new(&mut err);
         let full = || Err(Error::new(Class::HostIo, "standard output: full"));
-        assert_eq!(report.past_unread("/f", full()), full());
+        assert_eq!(report.past_unread("/f", full(), false), full());
         assert_eq!(report.end(Ok(()), None, false), Ok(()));
         assert!(err.is_empty());
     }

@@ -4,6 +4,7 @@
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
 use crate::damage::{Damage, Watch, missing_devices};
+use crate::doubt::{Doubt, Extent, Extents, Said};
 use crate::walk::{File, Tree, host_shown};
 use crate::{host, unlock};
 use bcachefs_kernel::btree::bkey::{BkeySC, BkeyV, POS_MIN, pos};
@@ -11,7 +12,7 @@ use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
 use bcachefs_kernel::data::reflink_format::ReflinkP;
 use bcachefs_kernel::data::{
-    extents::{Allocation, ReadFlags},
+    extents::{Allocation, BkeyVExtents, ReadFlags},
     ptrs::{BkeyVPtrs, Ptrs},
     read::{self, Rbio},
 };
@@ -43,9 +44,6 @@ use std::sync::Once;
 
 /// The most one read asks for: as upstream's tools.
 const MAX_IO: u64 = 1 << 20;
-
-/// How far apart a part of a file is cut whose extents cannot be read.
-const UNKNOWN_STEP: usize = 64 << 10;
 
 /// The longest symlink target Linux writes (PATH_MAX): a symlink inode
 /// claiming more is damaged, and is not read into memory whole.
@@ -442,29 +440,25 @@ impl Tree for Image {
     }
 
     /// The ends of its extents, as `fs/` checks one that has a checksum or is
-    /// compressed whole; every block of one that is neither. If the extents
-    /// cannot be read, some steps, to come near the end of the damaged node.
-    fn cuts(&self, (inum, _): File<'_>, range: Range<u64>) -> Vec<u64> {
+    /// compressed whole; every block of one that is neither.
+    fn cuts(&self, (inum, _): File<'_>, range: Range<u64>) -> Option<Vec<u64>> {
         let mut cuts = Vec::new();
-        if self.extent_ends(inum, &range, &mut cuts).is_err() {
-            cuts.extend(range.step_by(UNKNOWN_STEP));
-        }
+        self.extent_ends(inum, &range, &mut cuts).ok()?;
         cuts.retain(|c| c % self.block() == 0);
-        cuts
+        Some(cuts)
     }
 
-    /// As fsck's count_inode_sectors() counts, and only of an image that is known
-    /// to be damaged: a count alone can be wrong with all data there.
-    fn miscounted(&self, (inum, bi): File<'_>) -> Option<(u64, u64)> {
-        if bi.flag(InodeFlags::i_sectors_dirty) {
-            return None;
-        }
-        let trans = bcachefs_kernel::btree_trans!(self.fs());
+    /// Only of an image that is known to be damaged: on another a count can be
+    /// wrong with all data there.
+    fn doubt(&self, (inum, bi): File<'_>) -> Option<Doubt> {
+        let fs = self.fs();
+        let file_end = bi.bi_size.checked_next_multiple_of(self.block());
+        let mut extents = Extents::of_a_file_to(file_end.unwrap_or(u64::MAX) >> 9);
+        let trans = bcachefs_kernel::btree_trans!(fs);
         let (start, flags) = (pos(inum.inum, 0), BtreeIterFlags::TRIM);
         let mut iter = BtreeIter::new(&trans, Btree::extents, start, flags);
         let end = pos(inum.inum, u64::MAX);
-        let mut found = 0u64;
-        let mut upto = 0;
+        let encoded = |k: BkeySC<'_, Ptrs>| k.ptrs_decoded(fs).any(|d| d.p.crc.is_encoded());
         subvolume::for_each_in_subvolume_max(
             &trans,
             &mut iter,
@@ -472,10 +466,13 @@ impl Tree for Image {
             inum.subvol,
             flags,
             |_, _, k| {
-                // a key can come again, after a restart
-                if k.arm::<Allocation>().is_some() && k.k.p.offset > upto {
-                    found = found.saturating_add(k.k.size.into());
-                    upto = k.k.p.offset;
+                if k.arm::<Allocation>().is_some() {
+                    extents.add(&Extent {
+                        start: k.k.start_offset(),
+                        end: k.k.p.offset,
+                        reserved: k.extent_is_reservation(fs),
+                        encoded: k.arm::<Ptrs>().is_some_and(encoded),
+                    });
                 }
                 Ok(())
             },
@@ -483,8 +480,12 @@ impl Tree for Image {
         .ok()?;
         drop(iter);
         drop(trans);
-        (found != bi.bi_sectors && self.damaged())
-            .then(|| (bi.bi_sectors.saturating_mul(512), found.saturating_mul(512)))
+        let said = Said {
+            sectors: bi.bi_sectors,
+            sectors_dirty: bi.flag(InodeFlags::i_sectors_dirty),
+            size_dirty: bi.flag(InodeFlags::i_size_dirty),
+        };
+        extents.doubt(&said).filter(|_| self.damaged())
     }
 
     /// A symlink's target: its data up to the first NUL, as fusemount's

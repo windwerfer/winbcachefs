@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-22 · **Change:** minor (G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-23 · **Change:** minor (G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -174,12 +174,12 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   damaged image (G7), 7 name Windows cannot hold. `export` checks every name first and writes nothing if one cannot be held
   (no mangling until the phase 2 mapping, G8); symlinks and special files are skipped, each said
   on stderr. Corpus results: [test-images](contracts/test-images.md), G6.
-- **Rescue (2026-12-22):** an entry that cannot be read (its inode, a directory, a symlink's target, a file's data)
+- **Rescue (2026-12-22, 2026-12-23):** an entry that cannot be read (its inode, a directory, a symlink's target, a file's data)
   no longer ends `list` or `export`: it is named on stderr (`bcw: not read: PATH: why`, at most 100 lines), all of them
-  are counted at the end, and the exit code is 6. `export` ends with a summary: what was not copied, or not completely,
-  once more with its reason, first what could not be read or written, then the symlinks and special files; more than 100
-  go to `bcw-not-copied.txt` in the target folder, each with its kind (`not read`, `not written`, `skipped`), under a name
-  that no entry of the image has there; then the counts and the damage. An export that stopped early says so in both, with the path. An error of
+  are counted at the end, and the exit code is 6. `export` ends in a few lines with numbers (owner, 2026-12-23): files copied,
+  damaged files skipped or saved in part, and if the image is known to be damaged that other files may be too. All that was lost
+  is in `bcw-skipped.txt` in the target folder, each with its kind (`not read`, `not written`, then `not supported`: symlinks and
+  special files) and reason, under a name that no entry of the image has there. An export that stopped early says so in both, with the path. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
   cannot hold still stops the export whole. If the image is damaged or something of it unread, a file that claims more
@@ -198,9 +198,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
     is longer than the target takes. Between the look whether a name is free and the rename, another program can take it,
     and its file is then overwritten: std has no rename that refuses.
   - Errors at closing a file are not seen (a network drive may report a failed write only there): `File`'s drop ignores them.
-  - The files a full disk or a file that is there already left out are not named: summary and list say at which path the
+  - The files a full disk or a file that is there already left out are not named: the end and the list say at which path the
     export stopped and that what comes after it is not listed. On a full disk the list itself often cannot be written, which
-    is said; the summary's 100 lines are then all there is. A killed `bcw` gives no summary.
+    is said; the 100 lines on stderr are then all there is. A killed `bcw` gives neither. A damaged file whose size has no room
+    is skipped, but only if something else shows that it is damaged: a size alone that is wrong still ends the export.
+  - `--rescue` into the folder of the export before stops at the first file that is there already; it needs an empty one.
   - `export` keeps every path in memory twice before it writes. 1200 nested directories with names of 250 bytes took
     399 MB, growing with the square of the depth; since the walk ends at 32,767 UTF-16 units, Windows' own limit (the
     directory is named as not read), the same image takes 19 MB. Many entries in one deep directory still cost up to
@@ -345,6 +347,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   its checksum, and drops all older entries. If that newest entry is then left out as torn, the one before it may
   need some of them: on an unclean image with the flushed entries 22 (from 21 on) and 24 (from 23 on), one byte of 24's
   checksum changed, nothing was left to replay, though 21 and 22 were whole. `bcw` says that the image is damaged.
+  **A wrong file under its own name, exit 6 (2026-12-23, cannot be closed here):** on an image known to be damaged `export` calls a
+  file damaged if its extents do not add up to what its inode counts, lie past its end, or have a checksum though marked as never
+  written. Some damage passes all three: an older extent of the same length that shows through from a snapshot, a size that got
+  larger, an extent without a checksum marked as never written, any of it behind a shared (reflinked) extent. So the end of
+  such an export says that other files may be damaged too, and so do the usage text and the README.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
   show the gap (on `unclean` 164 of 218 lines, no note); a crafted image without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a

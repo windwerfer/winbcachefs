@@ -240,3 +240,11 @@ Entry shape:
   the image itself is known to be damaged. On another image the count proves nothing (`fsck` has a repair of its own for
   it), and refusing whole files for it would be worse. The price: a file with a harmless wrong count on a damaged image is
   called damaged; `--rescue` still copies all of it.
+- 2026-12-23, session rescue (review, and the owner's wording of the end of an export): supersedes the entries of 2026-12-22 on the
+  summary. The end has numbers, no names; `bcw-skipped.txt` is written whenever something was lost. Folders that cannot be read in full and
+  what the target refused have lines of their own, as neither is a damaged file. "Some files may be damaged." stands where none was skipped.
+  The bytes missing over all files are no longer summed: each file's are in the list. A part is named without its folder.
+- 2026-12-23, session rescue: a file whose extents are in doubt keeps everything that was read, as `NAME.incomplete`; only a file of which no
+  byte could be read is skipped by `--rescue`. A doubt says "up to", and that what was read may be wrong or at a wrong place.
+- 2026-12-23, session rescue: an extent marked as never written but with a checksum or compressed counts as damage: only fallocate
+  makes such extents, and never with a checksum. Used, as the count, only on an image known to be damaged.
