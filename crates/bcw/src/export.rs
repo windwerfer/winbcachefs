@@ -717,12 +717,20 @@ mod tests {
             .file("bad/early", b"1")
             .cut_dir("bad")
             .dir("good")
-            .file("good/f", b"2");
+            .file("good/f", b"2")
+            .loop_to("good/up", "good");
         let (code, said) = exported(&img, &to);
         assert_eq!(code, 6, "{said}");
         assert_eq!(
             to.holds(),
-            ["bad/", "bad/early", "bcw-skipped.txt", "good/", "good/f"]
+            [
+                "bad/",
+                "bad/early",
+                "bcw-skipped.txt",
+                "good/",
+                "good/f",
+                "good/up/"
+            ]
         );
         assert!(
             said.starts_with("bcw: not read: /a: unreadable: inode 1:"),
@@ -731,7 +739,7 @@ mod tests {
         assert!(said.contains("\nbcw: not read: /bad: unreadable: reading a directory: EIO\n"));
         assert!(said.contains(
             "\n  1 damaged file skipped\n  \
-             1 folder that may hold more files than were found\n  (list: bcw-skipped.txt)\n"
+             2 folders that may hold more files than were found\n  (list: bcw-skipped.txt)\n"
         ));
     }
 
@@ -1072,6 +1080,22 @@ mod tests {
             2 * PIECE,
             3 * PIECE
         )));
+    }
+
+    #[test]
+    fn r7_a_rescue_leaves_the_file_there_that_has_the_name_of_a_bad_one() {
+        let to = Scratch::new("only-there");
+        std::fs::create_dir(&to.0).unwrap();
+        std::fs::write(to.0.join("f"), b"mine").unwrap();
+        let img = TestTree::new().file_bad("f", &data(3 * PIECE), 512, &[3]);
+        let how = How {
+            all: false,
+            ..RESCUE
+        };
+        let (code, said) = ended(|report| export(&img, &create, &[], &to.0, how, report));
+        assert_eq!(code, 6, "{said}");
+        assert_eq!(to.holds(), ["bcw-skipped.txt", "f", "f.incomplete"]);
+        assert_eq!(to.read("f"), b"mine");
     }
 
     #[test]

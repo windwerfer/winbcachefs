@@ -372,6 +372,13 @@ class Lost(unittest.TestCase):
             got = answer(6, files=files, err=not_read(b"a") + line)
             self.assertEqual(corpus.lost_wanted(got, whole, "extents", corpus.KEY, 6), right, files)
 
+    def test_no_file_is_trusted_whose_node_has_a_wrong_checksum(self):
+        whole = answer(0, files={b"a": "1", b"b": "2"})
+        for files, right in (({corpus.SKIPPED: "9"}, True), ({b"b": "2", corpus.SKIPPED: "9"}, False)):
+            err = not_read(b"a", b"b") + b"  (list: bcw-skipped.txt)\n" + damaged_line(b"btrees: inodes")
+            got = answer(6, files=files, err=err)
+            self.assertEqual(corpus.lost_wanted(got, whole, "inodes", corpus.CHECKSUM, 6), right, files)
+
     def test_where_the_snapshots_are(self):
         self.assertEqual(corpus.subvolume_roots("snapshots"),
                          [b"snaps/s1", b"snaps/s2", b"vol", b"vol/x/nested-snap", b"snaps/s3"])
@@ -798,22 +805,24 @@ class Above(unittest.TestCase):
         def read(args, imgs, key=b"", timeout=600, **places):
             return whole if imgs[0].endswith("a.img") else damaged
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), \
-                mock.patch.object(corpus.damage, "break_above", lambda *a: found):
+                mock.patch.object(corpus.damage, "break_above", lambda *a, **kw: found), \
+                mock.patch.object(corpus.damage, "break_later_leaves", lambda *a, **kw: found):
             img = os.path.join(d, "a.img")
             with open(img, "wb") as f:
                 f.write(b"x")
             good = corpus.check_above(t, img, corpus.Programs(None, read, read, False), d)
-        self.assertEqual((t.checks, good), (24, not t.failures))
+        self.assertEqual((t.checks, good), (28, not t.failures))
         return len(t.failures)
 
     def test_nothing_below_is_trusted(self):
         self.assertEqual(self.check(answer(6, err=not_read(b"a"))), 0)
-        self.assertEqual(self.check(answer(6, err=not_read(b"a")), found=0), 24)
-        self.assertEqual(self.check(answer(6)), 24)
+        self.assertEqual(self.check(answer(6, err=not_read(b"a")), found=0), 28)
+        self.assertEqual(self.check(answer(6)), 28)
         self.assertEqual(self.check(answer(6, err=b"bcw: x\nbcw: /: EIO\n")), 0)
-        self.assertEqual(self.check(answer(6, err=b"bcw: /: EIO\nbcw: Export finished.\n")), 24)
-        self.assertEqual(self.check(answer(6, err=not_read(b"a"), files={b"a": "2"})), 24)
-        self.assertEqual(self.check(answer(134, err=not_read(b"a"))), 24)
+        self.assertEqual(self.check(answer(6, err=b"bcw: /: EIO\nbcw: Export finished.\n")), 28)
+        self.assertEqual(self.check(answer(6, err=not_read(b"a"), files={b"a": "2"})), 28)
+        self.assertEqual(self.check(answer(134, err=not_read(b"a"))), 28)
+        self.assertEqual(self.check(answer(6, files={b"a": "1"})), 28)
 
 
 class Losses(unittest.TestCase):

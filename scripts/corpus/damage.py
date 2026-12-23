@@ -22,6 +22,7 @@ SET_U64S, SET_KEYS = 22, 24  # in a set of keys: how long they are; the first on
 SECTORS_DIRTY = 1 << 6  # an inode's flag: its count of sectors is not to be believed
 INODES, DIRENTS, DT_REG = 1, 2, 8  # btrees; a dirent's type, which its inode number is before and its name after
 KEY_TYPE, KEY_OFFSET, KEY_VALUE, DIRENT = 2, 24, 40, 10  # in an unpacked key; the type of a dirent's
+MIN_KEY, MAX_KEY = 32, 52  # of a node: snapshot, offset and inode number, 4, 8 and 8 bytes
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
 
 
@@ -155,6 +156,16 @@ def extents(listing, size):
     if len(found) != 1:
         raise ValueError("%d files end where one of %d bytes does" % (len(found), size))
     return found[0]
+
+
+def break_later_leaves(image, number):
+    """The checksum made wrong of every leaf of btree @number that begins and ends within the keys of one inode number, so
+    that it is not the first leaf with any of them; how many."""
+    found = [node for node in nodes(image, number) if not struct.unpack_from("<Q", image, node + 24)[0] >> 4 & 0xf
+             and struct.unpack_from("<Q", image, node + MIN_KEY + 12) == struct.unpack_from("<Q", image, node + MAX_KEY + 12)]
+    for node in found:
+        image[node] ^= 1
+    return len(found)
 
 
 def change_fields(image, kind, change):

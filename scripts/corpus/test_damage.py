@@ -7,6 +7,7 @@ usage: python3 -I scripts/corpus/test_damage.py
 """
 
 import contextlib
+import dataclasses
 import io
 import os
 import struct
@@ -120,6 +121,15 @@ class Btrees(unittest.TestCase):
         for text in (listing + extent(3, 8, 8, b"none", 9, 0), b""):
             with self.assertRaisesRegex(ValueError, "files end where"):
                 damage.extents(text, 4096)
+
+    def test_only_leaves_within_one_inode_number_are_changed(self):
+        for level, first, last, want in ((0, 7, 7, 1), (0, 6, 7, 0), (1, 7, 7, 0)):
+            image = btree_image()
+            image[8192 + 24] |= level << 4
+            struct.pack_into("<IQQIQQ", image, 8192 + damage.MIN_KEY, 1, 2, first, 3, 4, last)
+            before = bytes(image)
+            self.assertEqual(damage.break_later_leaves(image, 2), want)
+            self.assertEqual([i for i, (a, b) in enumerate(zip(before, image)) if a != b], [8192] * want)
 
     def test_only_nodes_above_the_leaves_are_changed(self):
         for keys, at in ((False, 8192), (True, 8192 + 1024 + 16 + damage.SET_KEYS)):
@@ -291,6 +301,8 @@ def good_reader(args, imgs, key=b"", timeout=600, **places):
     with open(imgs[0], "rb") as f:
         image = f.read()
     whole = {e.seq: e for e in damage.entries(image)}
+    if args == corpus.EXPORT:
+        return corpus.Answer(6, b"", DAMAGED, corpus.sha(b""), {corpus.SKIPPED: "1"})
     if 13 not in whole:
         return reply(0, OLDER, TORN)
     return reply(0, WHOLE) if set(range(whole[13].last_seq, 13)) <= set(whole) else reply(6, WHOLE, DAMAGED)
@@ -307,7 +319,7 @@ class CheckJournal(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
         self.assertEqual(out.getvalue(), "lost-journal   %s\n" % ("ok" if good else "FAIL"))
-        self.assertEqual(t.checks, 10)
+        self.assertEqual(t.checks, 12)
         return good, t.failures
 
     def test_a_reader_that_notices(self):
@@ -317,7 +329,7 @@ class CheckJournal(unittest.TestCase):
         """What is said of a bcw.exe, then of a native bcw, that answers @now where a good one answers @was."""
         def reader(args, imgs, *a, **kw):
             got = good_reader(args, imgs)
-            return now if (got.returncode, got.stderr) == was else got
+            return now if args == corpus.LIST and (got.returncode, got.stderr) == was else got
         said = []
         for kw in ({"windows": reader}, {"native": reader}):
             good, failures = self.check(**kw)
@@ -343,6 +355,16 @@ class CheckJournal(unittest.TestCase):
             self.assertEqual(len(failures), 2 * len(wants), failures)
             for f, start in zip(failures, [w % who for who in ("bcw.exe", "native") for w in wants]):
                 self.assertTrue(f.startswith(start), f)
+
+    def test_no_file_is_trusted_after_a_damaged_entry_was_replayed(self):
+        for files in ({b"a": "1", corpus.SKIPPED: "1"}, {}):
+            def reader(args, imgs, *a, **kw):
+                got = good_reader(args, imgs)
+                return got if args == corpus.LIST else dataclasses.replace(got, files=files)
+            good, failures = self.check(native=reader)
+            self.assertFalse(good)
+            self.assertEqual([f.split(" and no file")[0] for f in failures],
+                             ["journal: a replayed entry wrong: export: native: exit 6, want 6"])
 
     def test_the_state_before(self):
         def before(text, names=(b"b",), others=0):

@@ -219,6 +219,8 @@ LOST = [
     *(("extents", 0, KEY, args, Exit.READ) for args in (EXPORT, RESCUE)),
     ("inodes", 1, MARK, LIST, Exit.READ),
     ("extents", 0, MARK, EXPORT, Exit.READ),  # every healthy file under its own name
+    *((btree, number, CHECKSUM, EXPORT, Exit.READ)
+      for btree, number in (("extents", 0), ("inodes", 1), ("dirents", 2), ("subvolumes", 8))),
     *(("accounting", 20, CHECKSUM, args, 0) for args in (LIST, EXPORT, SUBVOLUMES)),
 ]
 LOST_LINE = (rb"(?m)^bcw: the image is damaged: files may be missing or wrong\. .*\n"
@@ -758,6 +760,8 @@ def lost_wanted(a, base, btree, what, code, roots=()):
     got, whole = answered(a), answered(base)
     if a.returncode != code or said != (code != 0):
         return False
+    if what == CHECKSUM and code and set(a.files) & set(base.files):
+        return False  # each btree is one node here: nothing is to be trusted
     if a.files and what != MARK and code:
         return not untrue(a, base) and any(named(a, p) for p in (b"", *base.files))
     if what in (CHECKSUM, MARK):
@@ -888,6 +892,11 @@ def check_journal(t, img, p, scratch):
         with open(copy, "wb") as f:
             f.write(data)
         w, n, _ = run_both(LIST, [copy], copy, p)
+        if code:  # what was replayed can be anywhere
+            for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [copy], copy, p)):
+                good &= t.check(a.returncode == code and list(a.files) == [SKIPPED],
+                                "journal: %s wrong: export: %s: exit %d, want %d and no file: %s"
+                                % (what, who, a.returncode, code, sorted(a.files)[:3]))
         for who, a in (("bcw.exe", w), ("native", n)):
             damaged, torn = (re.search(x, a.stderr) is not None for x in (LOST_LINE % rb".*", TORN_LINE))
             wanted = damaged == (code != 0) and torn == (line == TORN_LINE) and (
@@ -1186,26 +1195,28 @@ def check_counts(t, img, p, scratch):
 
 
 def check_above(t, img, p, scratch):
-    """Copies of the image @img, whose btrees have more than one level, with the nodes above the leaves damaged: what lies
-    below them is not to be trusted, and finding that out must not end bcw."""
+    """Copies of the image @img, whose btrees have more than one level and nearly all files in one directory, with the nodes
+    above the leaves damaged, or the leaves with that directory's names but for the first: no file is to be trusted, and
+    finding that out must not end bcw."""
     with open(img, "rb") as f:
         whole = f.read()
     good, copy = True, os.path.join(scratch, "above.img")
     base = p.native(EXPORT, [img], out=copy + ".base")
-    for btree, number in (("extents", 0), ("inodes", 1), ("dirents", 2)):
-        for keys in (False, True):
-            data = bytearray(whole)
-            changed = damage.break_above(data, number, keys)
-            with open(copy, "wb") as f:
-                f.write(data)
-            for args in (EXPORT, RESCUE):
-                for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
-                    wrong = untrue(a, base)
-                    good &= t.check(changed > 0 and a.returncode == Exit.READ and not wrong,
-                                    "above the leaves: %s's %s: %s: %s: exit %d, want %d; %d nodes changed; %d files wrong or "
-                                    "missing without a word: %s: %s" % (btree, KEY if keys else CHECKSUM, asked(args), who,
-                                                                        a.returncode, Exit.READ, changed, len(wrong),
-                                                                        wrong[:3], a.stderr[-300:]))
+    above = [("%s above the leaves" % btree, functools.partial(damage.break_above, number=number, keys=keys), keys)
+             for btree, number in (("extents", 0), ("inodes", 1), ("dirents", 2)) for keys in (False, True)]
+    later = ("dirents in later leaves", functools.partial(damage.break_later_leaves, number=2), False)
+    for place, change, keys in (*above, later):
+        data = bytearray(whole)
+        changed = change(data)
+        with open(copy, "wb") as f:
+            f.write(data)
+        for args in (EXPORT, RESCUE):
+            for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+                wrong = untrue(a, base) or sorted(set(a.files) & set(base.files))
+                good &= t.check(changed > 0 and a.returncode == Exit.READ and not wrong,
+                                "%s: %s: %s: %s: exit %d, want %d; %d nodes changed; %d files wrong, trusted or missing "
+                                "without a word: %s: %s" % (place, KEY if keys else CHECKSUM, asked(args), who, a.returncode,
+                                                            Exit.READ, changed, len(wrong), wrong[:3], a.stderr[-300:]))
     print("%-14s %s" % ("above-leaves", ok(good)))
     return good
 
