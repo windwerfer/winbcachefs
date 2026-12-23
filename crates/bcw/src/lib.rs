@@ -101,8 +101,13 @@ fn dispatch(c: Command, out: &mut dyn Write, err: &mut dyn Write) -> Result<()> 
             path,
             max_output,
             rescue,
+            all,
         } => reading(&source, err, |img, report| {
-            let how = How { max_output, rescue };
+            let how = How {
+                max_output,
+                rescue,
+                all,
+            };
             export(img, &create, &path, &dir, how, report)
         }),
         Command::Subvolumes { source } => reading(&source, err, |img, _| {

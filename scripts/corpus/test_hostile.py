@@ -296,7 +296,7 @@ class HostileOne(unittest.TestCase):
         self.wrong.append(4096)
         self.assertEqual(self.one(4096), ("wrong", "wrong answer: list -R: 1 lines missing, first b'f 0644 1 1.5 b' | "
                                                    "export: 1 files missing, first b'b' | "
-                                                   "export --rescue: 1 files missing, first b'b'"))
+                                                   "export --rescue --all: 1 files missing, first b'b'"))
         self.assertEqual([c[0] for c in self.calls], ["list", "export", "export", "subvolumes"])
 
     def test_less_read_with_an_error_is_clean(self):
@@ -309,7 +309,7 @@ class HostileOne(unittest.TestCase):
         self.wrong.append(4096)
         self.code = corpus.Exit.READ
         said = "exit 6: 1 files wrong or missing without a word, first b'b'"
-        self.assertEqual(self.one(4096), ("wrong", "wrong answer: export: %s | export --rescue: %s" % (said, said)))
+        self.assertEqual(self.one(4096), ("wrong", "wrong answer: export: %s | export --rescue --all: %s" % (said, said)))
         with mock.patch.object(corpus, "says_unread", lambda text, path: path == b"b"):
             self.assertEqual(self.one(4096), ("clean", None))
 
@@ -474,7 +474,7 @@ class CmdHostile(unittest.TestCase):
         self.hostile(healthy=True, subset=True)
         state = os.path.join(self.work, "hostile-state.jsonl")
         with open(state) as f:
-            old = f.read().replace(' answers rescue strict"', '"')
+            old = f.read().replace(' answers rescue strict all"', '"')
         with open(state, "w") as f:
             f.write(old)
         self.calls.clear()

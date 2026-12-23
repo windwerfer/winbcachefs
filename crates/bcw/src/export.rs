@@ -2,6 +2,7 @@
 //! `export`: the tree below a directory of the image, written to the host.
 
 use crate::doubt::{Evidence, Verdict};
+use crate::ending::Good;
 use crate::report::Report;
 use crate::rescue::{Stepped, salvage};
 use crate::walk::{Entry, Tree, below, host_shown, kind, of, pieces, resolve, shown, walk};
@@ -64,8 +65,18 @@ fn host_path(root: &Path, rel: &[u8]) -> Result<PathBuf> {
 pub struct How {
     /// The most to write, in bytes.
     pub max_output: u64,
-    /// Of a damaged file, keep what can be read.
+    /// Save what can be read of the files not known to be good, and leave out the
+    /// others, which an export before gave.
     pub rescue: bool,
+    /// Those too.
+    pub all: bool,
+}
+
+impl How {
+    /// Whether the good files are wanted.
+    fn good(&self) -> bool {
+        !self.rescue || self.all
+    }
 }
 
 /// The tree below @path, into @dir. Every name is checked before anything is
@@ -139,7 +150,7 @@ pub fn export(
         how,
         names,
         doubted,
-        files: 0,
+        files: Good::default(),
     };
     let mut stopped = None;
     let done = plan.iter().try_for_each(|e| {
@@ -355,6 +366,8 @@ enum Failed {
     Bad(Verdict, bool, String),
     /// The host does not take it.
     Host(io::Error),
+    /// It is good, and good files are not wanted.
+    LeftOut,
     /// It is whole, but under the name of a part, this one.
     Unnamed(io::Error, PathBuf),
 }
@@ -369,7 +382,7 @@ struct Export<'a> {
     names: HashSet<String>,
     /// The directories whose names cannot be trusted, and all below them.
     doubted: HashSet<Vec<u8>>,
-    files: u64,
+    files: Good,
 }
 
 impl Export<'_> {
@@ -379,11 +392,19 @@ impl Export<'_> {
         let written = match e.kind {
             Kind::Dir => {
                 self.names_of(e, report);
-                std::fs::create_dir(&to)
+                // else only what a file needs is made
+                match self.how.good() {
+                    true => std::fs::create_dir(&to),
+                    false => Ok(()),
+                }
             }
             Kind::File => match self.file(e, &to, report) {
                 Ok(()) => {
-                    self.files += 1;
+                    self.files.copied += 1;
+                    Ok(())
+                }
+                Err(Failed::LeftOut) => {
+                    self.files.left_out += 1;
                     Ok(())
                 }
                 Err(Failed::Host(e)) => Err(e),
@@ -407,6 +428,9 @@ impl Export<'_> {
                 let mut lost = Lost::default();
                 if let Some(verdict) = self.suspect(e, &mut lost) {
                     report.bad_file(&below(self.at, &e.path), verdict, false, lost.skipped());
+                    return Ok(());
+                }
+                if !self.how.good() {
                     return Ok(());
                 }
                 report.unsupported(
@@ -484,6 +508,7 @@ impl Export<'_> {
             };
             self.suspect(e, &mut lost);
             match lost.any() {
+                false if !self.how.good() => return Err(Failed::LeftOut),
                 false => {
                     let out = (self.create)(to).map_err(Failed::Host)?;
                     let f = written(out, |out| out.write(&data));
@@ -495,10 +520,26 @@ impl Export<'_> {
                 true => {}
             }
         }
+        if !self.how.good() {
+            if !self.to_rescue(e).map_err(Failed::Host)? {
+                return Err(Failed::LeftOut);
+            }
+            let dir = to.parent().unwrap_or(self.dir);
+            std::fs::create_dir_all(dir).map_err(Failed::Host)?;
+        }
         match self.part_file(e, to).map_err(Failed::Host)? {
             Some((at, out)) => self.in_pieces(e, to, (at, out), report),
             None => self.at_once(e, to, report),
         }
+    }
+
+    /// Whether @e is not known to be good. Read only if nothing else says so.
+    fn to_rescue(&self, e: &Entry) -> io::Result<bool> {
+        let mut lost = Lost::default();
+        if self.suspect(e, &mut lost).is_none() {
+            self.copy(e, false, &mut lost, &mut Nowhere)?;
+        }
+        Ok(lost.any())
     }
 
     /// The file @e to @out, the new file at @at, which gets the name @to if
@@ -680,7 +721,10 @@ impl Export<'_> {
     /// image has. None if there can be none, as when @to's is as long as a name
     /// can be. An error if @to is taken, before all of @e is read for nothing.
     fn part_file(&self, e: &Entry, to: &Path) -> io::Result<Option<(Place, Box<dyn Out>)>> {
-        free(to)?;
+        // the good file of an export before does no harm: @to is not made
+        if self.how.good() {
+            free(to)?;
+        }
         for place in self.places(e, to, Verdict::Damaged) {
             match (self.create)(&place.path) {
                 Ok(out) => return Ok(Some((place, out))),
@@ -797,9 +841,11 @@ mod tests {
     const WHOLE: How = How {
         max_output: u64::MAX,
         rescue: false,
+        all: false,
     };
     const RESCUE: How = How {
         rescue: true,
+        all: true,
         ..WHOLE
     };
 
@@ -1257,6 +1303,79 @@ mod tests {
     }
 
     #[test]
+    fn r4_r7_a_rescue_goes_into_the_folder_of_the_export_before() {
+        const ONLY: How = How {
+            all: false,
+            ..RESCUE
+        };
+        let large = data(3 * PIECE);
+        let img = TestTree::new()
+            .file("a", b"1")
+            .file_cut("b", b"two", 0)
+            .bad_symlink("l")
+            .dir("d")
+            .file("d/good", &large)
+            .file_bad("d/bad", &large, 512, &[3])
+            .file_cut("d/none", &large, 0)
+            .file("d/maybe.x", b"2")
+            .unverified("d/maybe.x")
+            .dir("e")
+            .file("e/good", b"1");
+        for before in [0, 1, 2] {
+            let to = Scratch::new("only");
+            if before > 0 {
+                exported(&img, &to);
+            }
+            let rescue = || ended(|report| export(&img, &create, &[], &to.0, ONLY, report));
+            if before == 2 {
+                rescue();
+            }
+            let held = to.holds();
+            let (code, said) = rescue();
+            assert_eq!(code, 6, "{said}");
+            let mut new = to.holds();
+            new.retain(|p| !held.contains(p));
+            let want: &[&str] = match before {
+                0 => &[
+                    "bcw-skipped.txt",
+                    "d/",
+                    "d/bad.incomplete",
+                    "d/maybe.unverified.x",
+                ],
+                1 => &[
+                    "bcw-skipped-2.txt",
+                    "d/bad.incomplete",
+                    "d/maybe.unverified.x",
+                ],
+                _ => &[
+                    "bcw-skipped-3.txt",
+                    "d/bad.incomplete-2",
+                    "d/maybe.unverified-2.x",
+                ],
+            };
+            assert_eq!(new, want);
+            assert_eq!(
+                said.contains("is in d/bad.incomplete-2 (")
+                    || said.contains("bad.incomplete is taken)"),
+                before == 2,
+                "{said}"
+            );
+            let mut want = large.clone();
+            want[3 * 512..4 * 512].fill(0);
+            assert!(to.read("d/bad.incomplete") == want);
+            assert!(said.contains(
+                "\n  1 damaged file saved as NAME.incomplete, as far as it can be read\n  \
+                 2 damaged files skipped\n  1 file saved with .unverified in its name: "
+            ));
+            assert!(
+                said.contains("\n  3 good files left out: --rescue --all copies them too\n"),
+                "{said}"
+            );
+            assert!(!said.contains("not supported"), "{said}");
+        }
+    }
+
+    #[test]
     fn r7_a_rescued_part_takes_no_name_of_the_image_s_or_of_a_file_that_is_there() {
         let to = Scratch::new("part-names");
         std::fs::create_dir(&to.0).unwrap();
@@ -1476,7 +1595,11 @@ mod tests {
                 .file("c", b"three")
         };
         let limited = |img: &TestTree, to: &Scratch, max_output, rescue| {
-            let how = How { max_output, rescue };
+            let how = How {
+                max_output,
+                rescue,
+                all: rescue,
+            };
             ended(|report| export(img, &create, &[], &to.0, how, report))
         };
         for (img, unread, rescue) in [

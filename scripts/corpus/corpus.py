@@ -173,7 +173,8 @@ REFUSALS = {
 DAMAGED_BASE = "snapshots"
 IMGS, OUT = "{imgs}", "{out}"
 LIST, EXPORT, SUBVOLUMES = ["list", "-R", IMGS], ["export", IMGS, OUT], ["subvolumes", IMGS]
-RESCUE = ["export", "--rescue", IMGS, OUT]
+RESCUE = ["export", "--rescue", "--all", IMGS, OUT]
+RESCUE_ONLY = ["export", "--rescue", IMGS, OUT]  # what EXPORT skips
 DAMAGED = {
     "dangling-subvol": [
         (["list", IMGS, "/keep"], Exit.READ, rb"(?m)^bcw: (not read: )?/keep: reading a directory: "),
@@ -974,14 +975,16 @@ def unsupported(a):
     return len(re.findall(rb"(?m)^bcw: not supported: ", a.stderr))
 
 
-def ending(copied, damaged, rescue=False, others=0):
+def ending(copied, damaged, rescue=False, left_out=0, others=0):
     """The end of an export of an image not known to be damaged, with @copied files, and @damaged ones that were skipped,
-    or saved in part (@rescue), and @others that are symlinks or special files."""
+    or saved in part (@rescue), @left_out good ones, and @others that are symlinks or special files."""
     def count(n, what):
-        return b"\n  %d %s" % (n, what if n != 1 else what.replace(b"files", b"file").replace(b"symlinks", b"symlink").replace(b"they", b"it"))
+        return b"\n  %d %s" % (n, what if n != 1 else what.replace(b"files", b"file").replace(b"symlinks", b"symlink").replace(b"they", b"it").replace(b"them", b"it"))
     text = b"\nbcw: Export finished with errors."
     text += count(copied, b"files copied") if copied else b""
     text += count(damaged, b"damaged files saved as NAME.incomplete, as far as they can be read" if rescue else b"damaged files skipped")
+    if left_out:
+        text += count(left_out, b"good files left out: --rescue --all copies them too")
     text += count(others, b"symlinks or special files left out: not supported yet") if others else b""
     text += b"\n  (list: %s)\n" % SKIPPED
     again = b"To save what can be read of the skipped %s, run it again with --rescue.\n"
@@ -1131,11 +1134,14 @@ def check_parts(t, row, img, p, scratch):
         for args, want, said in (
                 (EXPORT, rest, b""),
                 (RESCUE, {**rest, path + b".incomplete": sha(part)},
+                 b"; %d of its %d bytes are missing, " % (missing, len(text))),
+                (RESCUE_ONLY, {path + b".incomplete": sha(part)},
                  b"; %d of its %d bytes are missing, " % (missing, len(text)))):
             for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
                 want = {**want, SKIPPED: list_of(a)}
                 good &= t.check(a.returncode == Exit.READ and a.files == want and named(a, path) and said in a.stderr
-                                and a.stderr.endswith(ending(len(rest), 1, args == RESCUE, unsupported(base))),
+                                and a.stderr.endswith(ending(0, 1, True, len(rest)) if args == RESCUE_ONLY
+                                                        else ending(len(rest), 1, args == RESCUE, others=unsupported(base))),
                                 "parts: %s: %s: %s: %s: exit %d, want %d and %r; files not as wanted: %s: %s"
                                 % (row, which, asked(args), who, a.returncode, Exit.READ, said,
                                    sorted(set(a.files.items()) ^ set(want.items()))[:5], a.stderr[-300:]))
@@ -1548,8 +1554,8 @@ def tail(err, lines=8):
 def shard_key(row, imgs, exe):
     """A shard's result stands only for the same images and the same bcw.exe; and for this way of judging
     (answers: exit 0 is compared with the undamaged image's answer; rescue: that command is asked too; strict: the
-    files of exit 6 are compared as well)."""
-    return "%s %s %s answers rescue strict" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+    files of exit 6 are compared as well; all: --rescue with --all)."""
+    return "%s %s %s answers rescue strict all" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
 
 
 def load_shards(state):

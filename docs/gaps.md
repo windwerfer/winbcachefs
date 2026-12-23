@@ -202,7 +202,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
     export stopped and that what comes after it is not listed. On a full disk the list itself often cannot be written, which
     is said; the 100 lines on stderr are then all there is. A killed `bcw` gives neither. A damaged file whose size has no room
     is skipped, but only if something else shows that it is damaged: a size alone that is wrong still ends the export.
-  - `--rescue` into the folder of the export before stops at the first file that is there already; it needs an empty one.
+  - `--rescue` without `--all` reads a large damaged file twice, unless its index alone shows that it is not to be trusted.
   - `export` keeps every path in memory twice before it writes. 1200 nested directories with names of 250 bytes took
     399 MB, growing with the square of the depth; since the walk ends at 32,767 UTF-16 units, Windows' own limit (the
     directory is named as not read), the same image takes 19 MB. Many entries in one deep directory still cost up to

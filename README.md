@@ -82,12 +82,12 @@ rely on it as your only way to your data.
    files that cannot be verified. Those read well, but the index that leads to them is damaged; they are probably fine. One
    damaged place in the index can stand for many files, on a small image for all. All of both are listed in `bcw-skipped.txt`,
    and the exit code is 6.
-3. **`bcw export --rescue disk.img another-folder`** saves them too, never under their own names. A damaged file is called
+3. **`bcw export --rescue disk.img folder`**, into the same folder, then saves those too, and only those, never under their own names. A damaged file is called
    `NAME.incomplete`: what could not be read is zeroes, and the rest is at its place. The list says how many bytes are missing;
    where it says "up to", what was read may be old or at a wrong place too. One that cannot be verified is called
-   `photo.unverified.jpg`, so that it still opens.
+   `photo.unverified.jpg`, so that it still opens. With `--rescue --all` the good files come too, for an empty folder.
 
-`bcw` never overwrites a file, so give each export an empty folder. A place whose checksum is wrong counts as unreadable.
+`bcw` never overwrites a file, so start with an empty folder. A place whose checksum is wrong counts as unreadable.
 
 ## Documents
 

@@ -4,7 +4,7 @@
 
 use crate::damage::Damage;
 use crate::doubt::Verdict;
-use crate::ending::Ending;
+use crate::ending::{Ending, Good};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::names::shorten;
 use std::fmt::Display;
@@ -221,12 +221,12 @@ impl<'a> Report<'a> {
         self.say(format_args!("{}: {path}: {}", e.what, e.why));
     }
 
-    /// An export came to its end, or to the path @stopped, with @copied files.
+    /// An export came to its end, or to the path @stopped, with these @good files.
     /// If something was lost, all that was named since keep() goes to a list,
     /// which @write_list makes of its text; it gives the list's name.
     pub fn ended(
         &mut self,
-        copied: u64,
+        good: Good,
         rescue: bool,
         stopped: Option<String>,
         write_list: impl FnOnce(&str) -> Result<String>,
@@ -239,7 +239,8 @@ impl<'a> Report<'a> {
             write_list(&kept.text(stop.as_deref())).map_err(|e| e.msg)
         });
         self.ending = Some(Ending {
-            copied,
+            copied: good.copied,
+            left_out: good.left_out,
             unsupported: self.unsupported,
             unverified: self.unverified,
             unverified_parts: self.unverified_parts,
@@ -349,6 +350,11 @@ mod tests {
         assert!(said.starts_with("bcw: the image is damaged"));
     }
 
+    const GOOD: Good = Good {
+        copied: 3,
+        left_out: 0,
+    };
+
     /// An export's list, and all it said, that met what @met notes.
     fn listed(met: impl FnOnce(&mut Report<'_>)) -> (String, String) {
         let mut err = Vec::new();
@@ -356,7 +362,7 @@ mod tests {
         report.keep();
         met(&mut report);
         let mut text = String::new();
-        report.ended(3, false, None, |t| {
+        report.ended(GOOD, false, None, |t| {
             text = t.into();
             Ok("list".into())
         });
@@ -370,7 +376,7 @@ mod tests {
         let mut report = Report::new(&mut err);
         report.keep();
         report.unwritten("/f", "refused");
-        report.ended(3, false, None, |_| Ok("list".into()));
+        report.ended(GOOD, false, None, |_| Ok("list".into()));
         let e = report
             .end(Ok(()), Some(Damage::of_btrees(&["inodes"])), false)
             .unwrap_err();

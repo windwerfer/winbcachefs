@@ -458,9 +458,9 @@ def not_read(*paths):
 LIST = corpus.SKIPPED
 
 
-def ended(err, copied, damaged, rescue=False):
+def ended(err, copied, damaged, rescue=False, left_out=0):
     """What an export says that named the lines @err as it went."""
-    return err.rstrip(b"\n") + corpus.ending(copied, damaged, rescue)
+    return err.rstrip(b"\n") + corpus.ending(copied, damaged, rescue, left_out)
 
 
 class Unexplained(unittest.TestCase):
@@ -612,7 +612,7 @@ class Rescue(unittest.TestCase):
                 self.assertFalse(good)
                 self.assertEqual([f.split(who)[0] for f in failures], [
                     "rescue: a file's data: export: ", "rescue: an inode: list: ", "rescue: an inode: export: ",
-                    "rescue: flip-00: export: ", "rescue: flip-00: export --rescue: "])
+                    "rescue: flip-00: export: ", "rescue: flip-00: export --rescue --all: "])
 
     def test_an_export_that_does_not_say_how_it_ended_or_lists_something_else(self):
         for flaw in ({"end": False}, {"listed": False}):
@@ -632,7 +632,7 @@ class Rescue(unittest.TestCase):
         self.assertFalse(good)
         self.assertEqual([f.split("bcw.exe")[0] for f in failures], [
             "rescue: a file's data: export: ", "rescue: an inode: list: ", "rescue: an inode: export: ",
-            "rescue: flip-00: export: ", "rescue: flip-00: export --rescue: "])
+            "rescue: flip-00: export: ", "rescue: flip-00: export --rescue --all: "])
 
     def test_copies_in_which_nothing_was_damaged_prove_nothing(self):
         def unread(args, imgs, *a, **kw):
@@ -686,14 +686,16 @@ class Parts(unittest.TestCase):
                 gone = part[512 * n:512 * (n + lost)]
                 part[512 * n:512 * (n + lost)] = fill * len(gone)
             missing = sum(len(self.TEXT[512 * n:][:512]) for n in bad) + said
-            end, rescue = b"", args == corpus.RESCUE
-            if args == corpus.RESCUE or whole:
+            end, rescue, only = b"", args != corpus.EXPORT, args == corpus.RESCUE_ONLY
+            if only:
+                del files[b"a"]
+            if rescue or whole:
                 files[corpus.BIG + name] = corpus.sha(part)
                 end += b"; %d of its %d bytes are missing, the rest is in x" % (missing, len(self.TEXT))
             path = b"another" if silent else corpus.BIG
             err = b"log\nbcw: not read: /%s: EIO%s\n" % (path, end)
             files[LIST] = corpus.list_of(answer(0, err=err))
-            return answer(6, err=ended(err, 1, 1, rescue), files=files)
+            return answer(6, err=ended(err, 0 if only else 1, 1, rescue, 1 if only else 0), files=files)
         return read
 
     def check(self, windows=None, compress=b"none"):
@@ -705,18 +707,20 @@ class Parts(unittest.TestCase):
             p = corpus.Programs(lambda *a: answer(0, self.extents(compress)), self.reader(), windows or self.reader(),
                                 False)
             good = corpus.check_parts(t, "v1.40-plain", img, p, d)
-        self.assertEqual(t.checks, 17)
+        self.assertEqual(t.checks, 25)
         return good, t.failures
 
     def test_all_but_the_damaged_extents(self):
         self.assertEqual(self.check(), (True, []))
 
     def test_each_flaw_is_found(self):
-        rescued = ["first: export --rescue", "middle: export --rescue", "last: export --rescue",
-                   "first, middle, last: export --rescue"]
-        plain = [r.replace(" --rescue", "") for r in rescued]
-        both = [x for pair in zip(plain, rescued) for x in pair]
-        for flaw, want in (({"name": b""}, rescued), ({"fill": b"x"}, rescued), ({"lost": 2}, rescued[:2]),
+        rescued = ["first: export --rescue --all", "middle: export --rescue --all", "last: export --rescue --all",
+                   "first, middle, last: export --rescue --all"]
+        plain = [r.replace(" --rescue --all", "") for r in rescued]
+        alone = [r.replace(" --all", "") for r in rescued]
+        both = [x for each in zip(plain, rescued, alone) for x in each]
+        rescued = [x for each in zip(rescued, alone) for x in each]
+        for flaw, want in (({"name": b""}, rescued), ({"fill": b"x"}, rescued), ({"lost": 2}, rescued[:4]),
                            ({"said": 1}, rescued), ({"whole": True}, plain), ({"silent": True}, both)):
             good, failures = self.check(self.reader(**flaw))
             self.assertFalse(good)
@@ -778,8 +782,8 @@ class Counts(unittest.TestCase):
         self.assertEqual(self.check(self.reader(unsure=True)),
                          ["counts: 8 too many, said to be unsure, marked: export"])
         self.assertEqual(self.check(self.reader(never=True)), [
-            "counts: 8 sectors too many, marked: export", "counts: 8 sectors too many, marked: export --rescue",
-            "counts: data past the end, marked: export", "counts: data past the end, marked: export --rescue"])
+            "counts: 8 sectors too many, marked: export", "counts: 8 sectors too many, marked: export --rescue --all",
+            "counts: data past the end, marked: export", "counts: data past the end, marked: export --rescue --all"])
 
     def test_no_inode_changed_proves_nothing(self):
         self.assertEqual(len(self.check(self.reader(), found=0)), 12)

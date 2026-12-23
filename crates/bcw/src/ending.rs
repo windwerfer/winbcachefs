@@ -2,10 +2,19 @@
 //! The last words of an export: short, with numbers instead of names. Each
 //! entry was named when it was met, and is in the list.
 
+/// The good files of an export.
+#[derive(Default, Clone, Copy)]
+pub struct Good {
+    pub copied: u64,
+    pub left_out: u64,
+}
+
 /// What an export came to.
 #[derive(Default)]
 pub struct Ending {
     pub copied: u64,
+    /// Good files that a rescue was not asked for.
+    pub left_out: u64,
     /// Symlinks and special files.
     pub unsupported: u64,
     /// Files that the image does not give, or not whole.
@@ -47,6 +56,7 @@ impl Ending {
             }
             None if damaged => "Export finished, but the image is damaged.".into(),
             None if self.any_lost() => "Export finished with errors.".into(),
+            None if self.left_out != 0 => "Export finished. There is nothing to rescue.".into(),
             None => format!("Export finished. {copied}."),
         };
         let whole = self.stopped.is_none() && !damaged && !self.any_lost();
@@ -54,6 +64,15 @@ impl Ending {
             text += &format!("\n  {copied}");
         }
         self.lost(&mut text);
+        if self.left_out != 0 {
+            let files = "good files left out: --rescue --all copies them too";
+            text += "\n  ";
+            text += &count(
+                self.left_out,
+                "good file left out: --rescue --all copies it too",
+                files,
+            );
+        }
         if self.unsupported != 0 {
             text += "\n  ";
             text += &count(
@@ -213,6 +232,29 @@ mod tests {
              1 file saved with .unverified in its name: it is probably fine, but the index that \
              leads to it is damaged\n  \
              (list: bcw-skipped.txt)"
+        );
+    }
+
+    #[test]
+    fn a_rescue_counts_the_good_files_it_leaves_out() {
+        let mut end = Ending {
+            damaged: 5,
+            parts: 5,
+            left_out: 1195,
+            rescue: true,
+            ..Ending::default()
+        };
+        assert_eq!(
+            end.text(true, ""),
+            "Export finished, but the image is damaged.\n  \
+             5 damaged files saved as NAME.incomplete, as far as they can be read\n  \
+             1195 good files left out: --rescue --all copies them too"
+        );
+        (end.damaged, end.parts, end.left_out) = (0, 0, 1);
+        assert_eq!(
+            end.text(false, ""),
+            "Export finished. There is nothing to rescue.\n  \
+             1 good file left out: --rescue --all copies it too"
         );
     }
 

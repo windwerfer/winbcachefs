@@ -16,7 +16,7 @@ Reads a bcachefs image file, read-only.
   bcw show-super <image>              the superblock
   bcw list [-R] <image> [path]        a directory's entries (-R: the whole tree below it)
   bcw cat [limit] <image> <path>      a file's contents, to stdout
-  bcw export [limit] [--rescue] <image> <dir> [path]
+  bcw export [limit] [--rescue [--all]] <image> <dir> [path]
                                       the tree below path (default: all), into dir
   bcw subvolumes <image>              every subvolume and snapshot: ID, flags,
                                       the subvolume it was made from, the one
@@ -36,7 +36,8 @@ stopped early (a full disk), it says where: what comes after that is not listed.
 It skips two kinds. A damaged file: its data cannot all be read, or is known not
 to be all. And a file that cannot be verified: it reads well, but the index that
 leads to it is damaged, so nobody can tell whether it is right; probably it is.
-With --rescue both are saved, never under their own names: a damaged file as
+--rescue saves those, and only those: export without it first, then with it into
+the same dir; or both at once with --rescue --all. They never get their own names: a damaged file as
 NAME.incomplete, each part at its place, zeroes for what could not be read; one
 that cannot be verified as photo.unverified.jpg. The exit code stays 6. bcw
 repairs nothing: copy a dying disk with ddrescue first, then give bcw the copy.
@@ -88,6 +89,7 @@ pub enum Command {
         path: Vec<Vec<u8>>,
         max_output: u64,
         rescue: bool,
+        all: bool,
     },
     Subvolumes {
         source: Source,
@@ -125,7 +127,7 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
     let cmd = cmd.to_str().unwrap_or("");
     let limited = matches!(cmd, "cat" | "export");
     let reads_image = matches!(cmd, "show-super" | "list" | "cat" | "export" | "subvolumes");
-    let (mut recursive, mut rescue) = (false, false);
+    let (mut recursive, mut rescue, mut all) = (false, false, false);
     let (mut max_output, mut passphrase_file) = (DEFAULT_MAX_OUTPUT, None);
     let mut args = rest.iter();
     let mut rest: Vec<&OsString> = Vec::new();
@@ -133,6 +135,7 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
         match a.to_str() {
             Some("-R" | "--recursive") if cmd == "list" => recursive = true,
             Some("--rescue") if cmd == "export" => rescue = true,
+            Some("--all") if cmd == "export" => all = true,
             Some("--no-limit") if limited => max_output = u64::MAX,
             Some("--max-output") if limited => {
                 let v = args.next().and_then(|v| v.to_str());
@@ -149,6 +152,11 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
             Some(s) if s.starts_with('-') => return Err(usage(format!("unknown option {a:?}"))),
             _ => rest.push(a),
         }
+    }
+    if all && !rescue {
+        return Err(usage(
+            "--all needs --rescue: export without --rescue copies all good files anyway",
+        ));
     }
     let n = rest.len();
     let source = || Source {
@@ -174,6 +182,7 @@ pub fn parse(args: &[OsString]) -> Result<Command> {
             path: path(2)?,
             max_output,
             rescue,
+            all,
         }),
         ("subvolumes", 1) => Ok(Command::Subvolumes { source: source() }),
         ("version" | "--version", 0) => Ok(Command::Version),
@@ -252,13 +261,29 @@ mod tests {
                 dir: "out".into(),
                 path: vec![],
                 max_output: DEFAULT_MAX_OUTPUT,
-                rescue: false
+                rescue: false,
+                all: false
             })
         );
         assert!(matches!(
             parsed(&["export", "a.img", "--rescue", "out"]),
-            Ok(Command::Export { rescue: true, .. })
+            Ok(Command::Export {
+                rescue: true,
+                all: false,
+                ..
+            })
         ));
+        assert!(matches!(
+            parsed(&["export", "--all", "--rescue", "a.img", "out"]),
+            Ok(Command::Export {
+                rescue: true,
+                all: true,
+                ..
+            })
+        ));
+        let alone = parsed(&["export", "--all", "a.img", "out"]).unwrap_err();
+        assert_eq!(alone.class, Class::Usage);
+        assert!(alone.msg.starts_with("--all needs --rescue: "));
     }
 
     #[test]
@@ -323,6 +348,7 @@ mod tests {
             &["list", "-x", "a.img"],
             &["cat", "-R", "a.img", "p"],
             &["cat", "--rescue", "a.img", "p"],
+            &["cat", "--all", "a.img", "p"],
             &["cat", "a.img", "a/../b"],
             &["cat", "a.img", "bad\\q"],
             &["version", "x"],
