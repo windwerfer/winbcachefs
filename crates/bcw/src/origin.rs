@@ -9,7 +9,7 @@ use bcachefs_kernel::errcode::BchError;
 use bcachefs_kernel::format::Bpos;
 use bcachefs_kernel::format::{BTREE_MAX_DEPTH, Btree};
 use bcachefs_kernel::fs::Fs;
-use std::ops::RangeInclusive;
+use std::ops::{ControlFlow, RangeInclusive};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// Whether any node of @btree on the way to a key in @keys is damaged, or
@@ -44,10 +44,40 @@ fn level_damaged(
             // above the root; the leaves are never
             None => return Ok(level == 0),
             Some((true, _)) => return Ok(true),
-            // a gap between two nodes
-            Some((false, last)) if last < at => return Ok(true),
-            Some((false, last)) if last >= *keys.end() => return Ok(false),
-            Some((false, last)) => at = last.successor(),
+            Some((false, last)) => match after(last, at, *keys.end()) {
+                ControlFlow::Break(damaged) => return Ok(damaged),
+                ControlFlow::Continue(next) => at = next,
+            },
         }
+    }
+}
+
+/// After a good node that ends at @last, got for the key @at, if the keys up to
+/// @end matter: the key to go on with, or whether they are damaged. A node that
+/// ends before the key looked for shows a gap: a damaged parent names none for it.
+fn after(last: Bpos, at: Bpos, end: Bpos) -> ControlFlow<bool, Bpos> {
+    if last < at {
+        ControlFlow::Break(true)
+    } else if last >= end {
+        ControlFlow::Break(false)
+    } else {
+        ControlFlow::Continue(last.successor())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bcachefs_kernel::btree::bkey::spos;
+    use std::ops::ControlFlow::{Break, Continue};
+
+    #[test]
+    fn a_gap_between_two_nodes_is_damage() {
+        let (at, end) = (spos(1, 10, 0), spos(1, 20, u32::MAX));
+        assert_eq!(after(spos(1, 9, u32::MAX), at, end), Break(true));
+        assert_eq!(after(at, at, end), Continue(at.successor()));
+        assert_eq!(after(spos(1, 20, 0), at, end), Continue(spos(1, 20, 1)));
+        assert_eq!(after(end, at, end), Break(false));
+        assert_eq!(after(spos(2, 0, 0), at, end), Break(false));
     }
 }
