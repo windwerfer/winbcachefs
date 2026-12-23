@@ -108,6 +108,9 @@ pub struct Evidence {
     pub damage: Option<Doubt>,
     /// Why nobody can tell: what of the index that leads to it is damaged.
     pub index: Option<String>,
+    /// It has data without a checksum: whether that is right nobody can tell
+    /// either, but its owner wanted it so.
+    pub unchecked: bool,
 }
 
 impl Evidence {
@@ -229,8 +232,8 @@ mod tests {
     #[test]
     fn an_index_that_says_nothing_of_the_kind_of_a_file() {
         let bad = |index: &str| Evidence {
-            damage: None,
             index: Some(index.into()),
+            ..Evidence::default()
         };
         assert!(bad("inodes").of_the_inode());
         assert!(!bad("extents").of_the_inode());

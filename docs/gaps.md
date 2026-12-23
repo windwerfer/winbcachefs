@@ -355,7 +355,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   **The price:** one wrong bit in one node, 40 copies for each btree and level (2026-12-23, native, copies that ended with exit 6), leaves
   unverified: of `big-dir`'s 5000 files 834 (median; most 952) for a leaf of `extents`, 242 (251) for one of `inodes`, all 5000 for one of
   `dirents`, `subvolumes` or `snapshots` and for any node above the leaves; of a small image, whose btrees are one node each, all files.
-  **Left (cannot be closed here):** on an image that only has the superblock's mark of data lost earlier the nodes are good, and what a lost
+  **Left (cannot be closed here):** data without a checksum (`--data_checksum=none`, or files with `nocow`): a changed byte in it looks
+  like any other. Such a file is copied under its own name, exit 0, and the end counts these files (2026-12-23; empty files, holes and data inside
+  the index are none of them). An index without checksums (`--metadata_checksum=none`) is not said. Then, on an image that only has the superblock's mark of data lost earlier the nodes are good, and what a lost
   key left behind is seen only if the file's extents do not add up; an older extent of the same length that shows through is not. And
   damage whose checksum was made again, which no accident does.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to

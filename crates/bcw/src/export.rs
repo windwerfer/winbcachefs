@@ -280,8 +280,9 @@ impl Export<'_> {
                 }
             }
             Kind::File => match self.file(e, &to, report) {
-                Ok(()) => {
+                Ok(unchecked) => {
                     self.files.copied += 1;
+                    self.files.unchecked += u64::from(unchecked);
                     Ok(())
                 }
                 Err(Failed::LeftOut) => {
@@ -371,13 +372,13 @@ impl Export<'_> {
     /// its name, without the time a rename takes. Any other has a name that says
     /// it is a part until it is whole; it keeps that if bcw is killed, or if
     /// something is missing and what there is was asked for. Otherwise nothing is
-    /// left of it.
+    /// left of it. Whether it has data without a checksum.
     fn file(
         &self,
         e: &Entry,
         to: &Path,
         report: &mut Report<'_>,
-    ) -> std::result::Result<(), Failed> {
+    ) -> std::result::Result<bool, Failed> {
         let file = (e.inum, &e.inode);
         if e.inode.bi_size <= self.img.piece() {
             let mut data = Vec::new();
@@ -397,7 +398,7 @@ impl Export<'_> {
                     let f = written(out, |out| out.write(&data));
                     let f = f.map_err(|e| Failed::Host(removed(to, e)))?;
                     self.set_time(e, &f, to, report);
-                    return Ok(());
+                    return Ok(lost.evidence.unchecked);
                 }
                 true if !self.how.rescue => return Err(bad(&lost, |why| why)),
                 true => {}
@@ -433,7 +434,7 @@ impl Export<'_> {
         to: &Path,
         (place, out): (Place, Box<dyn Out>),
         report: &mut Report<'_>,
-    ) -> std::result::Result<(), Failed> {
+    ) -> std::result::Result<bool, Failed> {
         let (size, at) = (e.inode.bi_size, &place.path);
         let mut lost = Lost::default();
         let worthless = |lost: &Lost| match self.how.rescue {
@@ -470,7 +471,8 @@ impl Export<'_> {
         }
         self.set_time(e, &f, to, report);
         drop(f);
-        named(at, to).map_err(|why| Failed::Unnamed(why, at.clone()))
+        named(at, to).map_err(|why| Failed::Unnamed(why, at.clone()))?;
+        Ok(lost.evidence.unchecked)
     }
 
     /// The file @e at @to, as it can have no other name. It is read once before
@@ -480,7 +482,7 @@ impl Export<'_> {
         e: &Entry,
         to: &Path,
         report: &mut Report<'_>,
-    ) -> std::result::Result<(), Failed> {
+    ) -> std::result::Result<bool, Failed> {
         let whole = |out: &mut dyn Out| {
             let mut lost = Lost::default();
             self.copy(e, false, &mut lost, out).map(|()| lost)
@@ -507,7 +509,7 @@ impl Export<'_> {
         match f {
             Ok(f) => {
                 self.set_time(e, &f, to, report);
-                Ok(())
+                Ok(lost.evidence.unchecked)
             }
             Err(_) if lost.any() => Err(bad(&lost, |why| gone(to, not_kept(why)))),
             Err(why) => Err(Failed::Host(removed(to, why))),
@@ -1029,6 +1031,35 @@ mod tests {
         let (code, said) = exported(&img, &Scratch::new("no-symlink"));
         assert_eq!(code, 6, "{said}");
         assert!(said.contains("\n  1 file skipped that cannot be verified: "));
+    }
+
+    #[test]
+    fn a_copied_file_without_checksums_is_counted_whatever_its_size() {
+        let long = "x".repeat(255);
+        let large = data(3 * PIECE);
+        let img = TestTree::new()
+            .file("a", b"1")
+            .unchecked("a")
+            .file("b", &large)
+            .unchecked("b")
+            .file(&long, &large)
+            .unchecked(&long)
+            .file("d", b"4");
+        let to = Scratch::new("unchecked");
+        let (code, said) = exported(&img, &to);
+        assert_eq!(
+            (code, &*said),
+            (
+                0,
+                "bcw: Export finished. 4 files copied.\n  \
+                 3 files have no checksums, so damage in them cannot be noticed.\n"
+            )
+        );
+        assert!(to.read("b") == large);
+        // what is not copied is not one of them
+        let img = img.unverified("a").file_cut("e", b"5", 0).unchecked("e");
+        let (_, said) = exported(&img, &Scratch::new("unchecked-bad"));
+        assert!(said.contains("\n  2 files have no checksums, "), "{said}");
     }
 
     #[test]

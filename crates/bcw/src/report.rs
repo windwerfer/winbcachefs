@@ -239,8 +239,7 @@ impl<'a> Report<'a> {
             write_list(&kept.text(stop.as_deref())).map_err(|e| e.msg)
         });
         self.ending = Some(Ending {
-            copied: good.copied,
-            left_out: good.left_out,
+            good,
             unsupported: self.unsupported,
             unverified: self.unverified,
             unverified_parts: self.unverified_parts,
@@ -352,6 +351,7 @@ mod tests {
 
     const GOOD: Good = Good {
         copied: 3,
+        unchecked: 0,
         left_out: 0,
     };
 

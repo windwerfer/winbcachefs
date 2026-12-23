@@ -2,19 +2,19 @@
 //! The last words of an export: short, with numbers instead of names. Each
 //! entry was named when it was met, and is in the list.
 
-/// The good files of an export.
+/// The good files of an export: those left out were not asked for.
 #[derive(Default, Clone, Copy)]
 pub struct Good {
     pub copied: u64,
+    /// Those of them with data that has no checksum.
+    pub unchecked: u64,
     pub left_out: u64,
 }
 
 /// What an export came to.
 #[derive(Default)]
 pub struct Ending {
-    pub copied: u64,
-    /// Good files that a rescue was not asked for.
-    pub left_out: u64,
+    pub good: Good,
     /// Symlinks and special files.
     pub unsupported: u64,
     /// Files that the image does not give, or not whole.
@@ -49,26 +49,36 @@ impl Ending {
     /// It in words, of an image that is known to be @damaged or not. @why is
     /// what stopped it.
     pub fn text(&self, damaged: bool, why: &str) -> String {
-        let copied = count(self.copied, "file copied", "files copied");
+        let copied = count(self.good.copied, "file copied", "files copied");
         let mut text = match &self.stopped {
             Some(path) => {
                 format!("Export stopped at {path}: {why}. What comes after it was not copied.")
             }
             None if damaged => "Export finished, but the image is damaged.".into(),
             None if self.any_lost() => "Export finished with errors.".into(),
-            None if self.left_out != 0 => "Export finished. There is nothing to rescue.".into(),
+            None if self.good.left_out != 0 => {
+                "Export finished. There is nothing to rescue.".into()
+            }
             None => format!("Export finished. {copied}."),
         };
         let whole = self.stopped.is_none() && !damaged && !self.any_lost();
-        if !whole && self.copied != 0 {
+        if !whole && self.good.copied != 0 {
             text += &format!("\n  {copied}");
         }
+        if self.good.unchecked != 0 {
+            text += "\n  ";
+            text += &count(
+                self.good.unchecked,
+                "file has no checksum, so damage in it cannot be noticed.",
+                "files have no checksums, so damage in them cannot be noticed.",
+            );
+        }
         self.lost(&mut text);
-        if self.left_out != 0 {
+        if self.good.left_out != 0 {
             let files = "good files left out: --rescue --all copies them too";
             text += "\n  ";
             text += &count(
-                self.left_out,
+                self.good.left_out,
                 "good file left out: --rescue --all copies it too",
                 files,
             );
@@ -147,6 +157,13 @@ impl Ending {
 mod tests {
     use super::*;
 
+    fn copied(copied: u64) -> Good {
+        Good {
+            copied,
+            ..Good::default()
+        }
+    }
+
     fn listed() -> Option<Result<String, String>> {
         Some(Ok("bcw-skipped.txt".into()))
     }
@@ -154,7 +171,7 @@ mod tests {
     #[test]
     fn r1_r3_a_damaged_image_ends_with_numbers_and_what_to_do() {
         let end = Ending {
-            copied: 1195,
+            good: copied(1195),
             damaged: 5,
             list: listed(),
             ..Ending::default()
@@ -168,7 +185,7 @@ mod tests {
              To save what can be read of the skipped files, run it again with --rescue."
         );
         let one = Ending {
-            copied: 1,
+            good: copied(1),
             damaged: 1,
             ..end
         };
@@ -203,7 +220,7 @@ mod tests {
     #[test]
     fn files_that_cannot_be_verified_are_counted_apart() {
         let mut end = Ending {
-            copied: 1195,
+            good: copied(1195),
             damaged: 3,
             unverified: 30000,
             list: listed(),
@@ -240,7 +257,10 @@ mod tests {
         let mut end = Ending {
             damaged: 5,
             parts: 5,
-            left_out: 1195,
+            good: Good {
+                left_out: 1195,
+                ..Good::default()
+            },
             rescue: true,
             ..Ending::default()
         };
@@ -250,7 +270,7 @@ mod tests {
              5 damaged files saved as NAME.incomplete, as far as they can be read\n  \
              1195 good files left out: --rescue --all copies them too"
         );
-        (end.damaged, end.parts, end.left_out) = (0, 0, 1);
+        (end.damaged, end.parts, end.good.left_out) = (0, 0, 1);
         assert_eq!(
             end.text(false, ""),
             "Export finished. There is nothing to rescue.\n  \
@@ -261,7 +281,7 @@ mod tests {
     #[test]
     fn r1_damage_is_said_though_no_file_shows_it() {
         let end = Ending {
-            copied: 2,
+            good: copied(2),
             ..Ending::default()
         };
         assert_eq!(
@@ -273,7 +293,7 @@ mod tests {
     #[test]
     fn an_intact_image_ends_with_one_line() {
         let mut end = Ending {
-            copied: 1200,
+            good: copied(1200),
             ..Ending::default()
         };
         assert_eq!(end.text(false, ""), "Export finished. 1200 files copied.");
@@ -286,9 +306,34 @@ mod tests {
     }
 
     #[test]
+    fn files_without_checksums_are_said_and_change_nothing_else() {
+        let mut end = Ending {
+            good: Good {
+                copied: 7,
+                unchecked: 2,
+                left_out: 0,
+            },
+            ..Ending::default()
+        };
+        assert_eq!(
+            end.text(false, ""),
+            "Export finished. 7 files copied.\n  \
+             2 files have no checksums, so damage in them cannot be noticed."
+        );
+        (end.good.unchecked, end.damaged) = (1, 1);
+        assert_eq!(
+            end.text(false, ""),
+            "Export finished with errors.\n  7 files copied\n  \
+             1 file has no checksum, so damage in it cannot be noticed.\n  \
+             1 damaged file skipped\n\
+             To save what can be read of the skipped file, run it again with --rescue."
+        );
+    }
+
+    #[test]
     fn an_export_that_stopped_says_where_first() {
         let end = Ending {
-            copied: 3,
+            good: copied(3),
             folders: 1,
             unwritten: 2,
             list: Some(Err("full".into())),
