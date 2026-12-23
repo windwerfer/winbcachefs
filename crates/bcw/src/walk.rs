@@ -2,7 +2,7 @@
 //! The tree in an image: a path followed from the root, and every entry below
 //! a directory.
 
-use crate::doubt::Doubt;
+use crate::doubt::Evidence;
 use crate::report::Report;
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
@@ -48,9 +48,12 @@ pub trait Tree {
     /// if where its extents are cannot be read.
     fn cuts(&self, file: File<'_>, range: Range<u64>) -> Option<Vec<u64>>;
 
-    /// What is wrong with @file though all of it could be read, as far as its
-    /// extents show it.
-    fn doubt(&self, file: File<'_>) -> Option<Doubt>;
+    /// Why @file cannot be trusted though all of it could be read.
+    fn evidence(&self, file: File<'_>) -> Evidence;
+
+    /// Whether what the image says of the entries of @dir is damaged: some may
+    /// be missing, or lead to something else.
+    fn doubtful_names(&self, dir: SubvolInum) -> bool;
 
     /// The whole of @file, in pieces, to @sink.
     fn read_file(&self, file: File<'_>, sink: &mut dyn FnMut(&[u8]) -> Result<()>) -> Result<()> {

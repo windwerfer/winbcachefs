@@ -3,6 +3,7 @@
 //! all of them counted at the end, and which error the command ends with.
 
 use crate::damage::Damage;
+use crate::doubt::Verdict;
 use crate::ending::Ending;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::names::shorten;
@@ -29,6 +30,9 @@ pub struct Report<'a> {
     /// Those of them that are directories, and files of which a part was kept.
     folders: u64,
     parts: u64,
+    /// Files that nobody can tell to be good, and those of them that were kept.
+    unverified: u64,
+    unverified_parts: u64,
     unwritten: u64,
     unsupported: u64,
     /// What is named, for a command that ends with a list.
@@ -37,14 +41,18 @@ pub struct Report<'a> {
     ending: Option<Ending>,
 }
 
-/// What was lost comes before what is not supported, which is no error, and
-/// MAX_KEPT is not used up by that first.
+/// What is named, in groups: first what was lost, then the files that cannot be
+/// verified, then what is not supported, which is no error. The first ones get
+/// their room in MAX_KEPT from the later ones.
 #[derive(Default)]
 struct Kept {
-    lost: Group,
-    unsupported: Group,
+    groups: [Group; 3],
     bytes: usize,
 }
+
+const LOST: usize = 0;
+const UNVERIFIED: usize = 1;
+const UNSUPPORTED: usize = 2;
 
 /// The first entries of a kind.
 #[derive(Default)]
@@ -68,27 +76,27 @@ impl Named {
 }
 
 impl Kept {
-    fn add_lost(&mut self, named: Named) {
-        while self.bytes + named.bytes() > MAX_KEPT {
-            let Some(last) = self.unsupported.entries.pop() else {
-                break;
-            };
-            self.bytes -= last.bytes();
+    fn add(&mut self, group: usize, named: Named) {
+        let (first, later) = self.groups.split_at_mut(group + 1);
+        for g in later.iter_mut().rev() {
+            while self.bytes + named.bytes() > MAX_KEPT {
+                let Some(last) = g.entries.pop() else {
+                    break;
+                };
+                self.bytes -= last.bytes();
+            }
         }
-        self.lost.add(named, &mut self.bytes);
+        first[group].add(named, &mut self.bytes);
     }
 
-    fn add_unsupported(&mut self, named: Named) {
-        self.unsupported.add(named, &mut self.bytes);
-    }
-
-    fn all(&self) -> usize {
-        self.lost.all + self.unsupported.all
+    /// Whether anything is named that is an error.
+    fn any_lost(&self) -> bool {
+        self.groups[..UNSUPPORTED].iter().any(|g| g.all != 0)
     }
 
     /// What is kept, in the order of the list.
     fn entries(&self) -> impl Iterator<Item = &Named> {
-        self.lost.entries.iter().chain(&self.unsupported.entries)
+        self.groups.iter().flat_map(|g| &g.entries)
     }
 
     /// The list, a line each, after @stopped, if the export did not come to
@@ -98,13 +106,12 @@ impl Kept {
         for e in self.entries() {
             text += &format!("{}: {}: {}\n", e.what, e.path, e.why);
         }
-        let more = self.all() - self.entries().count();
+        let [lost, unverified, unsupported] = self.groups.each_ref().map(Group::left_out);
+        let more = lost + unverified + unsupported;
         if more != 0 {
             text += &format!(
-                "... and {more} more ({} not read or not written, {} not supported): \
-                 this list ends at {MAX_KEPT} bytes\n",
-                self.lost.left_out(),
-                self.unsupported.left_out()
+                "... and {more} more ({lost} not read or not written, {unverified} not verified, \
+                 {unsupported} not supported): this list ends at {MAX_KEPT} bytes\n"
             );
         }
         text
@@ -134,6 +141,8 @@ impl<'a> Report<'a> {
             unread: 0,
             folders: 0,
             parts: 0,
+            unverified: 0,
+            unverified_parts: 0,
             unwritten: 0,
             unsupported: 0,
             kept: None,
@@ -154,41 +163,44 @@ impl<'a> Report<'a> {
     /// @path of the image cannot be read, or not whole.
     pub fn unread(&mut self, path: &str, why: impl Display) {
         self.unread += 1;
-        self.name("not read", self.unread, path, why, Kept::add_lost);
+        self.name("not read", self.unread, path, why, LOST);
     }
 
-    /// @path of the image is damaged, and a part of it was kept.
-    pub fn unread_in_part(&mut self, path: &str, why: impl Display) {
-        self.parts += 1;
+    /// The file @path of the image is not known to be good, and what could be read
+    /// of it was @kept or not.
+    pub fn bad_file(&mut self, path: &str, verdict: Verdict, kept: bool, why: impl Display) {
+        match verdict {
+            Verdict::Damaged => {
+                self.parts += u64::from(kept);
+                self.unread(path, why);
+            }
+            Verdict::Unverified => {
+                self.unverified_parts += u64::from(kept);
+                self.unverified += 1;
+                self.name("not verified", self.unverified, path, why, UNVERIFIED);
+            }
+        }
+    }
+
+    /// Not all that directory @path of the image holds may be known.
+    pub fn unread_folder(&mut self, path: &str, why: impl Display) {
+        self.folders += 1;
         self.unread(path, why);
     }
 
     /// @path of the image was not written to the host, or not whole.
     pub fn unwritten(&mut self, path: &str, why: impl Display) {
         self.unwritten += 1;
-        self.name("not written", self.unwritten, path, why, Kept::add_lost);
+        self.name("not written", self.unwritten, path, why, LOST);
     }
 
     /// @path of the image is of a kind that is not exported: no error.
     pub fn unsupported(&mut self, path: &str, why: impl Display) {
         self.unsupported += 1;
-        self.name(
-            "not supported",
-            self.unsupported,
-            path,
-            why,
-            Kept::add_unsupported,
-        );
+        self.name("not supported", self.unsupported, path, why, UNSUPPORTED);
     }
 
-    fn name(
-        &mut self,
-        what: &'static str,
-        nth: u64,
-        path: &str,
-        why: impl Display,
-        add: fn(&mut Kept, Named),
-    ) {
+    fn name(&mut self, what: &'static str, nth: u64, path: &str, why: impl Display, group: usize) {
         let named = Named {
             what,
             path: path.to_owned(),
@@ -200,7 +212,7 @@ impl<'a> Report<'a> {
             self.say(format_args!("{what}: more, only counted from here on"));
         }
         if let Some(kept) = &mut self.kept {
-            add(kept, named);
+            kept.add(group, named);
         }
     }
 
@@ -220,7 +232,7 @@ impl<'a> Report<'a> {
         write_list: impl FnOnce(&str) -> Result<String>,
     ) {
         let kept = self.kept.take().unwrap_or_default();
-        let list = (kept.lost.all != 0).then(|| {
+        let list = (kept.any_lost()).then(|| {
             let stop = stopped.as_ref().map(|path| {
                 format!("The export stopped at {path}: what comes after it is not listed.")
             });
@@ -229,6 +241,8 @@ impl<'a> Report<'a> {
         self.ending = Some(Ending {
             copied,
             unsupported: self.unsupported,
+            unverified: self.unverified,
+            unverified_parts: self.unverified_parts,
             damaged: self.unread - self.folders,
             parts: self.parts,
             folders: self.folders,
@@ -239,9 +253,9 @@ impl<'a> Report<'a> {
         });
     }
 
-    /// Whether something of the image could not be read.
+    /// Whether something of the image could not be read, or not be trusted.
     pub fn any_unread(&self) -> bool {
-        self.unread != 0
+        self.unread != 0 || self.unverified != 0
     }
 
     /// What reading @path gave; an entry the image does not give is noted, for
@@ -364,7 +378,7 @@ mod tests {
         assert_eq!(
             e.msg,
             "Export finished, but the image is damaged.\n  3 files copied\n  \
-             1 problem with writing to the target (list: list)\nSome files may be damaged."
+             1 problem with writing to the target\n  (list: list)"
         );
         let said = String::from_utf8(err).unwrap();
         assert!(said.ends_with("(Damaged: btrees: inodes)\n"));
@@ -378,7 +392,7 @@ mod tests {
         assert!((190..200).contains(&listed), "{listed}");
         assert!(text.len() <= MAX_KEPT + 100);
         let last = format!(
-            "... and {0} more ({0} not read or not written, 0 not supported): \
+            "... and {0} more ({0} not read or not written, 0 not verified, 0 not supported): \
              this list ends at 16777216 bytes",
             300 - listed
         );
@@ -414,11 +428,41 @@ mod tests {
         );
         assert!(text.len() <= MAX_KEPT + 200);
         let last = format!(
-            "... and {0} more (0 not read or not written, {0} not supported): \
+            "... and {0} more (0 not read or not written, 0 not verified, {0} not supported): \
              this list ends at 16777216 bytes",
             301 - links
         );
         assert_eq!(text.lines().last(), Some(last.as_str()));
+    }
+
+    #[test]
+    fn r3_damaged_files_come_first_in_the_list_and_are_counted_apart() {
+        let (text, said) = listed(|report| {
+            for _ in 0..150 {
+                report.bad_file("/fine", Verdict::Unverified, false, "extents");
+            }
+            report.bad_file("/bad", Verdict::Damaged, false, "EIO");
+        });
+        assert_eq!(text.lines().next(), Some("not read: /bad: EIO"));
+        assert_eq!(
+            text.lines()
+                .filter(|l| *l == "not verified: /fine: extents")
+                .count(),
+            150
+        );
+        assert_eq!(said.matches("not verified: /fine").count(), 100);
+        assert!(said.contains("bcw: not read: /bad: EIO\n"));
+
+        // and get their room from the others
+        let path = |of: &str| format!("/{of}{}", "p".repeat(MAX_KEPT / 200));
+        let (text, _) = listed(|report| {
+            for _ in 0..300 {
+                report.bad_file(&path("fine"), Verdict::Unverified, false, "extents");
+            }
+            report.unread(&path("lost"), "EIO");
+        });
+        assert!(text.starts_with("not read: /lost"));
+        assert!(text.len() <= MAX_KEPT + 200);
     }
 
     #[test]

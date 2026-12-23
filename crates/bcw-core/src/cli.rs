@@ -29,17 +29,17 @@ zero blocks sparse where the host can (not on Windows yet). It never overwrites
 a file: one that is there already ends it, and so does a full disk.
 
 What a damaged image does not give is left out: list and export name it on
-stderr (`not read: PATH: why`, the first 100) and exit with 6. Export ends with
-how many files it copied and how many damaged ones it skipped, and lists all of
-these in bcw-skipped.txt in dir (at most 16 MiB; bcw-skipped-2.txt and so on if
-the image or dir has that name). If it stopped early (a full disk), it says
-where: what comes after that is not listed.
-A damaged file is not copied, unless you ask with --rescue for what can be read
-of it. That is copied as NAME.incomplete, never under the file's own name: each
-part at its place, zeroes for what could not be read. The list says how much is
-missing. The exit code stays 6. Some damage leaves no trace on a single file: if
-export says that the image is damaged, any file of it may be wrong. bcw repairs
-nothing: copy a dying disk with ddrescue first, then give bcw the copy.
+stderr (the first 100) and exit with 6. Export ends with how many files it copied
+and how many it skipped, and lists those in bcw-skipped.txt in dir (at most
+16 MiB; bcw-skipped-2.txt and so on if the image or dir has that name). If it
+stopped early (a full disk), it says where: what comes after that is not listed.
+It skips two kinds. A damaged file: its data cannot all be read, or is known not
+to be all. And a file that cannot be verified: it reads well, but the index that
+leads to it is damaged, so nobody can tell whether it is right; probably it is.
+With --rescue both are saved, never under their own names: a damaged file as
+NAME.incomplete, each part at its place, zeroes for what could not be read; one
+that cannot be verified as photo.unverified.jpg. The exit code stays 6. bcw
+repairs nothing: copy a dying disk with ddrescue first, then give bcw the copy.
 A large file that export was writing when it was killed is NAME.incomplete too.
 A file that claims more than the limit is left out too, so that the others are
 exported: its size may be the damage.

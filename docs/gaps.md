@@ -177,8 +177,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 - **Rescue (2026-12-22, 2026-12-23):** an entry that cannot be read (its inode, a directory, a symlink's target, a file's data)
   no longer ends `list` or `export`: it is named on stderr (`bcw: not read: PATH: why`, at most 100 lines), all of them
   are counted at the end, and the exit code is 6. `export` ends in a few lines with numbers (owner, 2026-12-23): files copied,
-  damaged files skipped or saved in part, and if the image is known to be damaged that other files may be too. All that was lost
-  is in `bcw-skipped.txt` in the target folder, each with its kind (`not read`, `not written`, then `not supported`: symlinks and
+  damaged files skipped or saved in part. All that was lost
+  is in `bcw-skipped.txt` in the target folder, each with its kind (`not read`, `not written`, then `not verified`, then `not supported`: symlinks and
   special files) and reason, under a name that no entry of the image has there. An export that stopped early says so in both, with the path. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
@@ -347,11 +347,13 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   its checksum, and drops all older entries. If that newest entry is then left out as torn, the one before it may
   need some of them: on an unclean image with the flushed entries 22 (from 21 on) and 24 (from 23 on), one byte of 24's
   checksum changed, nothing was left to replay, though 21 and 22 were whole. `bcw` says that the image is damaged.
-  **A wrong file under its own name, exit 6 (2026-12-23, cannot be closed here):** on an image known to be damaged `export` calls a
-  file damaged if its extents do not add up to what its inode counts, lie past its end, or have a checksum though marked as never
-  written. Some damage passes all three: an older extent of the same length that shows through from a snapshot, a size that got
-  larger, an extent without a checksum marked as never written, any of it behind a shared (reflinked) extent. So the end of
-  such an export says that other files may be damaged too, and so do the usage text and the README.
+  **A file under its own name is trustworthy (2026-12-23, owner):** `export` looks at every btree node that says something of a file (its
+  extents, inode, shared data, the names on the way, its subvolume; `crates/bcw/src/origin.rs`), after the file was read and before it
+  gets its name. If one had a wrong checksum or lost keys, the file cannot be verified; with a damaged `snapshots` node, journal entry or
+  btree root, or an open that had to repair something, no file can. It is counted apart from damaged ones and saved as `photo.unverified.jpg`. `corpus.py` compares every file of every damaged copy (`untrue()`).
+  **Left (cannot be closed here):** on an image that only has the superblock's mark of data lost earlier the nodes are good, and what a lost
+  key left behind is seen only if the file's extents do not add up; an older extent of the same length that shows through is not. And
+  damage whose checksum was made again, which no accident does.
   **Not noticed, still exit 0:** a journal entry without a header that was the very last one, as nothing follows it to
   show the gap (on `unclean` 164 of 218 lines, no note); a crafted image without an `extents` root when the inode
   counts no sectors; a crafted unclean image without a root whose btree has leaf keys in the journal, which is how a

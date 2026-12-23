@@ -33,6 +33,15 @@ const NEVER_EMPTY: [Btree; 4] = [
     Btree::snapshots,
 ];
 
+/// The btrees of which each file's nodes are looked at (origin.rs).
+const TIED: [Btree; 5] = [
+    Btree::extents,
+    Btree::inodes,
+    Btree::dirents,
+    Btree::reflink,
+    Btree::subvolumes,
+];
+
 /// Whether losing keys of @btree can change what bcw prints or writes, on a
 /// filesystem of @devices devices (docs/agents/choices.md, 2026-12-22). A
 /// btree this version doesn't know counts.
@@ -197,6 +206,25 @@ impl Watch {
         self.unverified.get() & bit(btree) != 0
             || (NEVER_EMPTY.contains(&btree) && self.root_is_gone(btree))
             || (btree == Btree::extents && self.extents_gone.get())
+    }
+
+    /// Whether something is lost that cannot be tied to single files, so that
+    /// none can be trusted: a btree that all depend on or without its root, or
+    /// what the journal replayed. Data marked as lost before this open is not
+    /// that: every node in use may be good.
+    pub fn untied(&self, fs: &Fs) -> bool {
+        let of_all = |b: Btree| {
+            let root = self.root_is_gone(b) && NEVER_EMPTY.contains(&b);
+            let extents = b == Btree::extents && self.extents_gone.get();
+            let node = !TIED.contains(&b) && self.unverified.get() & bit(b) != 0;
+            root || extents || node || fs.btree.cache.roots.error(b.0).is_some()
+        };
+        self.repaired
+            || self.journal.unverified != 0
+            || fs.flags.get(FsFlag::topology_error)
+            || (0..BTREES)
+                .map(Btree)
+                .any(|b| matters(b, fs.nr_devices()) && of_all(b))
     }
 
     /// What is lost so far, if it can matter to what was read from @devs; if

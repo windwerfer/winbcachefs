@@ -121,6 +121,15 @@ class Btrees(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "files end where"):
                 damage.extents(text, 4096)
 
+    def test_only_nodes_above_the_leaves_are_changed(self):
+        for keys, at in ((False, 8192), (True, 8192 + 1024 + 16 + damage.SET_KEYS)):
+            image = btree_image()
+            self.assertEqual(damage.break_above(image, 2, keys), 0)
+            image[8192 + 24] |= 1 << 4
+            before = bytes(image)
+            self.assertEqual(damage.break_above(image, 2, keys), 1)
+            self.assertEqual([i for i, (a, b) in enumerate(zip(before, image)) if a != b], [at])
+
     def test_an_inode_says_something_else(self):
         image, crc = bytearray(64 << 10), superblock.crc32c
         struct.pack_into("<Q", image, 4096 + 40, UUID)

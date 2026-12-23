@@ -12,6 +12,10 @@ pub struct Ending {
     pub damaged: u64,
     /// Those of them of which a part was kept.
     pub parts: u64,
+    /// Files that nobody can tell to be good, as the index is damaged.
+    pub unverified: u64,
+    /// Those of them that were kept.
+    pub unverified_parts: u64,
     /// Directories that could not be read to their end.
     pub folders: u64,
     /// What the target did not take, or not as it should.
@@ -30,7 +34,7 @@ fn count(n: u64, one: &str, many: &str) -> String {
 
 impl Ending {
     fn any_lost(&self) -> bool {
-        self.damaged + self.folders + self.unwritten != 0
+        self.damaged + self.unverified + self.folders + self.unwritten != 0
     }
 
     /// It in words, of an image that is known to be @damaged or not. @why is
@@ -58,13 +62,14 @@ impl Ending {
                 "symlinks or special files left out: not supported yet",
             );
         }
-        if damaged {
-            text += match self.damaged {
-                0 => "\nSome files may be damaged.",
-                _ => "\nOther files may be damaged too.",
-            };
+        match &self.list {
+            Some(Ok(name)) => text += &format!("\n  (list: {name})"),
+            Some(Err(why)) => {
+                text += &format!("\n  (the list of them could not be written: {why})");
+            }
+            None => {}
         }
-        let skipped = self.damaged - self.parts;
+        let skipped = self.damaged - self.parts + self.unverified - self.unverified_parts;
         if skipped != 0 && !self.rescue {
             let files = if skipped == 1 { "file" } else { "files" };
             text += &format!(
@@ -74,19 +79,13 @@ impl Ending {
         text
     }
 
-    /// A line for each kind of what is not there, or not whole; the list with
-    /// the first of them.
+    /// A line for each kind of what is not there, or not known to be good.
     fn lost(&self, text: &mut String) {
-        let mut list = match &self.list {
-            Some(Ok(name)) => format!(" (list: {name})"),
-            Some(Err(why)) => format!(" (the list of them could not be written: {why})"),
-            None => String::new(),
-        };
         for (n, one, many) in [
             (
                 self.parts,
-                "damaged file saved in part, as NAME.incomplete",
-                "damaged files saved in part, as NAME.incomplete",
+                "damaged file saved as NAME.incomplete, as far as it can be read",
+                "damaged files saved as NAME.incomplete, as far as they can be read",
             ),
             (
                 self.damaged - self.parts,
@@ -94,9 +93,23 @@ impl Ending {
                 "damaged files skipped",
             ),
             (
+                self.unverified_parts,
+                "file saved with .unverified in its name: it is probably fine, but the index that \
+                 leads to it is damaged",
+                "files saved with .unverified in their names: they are probably fine, but the \
+                 index that leads to them is damaged",
+            ),
+            (
+                self.unverified - self.unverified_parts,
+                "file skipped that cannot be verified: it is probably fine, but the index that \
+                 leads to it is damaged",
+                "files skipped that cannot be verified: they are probably fine, but the index \
+                 that leads to them is damaged",
+            ),
+            (
                 self.folders,
-                "damaged folder: what is missing in it is not known",
-                "damaged folders: what is missing in them is not known",
+                "folder that may hold more files than were found",
+                "folders that may hold more files than were found",
             ),
             (
                 self.unwritten,
@@ -105,7 +118,7 @@ impl Ending {
             ),
         ] {
             if n != 0 {
-                *text += &format!("\n  {}{}", count(n, one, many), std::mem::take(&mut list));
+                *text += &format!("\n  {}", count(n, one, many));
             }
         }
     }
@@ -131,8 +144,8 @@ mod tests {
             end.text(true, ""),
             "Export finished, but the image is damaged.\n  \
              1195 files copied\n  \
-             5 damaged files skipped (list: bcw-skipped.txt)\n\
-             Other files may be damaged too.\n\
+             5 damaged files skipped\n  \
+             (list: bcw-skipped.txt)\n\
              To save what can be read of the skipped files, run it again with --rescue."
         );
         let one = Ending {
@@ -144,7 +157,8 @@ mod tests {
             one.text(false, ""),
             "Export finished with errors.\n  \
              1 file copied\n  \
-             1 damaged file skipped (list: bcw-skipped.txt)\n\
+             1 damaged file skipped\n  \
+             (list: bcw-skipped.txt)\n\
              To save what can be read of the skipped file, run it again with --rescue."
         );
     }
@@ -161,9 +175,44 @@ mod tests {
         assert_eq!(
             end.text(true, ""),
             "Export finished, but the image is damaged.\n  \
-             5 damaged files saved in part, as NAME.incomplete (list: bcw-skipped.txt)\n  \
-             2 damaged files skipped\n\
-             Other files may be damaged too."
+             5 damaged files saved as NAME.incomplete, as far as they can be read\n  \
+             2 damaged files skipped\n  \
+             (list: bcw-skipped.txt)"
+        );
+    }
+
+    #[test]
+    fn files_that_cannot_be_verified_are_counted_apart() {
+        let mut end = Ending {
+            copied: 1195,
+            damaged: 3,
+            unverified: 30000,
+            list: listed(),
+            ..Ending::default()
+        };
+        assert_eq!(
+            end.text(true, ""),
+            "Export finished, but the image is damaged.\n  \
+             1195 files copied\n  \
+             3 damaged files skipped\n  \
+             30000 files skipped that cannot be verified: they are probably fine, but the index \
+             that leads to them is damaged\n  \
+             (list: bcw-skipped.txt)\n\
+             To save what can be read of the skipped files, run it again with --rescue."
+        );
+        (
+            end.damaged,
+            end.unverified,
+            end.unverified_parts,
+            end.rescue,
+        ) = (0, 1, 1, true);
+        assert_eq!(
+            end.text(true, ""),
+            "Export finished, but the image is damaged.\n  \
+             1195 files copied\n  \
+             1 file saved with .unverified in its name: it is probably fine, but the index that \
+             leads to it is damaged\n  \
+             (list: bcw-skipped.txt)"
         );
     }
 
@@ -175,8 +224,7 @@ mod tests {
         };
         assert_eq!(
             end.text(true, ""),
-            "Export finished, but the image is damaged.\n  2 files copied\n\
-             Some files may be damaged."
+            "Export finished, but the image is damaged.\n  2 files copied"
         );
     }
 
@@ -209,9 +257,9 @@ mod tests {
             end.text(false, "out/c: no space"),
             "Export stopped at /c: out/c: no space. What comes after it was not copied.\n  \
              3 files copied\n  \
-             1 damaged folder: what is missing in it is not known (the list of them could not be \
-             written: full)\n  \
-             2 problems with writing to the target"
+             1 folder that may hold more files than were found\n  \
+             2 problems with writing to the target\n  \
+             (the list of them could not be written: full)"
         );
     }
 }

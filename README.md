@@ -78,12 +78,14 @@ rely on it as your only way to your data.
 1. **The disk itself has read errors, or makes noises:** copy it first, whole, with
    [GNU ddrescue](https://www.gnu.org/software/ddrescue/) on Linux: `ddrescue /dev/sdX disk.img disk.map`. It reads the good
    parts first and does not wear the disk out on the bad ones. Then work with `disk.img` only.
-2. **`bcw export disk.img folder`** copies every file that is not found damaged. A damaged file is skipped and named, all of
-   them are listed in `bcw-skipped.txt`, and the exit code is 6. If it says that the image is damaged, other files may be
-   wrong too: some damage leaves no trace on a single file. Compare what matters with a backup.
-3. **`bcw export --rescue disk.img another-folder`** copies damaged files too, as far as they can be read. Such a file is
-   called `NAME.incomplete`, never by its own name. What could not be read is zeroes, and the rest is at its place. The list
-   says how many bytes are missing. Where it says "up to", what was read may be old or at a wrong place too.
+2. **`bcw export disk.img folder`** copies every file that is known to be good. Two kinds are skipped and counted: damaged files, and
+   files that cannot be verified. Those read well, but the index that leads to them is damaged; they are probably fine. One
+   damaged place in the index can stand for many files, on a small image for all. All of both are listed in `bcw-skipped.txt`,
+   and the exit code is 6.
+3. **`bcw export --rescue disk.img another-folder`** saves them too, never under their own names. A damaged file is called
+   `NAME.incomplete`: what could not be read is zeroes, and the rest is at its place. The list says how many bytes are missing;
+   where it says "up to", what was read may be old or at a wrong place too. One that cannot be verified is called
+   `photo.unverified.jpg`, so that it still opens.
 
 `bcw` never overwrites a file, so give each export an empty folder. A place whose checksum is wrong counts as unreadable.
 

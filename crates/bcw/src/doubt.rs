@@ -101,6 +101,32 @@ impl Extents {
     }
 }
 
+/// What the image shows against a file that could be read.
+#[derive(Default)]
+pub struct Evidence {
+    /// Something is wrong with the file itself.
+    pub damage: Option<Doubt>,
+    /// Why nobody can tell: what of the index that leads to it is damaged.
+    pub index: Option<String>,
+}
+
+impl Evidence {
+    /// Whether its inode, which says what kind of file it is, may be wrong.
+    pub fn of_the_inode(&self) -> bool {
+        self.damage.is_some() || self.index.as_deref() == Some("inodes")
+    }
+}
+
+/// What a file is that is not known to be good. Told apart for the user: one
+/// broken place in the index can stand for any number of good files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Its data cannot all be read, or is known not to be all.
+    Damaged,
+    /// It reads well, but what leads to it is damaged.
+    Unverified,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +224,16 @@ mod tests {
             got.why,
             "4096 bytes with a checksum are marked as never written"
         );
+    }
+
+    #[test]
+    fn an_index_that_says_nothing_of_the_kind_of_a_file() {
+        let bad = |index: &str| Evidence {
+            damage: None,
+            index: Some(index.into()),
+        };
+        assert!(bad("inodes").of_the_inode());
+        assert!(!bad("extents").of_the_inode());
+        assert!(!Evidence::default().of_the_inode());
     }
 }

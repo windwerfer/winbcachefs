@@ -248,3 +248,11 @@ Entry shape:
   byte could be read is skipped by `--rescue`. A doubt says "up to", and that what was read may be wrong or at a wrong place.
 - 2026-12-23, session rescue: an extent marked as never written but with a checksum or compressed counts as damage: only fallocate
   makes such extents, and never with a checksum. Used, as the count, only on an image known to be damaged.
+- 2026-12-23, session rescue (owner: a file under its own name must be trustworthy): the nodes are looked at for each file, not collected as
+  they are met: one that left the cache is read again, and none read later can make an earlier file wrong unnoticed. What cannot be tied
+  to files (a damaged `snapshots` node, a replayed journal entry with a wrong checksum, a lost root, a repair at the open) leaves none
+  verified. The names in a directory are looked at as a whole. A directory's own damaged inode does not: a file found through it is
+  right. The superblock's mark of an earlier loss alone does not either, or no such image would give a file until its repair.
+  Supersedes "Some files may be damaged." above: the end no longer says that.
+- 2026-12-23, session rescue: a file is written as `NAME.incomplete` first and gets `.unverified` into its name when all of it is there, so
+  that a killed export leaves no part under the better name. If no such name is free it stays `NAME.incomplete`, which is said.

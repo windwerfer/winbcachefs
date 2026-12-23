@@ -2,7 +2,7 @@
 //! A tree in memory for the tests, with entries that cannot be read, and a
 //! target disk of limited size.
 
-use crate::doubt::Doubt;
+use crate::doubt::{Doubt, Evidence};
 use crate::export::{Out, create};
 use crate::walk::{File as Inode, Tree};
 use bcachefs_kernel::posix::inode::InodeUnpacked;
@@ -33,9 +33,12 @@ struct Node {
     extent: usize,
     bad: Vec<Range<usize>>,
     doubt: Option<u64>,
+    /// What leads to it is damaged.
+    unverified: bool,
     /// Where its extents are cannot be read here.
     blind: Range<usize>,
     entries: Vec<(Vec<u8>, u64)>,
+    doubtful_names: bool,
     /// Reading a symlink's target fails, or a directory after its entries.
     fails: bool,
 }
@@ -145,6 +148,20 @@ impl TestTree {
     pub fn doubtful(mut self, path: &str, missing: u64) -> Self {
         let file = self.find(path);
         self.nodes.get_mut(&file).unwrap().doubt = Some(missing);
+        self
+    }
+
+    /// What leads to @path is damaged.
+    pub fn unverified(mut self, path: &str) -> Self {
+        let file = self.find(path);
+        self.nodes.get_mut(&file).unwrap().unverified = true;
+        self
+    }
+
+    /// The names in directory @path are in a damaged place.
+    pub fn doubtful_dir(mut self, path: &str) -> Self {
+        let dir = self.find(path);
+        self.nodes.get_mut(&dir).unwrap().doubtful_names = true;
         self
     }
 
@@ -277,11 +294,19 @@ impl Tree for TestTree {
         Some(self.cuts.clone().unwrap_or_else(|| all().collect()))
     }
 
-    fn doubt(&self, file: Inode<'_>) -> Option<Doubt> {
-        self.nodes[&file.0.inum].doubt.map(|missing| Doubt {
-            why: "its extents are wrong".into(),
-            missing,
-        })
+    fn evidence(&self, file: Inode<'_>) -> Evidence {
+        let node = &self.nodes[&file.0.inum];
+        Evidence {
+            damage: node.doubt.map(|missing| Doubt {
+                why: "its extents are wrong".into(),
+                missing,
+            }),
+            index: node.unverified.then(|| "inodes".into()),
+        }
+    }
+
+    fn doubtful_names(&self, dir: SubvolInum) -> bool {
+        self.nodes[&dir.inum].doubtful_names
     }
 
     fn readlink(&self, inum: SubvolInum, _: &InodeUnpacked) -> Result<Vec<u8>> {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 //! `export`: the tree below a directory of the image, written to the host.
 
-use crate::doubt::Doubt;
+use crate::doubt::{Evidence, Verdict};
 use crate::report::Report;
 use crate::rescue::{Stepped, salvage};
 use crate::walk::{Entry, Tree, below, host_shown, kind, of, pieces, resolve, shown, walk};
@@ -130,6 +130,7 @@ pub fn export(
     within_limit(&shown(path), total, max_output, &advice)?;
 
     std::fs::create_dir_all(dir).map_err(|e| host(host_shown(dir), &e))?;
+    let doubted = doubted_above(img, path, report);
     let mut export = Export {
         img,
         create,
@@ -137,6 +138,7 @@ pub fn export(
         dir,
         how,
         names,
+        doubted,
         files: 0,
     };
     let mut stopped = None;
@@ -153,6 +155,26 @@ pub fn export(
         write_list(create, dir, &names, text)
     });
     done
+}
+
+/// The directory @path, as the first of an Export's @doubted, if the image
+/// cannot be trusted on where it is or what it holds.
+fn doubted_above(img: &dyn Tree, path: &[Vec<u8>], report: &mut Report<'_>) -> HashSet<Vec<u8>> {
+    let bad = |n: usize| resolve(img, &path[..n]).is_ok_and(|(dir, _)| img.doubtful_names(dir));
+    if !(0..=path.len()).any(bad) {
+        return HashSet::new();
+    }
+    report.unread_folder(&shown(path), DOUBTFUL_NAMES);
+    HashSet::from([Vec::new()])
+}
+
+const DOUBTFUL_NAMES: &str =
+    "what the image says of the names in it is damaged: some may be missing";
+
+/// The directory that holds @path.
+fn parent(path: &[u8]) -> &[u8] {
+    let end = path.iter().rposition(|&b| b == b'/');
+    &path[..end.unwrap_or(0)]
 }
 
 /// @text in a new file in @dir, under a name that is none of @names, those the
@@ -235,61 +257,102 @@ fn is_full(e: &io::Error) -> bool {
     matches!(e.kind(), QuotaExceeded | StorageFull)
 }
 
-/// What is wrong with a file.
+/// What there is against a file.
 #[derive(Default)]
 struct Lost {
     /// How many bytes could not be read: zeroes in what is exported.
     unread: u64,
     /// The first reason for that.
     why: Option<Error>,
-    /// What its extents show. Where in it is not known.
-    doubt: Option<Doubt>,
+    /// Why the rest cannot be trusted. Where in it is not known.
+    evidence: Evidence,
 }
 
 impl Lost {
+    fn verdict(&self) -> Option<Verdict> {
+        if self.why.is_some() || self.evidence.damage.is_some() {
+            Some(Verdict::Damaged)
+        } else {
+            let index = self.evidence.index.as_ref();
+            index.map(|_| Verdict::Unverified)
+        }
+    }
+
     fn any(&self) -> bool {
-        self.why.is_some() || self.doubt.is_some()
+        self.verdict().is_some()
     }
 
-    /// Both reasons.
+    /// All reasons.
     fn reasons(&self) -> String {
-        let why = self.why.iter().map(Error::to_string);
-        let doubt = self.doubt.iter().map(|d| d.why.clone());
-        why.chain(doubt).collect::<Vec<_>>().join("; ")
+        let index = self.evidence.index.iter();
+        let mut why: Vec<_> = self.why.iter().map(Error::to_string).collect();
+        why.extend(self.evidence.damage.iter().map(|d| d.why.clone()));
+        why.extend(index.map(|i| format!("the index that leads to it is damaged ({i})")));
+        why.join("; ")
     }
 
-    /// What there is of a file of @size bytes, in @part, a file beside where it
-    /// would be.
-    fn told(&self, size: u64, part: &Path) -> String {
-        let (why, part) = (
-            self.reasons(),
-            host_shown(Path::new(part.file_name().unwrap_or_default())),
-        );
-        let Some(doubt) = &self.doubt else {
+    /// The report's line for the file, of which nothing is kept.
+    fn skipped(&self) -> String {
+        match self.verdict() {
+            Some(Verdict::Damaged) => format!("damaged: {}", self.reasons()),
+            _ => self.reasons(),
+        }
+    }
+
+    /// And if what could be read of its @size bytes is in @part, beside where the
+    /// file would be.
+    fn kept(&self, size: u64, part: &str) -> String {
+        let why = self.skipped();
+        let certain = self.evidence.damage.is_none() && self.evidence.index.is_none();
+        if certain {
             return format!(
-                "damaged: {why}; {} of its {size} bytes are missing, the rest is in {part}, with \
-                 zeroes in their place",
+                "{why}; {} of its {size} bytes are missing, the rest is in {part}, with zeroes in \
+                 their place",
                 self.unread
             );
-        };
-        let missing = size.min(self.unread.saturating_add(doubt.missing));
-        let missing = match missing {
+        }
+        let gone = self.evidence.damage.as_ref().map_or(0, |d| d.missing);
+        let missing = match size.min(self.unread.saturating_add(gone)) {
             0 => String::new(),
             n => format!("up to {n} of its {size} bytes are missing, nobody can say where; "),
         };
-        format!(
-            "damaged: {why}; {missing}what was read is in {part}, and some of it may be wrong or \
-             at a wrong place"
-        )
+        let may = match self.verdict() {
+            Some(Verdict::Unverified) => "it is probably fine",
+            _ => "some of it may be wrong or at a wrong place",
+        };
+        format!("{why}; {missing}what was read is in {part}, and {may}")
     }
+}
+
+/// The name of a file called @name that is saved though it is not known to be
+/// good; the @n-th to be tried. What cannot be verified still opens by its last
+/// ending: `photo.unverified.jpg`, but `.bashrc.unverified`.
+fn saved_name(name: &str, verdict: Verdict, n: u32) -> String {
+    let nth = if n == 1 {
+        String::new()
+    } else {
+        format!("-{n}")
+    };
+    if verdict == Verdict::Damaged {
+        return format!("{name}.incomplete{nth}");
+    }
+    let dots = name.len() - name.trim_start_matches('.').len();
+    let ending = name[dots..].rfind('.').map(|at| dots + at);
+    let ending = ending.filter(|at| at + 1 < name.len());
+    let (stem, ending) = name.split_at(ending.unwrap_or(name.len()));
+    format!("{stem}.unverified{nth}{ending}")
+}
+
+/// A name for a part of a file, and as it is told.
+struct Place {
+    path: PathBuf,
+    told: String,
 }
 
 /// Why a file was not exported whole.
 enum Failed {
-    /// The image does not give it: why.
-    Read(String),
-    /// Nor this one, but there is a part.
-    InPart(String),
+    /// It is not known to be good: why, and whether what could be read is kept.
+    Bad(Verdict, bool, String),
     /// The host does not take it.
     Host(io::Error),
     /// It is whole, but under the name of a part, this one.
@@ -304,6 +367,8 @@ struct Export<'a> {
     how: How,
     /// Every path found in the image, folded(), exported or not.
     names: HashSet<String>,
+    /// The directories whose names cannot be trusted, and all below them.
+    doubted: HashSet<Vec<u8>>,
     files: u64,
 }
 
@@ -312,19 +377,18 @@ impl Export<'_> {
     fn entry(&mut self, e: &Entry, report: &mut Report<'_>) -> Result<()> {
         let to = host_path(self.dir, &e.path)?;
         let written = match e.kind {
-            Kind::Dir => std::fs::create_dir(&to),
+            Kind::Dir => {
+                self.names_of(e, report);
+                std::fs::create_dir(&to)
+            }
             Kind::File => match self.file(e, &to, report) {
                 Ok(()) => {
                     self.files += 1;
                     Ok(())
                 }
                 Err(Failed::Host(e)) => Err(e),
-                Err(Failed::Read(why)) => {
-                    report.unread(&below(self.at, &e.path), why);
-                    Ok(())
-                }
-                Err(Failed::InPart(why)) => {
-                    report.unread_in_part(&below(self.at, &e.path), why);
+                Err(Failed::Bad(verdict, kept, why)) => {
+                    report.bad_file(&below(self.at, &e.path), verdict, kept, why);
                     Ok(())
                 }
                 Err(Failed::Unnamed(why, part)) => {
@@ -339,6 +403,12 @@ impl Export<'_> {
                 }
             },
             k => {
+                // it can be a file, if its inode is damaged
+                let mut lost = Lost::default();
+                if let Some(verdict) = self.suspect(e, &mut lost) {
+                    report.bad_file(&below(self.at, &e.path), verdict, false, lost.skipped());
+                    return Ok(());
+                }
                 report.unsupported(
                     &below(self.at, &e.path),
                     match k {
@@ -365,6 +435,31 @@ impl Export<'_> {
         }
     }
 
+    /// Whether the names in directory @e can be trusted, for what is below it.
+    fn names_of(&mut self, e: &Entry, report: &mut Report<'_>) {
+        let above = self.doubted.contains(parent(&e.path));
+        // a file's inode can say that it is a directory: an empty one then
+        let file = || {
+            let empty = self.img.readdir(e.inum, &e.inode).0.is_empty();
+            empty && self.img.evidence((e.inum, &e.inode)).of_the_inode()
+        };
+        if !above && (self.img.doubtful_names(e.inum) || file()) {
+            report.unread_folder(&below(self.at, &e.path), DOUBTFUL_NAMES);
+        } else if !above {
+            return;
+        }
+        self.doubted.insert(e.path.clone());
+    }
+
+    /// Whether something but its reads is against @e; what to @lost.
+    fn suspect(&self, e: &Entry, lost: &mut Lost) -> Option<Verdict> {
+        lost.evidence = self.img.evidence((e.inum, &e.inode));
+        if self.doubted.contains(parent(&e.path)) {
+            lost.evidence.index.get_or_insert("names".into());
+        }
+        lost.verdict()
+    }
+
     /// The file @e at @to. A small one is read first, and written at once under
     /// its name, without the time a rename takes. Any other has a name that says
     /// it is a part until it is whole; it keeps that if bcw is killed, or if
@@ -383,22 +478,25 @@ impl Export<'_> {
                 data.extend_from_slice(d);
                 Ok(())
             });
-            let doubt = read.is_ok().then(|| self.img.doubt(file)).flatten();
-            match (read, doubt) {
-                (Ok(()), None) => {
+            let mut lost = Lost {
+                why: read.err(),
+                ..Lost::default()
+            };
+            self.suspect(e, &mut lost);
+            match lost.any() {
+                false => {
                     let out = (self.create)(to).map_err(Failed::Host)?;
                     let f = written(out, |out| out.write(&data));
                     let f = f.map_err(|e| Failed::Host(removed(to, e)))?;
                     self.set_time(e, &f, to, report);
                     return Ok(());
                 }
-                (Err(why), _) if !self.how.rescue => return Err(damaged(why)),
-                (Ok(()), Some(doubt)) if !self.how.rescue => return Err(damaged(doubt.why)),
-                _ => {}
+                true if !self.how.rescue => return Err(bad(&lost, |why| why)),
+                true => {}
             }
         }
         match self.part_file(e, to).map_err(Failed::Host)? {
-            Some((at, out)) => self.in_pieces(e, to, (&at, out), report),
+            Some((at, out)) => self.in_pieces(e, to, (at, out), report),
             None => self.at_once(e, to, report),
         }
     }
@@ -409,10 +507,10 @@ impl Export<'_> {
         &self,
         e: &Entry,
         to: &Path,
-        (at, out): (&Path, Box<dyn Out>),
+        (place, out): (Place, Box<dyn Out>),
         report: &mut Report<'_>,
     ) -> std::result::Result<(), Failed> {
-        let size = e.inode.bi_size;
+        let (size, at) = (e.inode.bi_size, &place.path);
         let mut lost = Lost::default();
         let worthless = |lost: &Lost| match self.how.rescue {
             true => lost.why.is_some() && lost.unread == size,
@@ -428,24 +526,27 @@ impl Export<'_> {
         });
         let f = match f {
             Ok(f) => f,
-            Err(_) if worthless(&lost) => return Err(damaged(gone(at, lost.reasons()))),
-            Err(why) if is_full(&why) && (lost.any() || self.doubtful(e, &mut lost)) => {
-                let why = format!(
-                    "{}; its size of {size} bytes may be wrong too, and has no room in the \
-                     target ({why})",
-                    lost.reasons()
-                );
-                return Err(damaged(gone(at, why)));
+            Err(_) if worthless(&lost) => return Err(bad(&lost, |why| gone(at, why))),
+            Err(why) if is_full(&why) && (lost.any() || self.suspect(e, &mut lost).is_some()) => {
+                let no_room = |lost: String| {
+                    format!(
+                        "{lost}; its size of {size} bytes may be wrong too, and has no room in \
+                         the target ({why})"
+                    )
+                };
+                return Err(bad(&lost, |why| gone(at, no_room(why))));
             }
             Err(why) => return Err(Failed::Host(removed(at, why))),
         };
-        if lost.any() {
+        if let Some(verdict) = lost.verdict() {
             self.set_time(e, &f, at, report);
-            return Err(Failed::InPart(lost.told(size, at)));
+            drop(f);
+            let place = self.unverified(e, to, place, verdict);
+            return Err(Failed::Bad(verdict, true, lost.kept(size, &place.told)));
         }
         self.set_time(e, &f, to, report);
         drop(f);
-        named(at, to).map_err(|why| Failed::Unnamed(why, at.into()))
+        named(at, to).map_err(|why| Failed::Unnamed(why, at.clone()))
     }
 
     /// The file @e at @to, as it can have no other name. It is read once before
@@ -460,16 +561,15 @@ impl Export<'_> {
             let mut lost = Lost::default();
             self.copy(e, false, &mut lost, out).map(|()| lost)
         };
-        let not_kept = |lost: &Lost| match self.how.rescue {
-            true => format!(
-                "{}; what could be read was not kept, as no NAME.incomplete can be made",
-                lost.reasons()
-            ),
-            false => lost.reasons(),
+        let not_kept = |why: String| match self.how.rescue {
+            true => {
+                format!("{why}; what could be read was not kept, as no NAME.incomplete can be made")
+            }
+            false => why,
         };
         let lost = whole(&mut Nowhere).map_err(Failed::Host)?;
         if lost.any() {
-            return Err(damaged(not_kept(&lost)));
+            return Err(bad(&lost, not_kept));
         }
         let out = (self.create)(to).map_err(Failed::Host)?;
         let mut lost = Lost::default();
@@ -485,7 +585,7 @@ impl Export<'_> {
                 self.set_time(e, &f, to, report);
                 Ok(())
             }
-            Err(_) if lost.any() => Err(damaged(gone(to, not_kept(&lost)))),
+            Err(_) if lost.any() => Err(bad(&lost, |why| gone(to, not_kept(why)))),
             Err(why) => Err(Failed::Host(removed(to, why))),
         }
     }
@@ -512,14 +612,8 @@ impl Export<'_> {
                 }
             }
         }
-        self.doubtful(e, lost);
+        self.suspect(e, lost);
         Ok(())
-    }
-
-    /// Whether the extents of @e show that it is damaged; what to @lost.
-    fn doubtful(&self, e: &Entry, lost: &mut Lost) -> bool {
-        lost.doubt = self.img.doubt((e.inum, &e.inode));
-        lost.doubt.is_some()
     }
 
     /// A file whose time cannot be set is whole all the same: it is said.
@@ -541,26 +635,55 @@ impl Export<'_> {
         }
     }
 
+    /// The names beside @to for what is saved of @e, but for those that an entry
+    /// of the image has.
+    fn places(&self, e: &Entry, to: &Path, verdict: Verdict) -> impl Iterator<Item = Place> {
+        let dir = to.parent().unwrap_or(self.dir).to_path_buf();
+        // an Entry's name is UTF-8: host_path() has looked
+        let name = to.file_name().unwrap_or_default().to_string_lossy();
+        let name = name.into_owned();
+        let above = parent(&e.path);
+        (1..=MAX_FREE_NAMES).filter_map(move |n| {
+            let this = saved_name(&name, verdict, n);
+            let taken = self.names.contains(&folded(&join(above, this.as_bytes())));
+            (!taken).then(|| {
+                let shown = host_shown(Path::new(&this));
+                let first = host_shown(Path::new(&saved_name(&name, verdict, 1)));
+                Place {
+                    path: dir.join(&this),
+                    told: match n {
+                        1 => shown,
+                        _ => format!("{shown} ({first} is taken)"),
+                    },
+                }
+            })
+        })
+    }
+
+    /// Where the file @e is, all of it written to @part, once it has the name for
+    /// @verdict. If that cannot be given it keeps the one it has.
+    fn unverified(&self, e: &Entry, to: &Path, part: Place, verdict: Verdict) -> Place {
+        if verdict == Verdict::Damaged {
+            return part;
+        }
+        for place in self.places(e, to, verdict) {
+            match named(&part.path, &place.path) {
+                Ok(()) => return place,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(_) => break,
+            }
+        }
+        part
+    }
+
     /// A new file for the parts of @e beside @to, under a name no entry of the
     /// image has. None if there can be none, as when @to's is as long as a name
     /// can be. An error if @to is taken, before all of @e is read for nothing.
-    fn part_file(&self, e: &Entry, to: &Path) -> io::Result<Option<(PathBuf, Box<dyn Out>)>> {
+    fn part_file(&self, e: &Entry, to: &Path) -> io::Result<Option<(Place, Box<dyn Out>)>> {
         free(to)?;
-        for n in 1..=MAX_FREE_NAMES {
-            let suffix = match n {
-                1 => ".incomplete".into(),
-                n => format!(".incomplete-{n}"),
-            };
-            if self
-                .names
-                .contains(&folded(&[&e.path, suffix.as_bytes()].concat()))
-            {
-                continue;
-            }
-            let mut part = to.as_os_str().to_owned();
-            part.push(suffix);
-            match (self.create)(part.as_ref()) {
-                Ok(out) => return Ok(Some((part.into(), out))),
+        for place in self.places(e, to, Verdict::Damaged) {
+            match (self.create)(&place.path) {
+                Ok(out) => return Ok(Some((place, out))),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(_) => return Ok(None),
             }
@@ -569,9 +692,11 @@ impl Export<'_> {
     }
 }
 
-/// Nothing of a file is exported: @why.
-fn damaged(why: impl std::fmt::Display) -> Failed {
-    Failed::Read(format!("damaged: {why}"))
+/// Nothing of a file is exported; @say adds to why.
+fn bad(lost: &Lost, say: impl FnOnce(String) -> String) -> Failed {
+    // only what has a verdict comes here
+    let verdict = lost.verdict().unwrap_or(Verdict::Damaged);
+    Failed::Bad(verdict, false, say(lost.skipped()))
 }
 
 /// Where a file goes that is only looked at.
@@ -731,7 +856,8 @@ mod tests {
                 "not read: /d/b: damaged: reading file data: EIO",
                 "Export finished with errors.",
                 "  3 files copied",
-                "  1 damaged file skipped (list: bcw-skipped.txt)",
+                "  1 damaged file skipped",
+                "  (list: bcw-skipped.txt)",
                 "To save what can be read of the skipped file, run it again with --rescue.",
             ]
         );
@@ -759,8 +885,8 @@ mod tests {
         );
         assert!(said.contains("\nbcw: not read: /bad: unreadable: reading a directory: EIO\n"));
         assert!(said.contains(
-            "\n  1 damaged file skipped (list: bcw-skipped.txt)\n  \
-             1 damaged folder: what is missing in it is not known\n"
+            "\n  1 damaged file skipped\n  \
+             1 folder that may hold more files than were found\n  (list: bcw-skipped.txt)\n"
         ));
     }
 
@@ -786,7 +912,8 @@ mod tests {
                 "not read: /small: damaged: reading file data: EIO",
                 "Export finished with errors.",
                 "  1 file copied",
-                "  2 damaged files skipped (list: bcw-skipped.txt)",
+                "  2 damaged files skipped",
+                "  (list: bcw-skipped.txt)",
                 AGAIN,
             ]
         );
@@ -832,7 +959,8 @@ mod tests {
                     &*line,
                     "Export finished with errors.",
                     "  2 files copied",
-                    "  1 damaged file saved in part, as NAME.incomplete (list: bcw-skipped.txt)",
+                    "  1 damaged file saved as NAME.incomplete, as far as it can be read",
+                    "  (list: bcw-skipped.txt)",
                 ]
             );
             let time = std::fs::metadata(part).unwrap().modified().unwrap();
@@ -852,8 +980,8 @@ mod tests {
         assert_eq!(to.holds(), ["bcw-skipped.txt", "c.incomplete"]);
         assert!(said.contains("/a: damaged: reading file data: EIO\n"));
         assert!(said.ends_with(
-            "\n  1 damaged file saved in part, as NAME.incomplete (list: bcw-skipped.txt)\n  \
-             2 damaged files skipped\n"
+            "\n  1 damaged file saved as NAME.incomplete, as far as it can be read\n  \
+             2 damaged files skipped\n  (list: bcw-skipped.txt)\n"
         ));
     }
 
@@ -933,10 +1061,7 @@ mod tests {
             assert!(line.starts_with(&format!("not read: /{name}: damaged: ")));
             assert!(line.contains("; its size of 12288 bytes may be wrong too, and has no room"));
         }
-        assert_eq!(
-            lines[5],
-            "  3 damaged files skipped (list: bcw-skipped.txt)"
-        );
+        assert_eq!(lines[5], "  3 damaged files skipped");
     }
 
     #[test]
@@ -950,6 +1075,185 @@ mod tests {
         assert_eq!(code, 0, "{said}");
         assert_eq!(to.holds(), ["a", "b", "empty"]);
         assert_eq!(said, "bcw: Export finished. 3 files copied.\n");
+    }
+
+    #[test]
+    fn r1_r2_nothing_below_a_directory_with_doubtful_names_is_trusted() {
+        let img = TestTree::new()
+            .file("a", b"1")
+            .dir("d")
+            .doubtful_dir("d")
+            .file("d/b", b"2")
+            .dir("d/e")
+            .file("d/e/c", &data(3 * PIECE))
+            .dir("f")
+            .file("f/g", b"4");
+        let to = Scratch::new("names");
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 6);
+        assert_eq!(
+            to.holds(),
+            ["a", "bcw-skipped.txt", "d/", "d/e/", "f/", "f/g"]
+        );
+        assert_eq!(said.matches("bcw: not read: ").count(), 1, "{said}");
+        for file in ["/d/b", "/d/e/c"] {
+            let line = format!(
+                "bcw: not verified: {file}: the index that leads to it is damaged (names)\n"
+            );
+            assert!(said.contains(&line), "{said}");
+        }
+        assert!(said.contains(
+            "\n  2 files copied\n  2 files skipped that cannot be verified: they are \
+             probably fine, but the index that leads to them is damaged\n  \
+             1 folder that may hold more files than were found\n  (list: bcw-skipped.txt)\n"
+        ));
+        let to = Scratch::new("names-rescue");
+        rescued(&img, &to);
+        assert_eq!(to.read("d/b.unverified"), b"2");
+        assert!(to.read("d/e/c.unverified") == data(3 * PIECE));
+
+        for (img, at) in [
+            (&img, "d/e"),
+            (
+                &TestTree::new().dir("d").file("d/b", b"2").doubtful_dir(""),
+                "d",
+            ),
+        ] {
+            let path: Vec<_> = at.split('/').map(|c| c.as_bytes().to_vec()).collect();
+            let to = Scratch::new("names-above");
+            let (code, said) = ended(|report| export(img, &create, &path, &to.0, WHOLE, report));
+            assert_eq!(code, 6, "{said}");
+            assert_eq!(to.holds(), ["bcw-skipped.txt"]);
+        }
+    }
+
+    #[test]
+    fn r1_a_file_that_its_damaged_inode_makes_something_else_is_named() {
+        let to = Scratch::new("kind");
+        let img = TestTree::new()
+            .bad_symlink("a")
+            .doubtful("a", 0)
+            .bad_symlink("b")
+            .dir("d")
+            .doubtful("d", 0)
+            .dir("e")
+            .doubtful("e", 0)
+            .file("e/f", b"1")
+            .file("g", b"1");
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 6, "{said}");
+        let lines = lines(&said);
+        assert_eq!(lines[0], "not read: /a: damaged: its extents are wrong");
+        assert_eq!(lines[1], "not supported: /b: a symlink");
+        assert_eq!(lines[2], format!("not read: /d: {DOUBTFUL_NAMES}"));
+        assert_eq!(lines[3], "Export finished with errors.");
+        assert_eq!(to.holds(), ["bcw-skipped.txt", "d/", "e/", "e/f", "g"]);
+    }
+
+    #[test]
+    fn what_cannot_be_verified_keeps_its_ending() {
+        for (name, first, second) in [
+            (
+                "photo.jpg",
+                "photo.unverified.jpg",
+                "photo.unverified-2.jpg",
+            ),
+            ("README", "README.unverified", "README.unverified-2"),
+            (".bashrc", ".bashrc.unverified", ".bashrc.unverified-2"),
+            (".a.b", ".a.unverified.b", ".a.unverified-2.b"),
+            ("..x", "..x.unverified", "..x.unverified-2"),
+            ("a.tar.gz", "a.tar.unverified.gz", "a.tar.unverified-2.gz"),
+            ("a.", "a..unverified", "a..unverified-2"),
+            (
+                "\u{e9}.\u{fc}",
+                "\u{e9}.unverified.\u{fc}",
+                "\u{e9}.unverified-2.\u{fc}",
+            ),
+        ] {
+            assert_eq!(saved_name(name, Verdict::Unverified, 1), first);
+            assert_eq!(saved_name(name, Verdict::Unverified, 2), second);
+        }
+        assert_eq!(saved_name("a.b", Verdict::Damaged, 1), "a.b.incomplete");
+        assert_eq!(saved_name("a.b", Verdict::Damaged, 2), "a.b.incomplete-2");
+    }
+
+    #[test]
+    fn r7_a_file_that_cannot_be_verified_takes_no_name() {
+        let to = Scratch::new("unverified-names");
+        std::fs::create_dir(&to.0).unwrap();
+        std::fs::write(to.0.join("a.unverified.x"), b"mine").unwrap();
+        let img = TestTree::new()
+            .file("a.x", b"1")
+            .unverified("a.x")
+            .file("b.x", &data(3 * PIECE))
+            .unverified("b.x")
+            .file("B.Unverified.X", b"the image's own");
+        let (code, said) = rescued(&img, &to);
+        assert_eq!(code, 6, "{said}");
+        assert_eq!(
+            to.holds(),
+            [
+                "B.Unverified.X",
+                "a.unverified-2.x",
+                "a.unverified.x",
+                "b.unverified-2.x",
+                "bcw-skipped.txt"
+            ]
+        );
+        assert_eq!(to.read("a.unverified.x"), b"mine");
+        assert_eq!(to.read("a.unverified-2.x"), b"1");
+        assert!(said.contains(
+            "what was read is in a.unverified-2.x (a.unverified.x is taken), and it is probably"
+        ));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_verified_is_told_from_a_damaged_one() {
+        let img = TestTree::new()
+            .file("a", b"1")
+            .unverified("a")
+            .file_cut("b", &data(3 * PIECE), PIECE)
+            .unverified("b")
+            .file("c", &data(3 * PIECE))
+            .unverified("c");
+        let to = Scratch::new("unverified");
+        let (code, said) = exported(&img, &to);
+        assert_eq!(code, 6, "{said}");
+        assert_eq!(to.holds(), ["bcw-skipped.txt"]);
+        const INDEX: &str = "the index that leads to it is damaged (inodes)";
+        assert_eq!(
+            list(&to),
+            [
+                "not read: /b: damaged: reading file data: EIO".into(),
+                format!("not verified: /a: {INDEX}"),
+                format!("not verified: /c: {INDEX}"),
+            ]
+        );
+        assert!(said.contains(
+            "\n  1 damaged file skipped\n  2 files skipped that cannot be verified: they are "
+        ));
+
+        let to = Scratch::new("unverified-rescue");
+        let (_, said) = rescued(&img, &to);
+        assert_eq!(
+            to.holds(),
+            [
+                "a.unverified",
+                "b.incomplete",
+                "bcw-skipped.txt",
+                "c.unverified"
+            ]
+        );
+        assert!(to.read("c.unverified") == data(3 * PIECE));
+        assert!(said.contains(&format!(
+            "bcw: not verified: /c: {INDEX}; what was read is in c.unverified, and it is probably \
+             fine\n"
+        )));
+        assert!(said.contains(&format!(
+            "EIO; {INDEX}; up to {} of its {} bytes are missing, nobody can say where; ",
+            2 * PIECE,
+            3 * PIECE
+        )));
     }
 
     #[test]
@@ -1061,7 +1365,8 @@ mod tests {
             lines[1..],
             [
                 "Export finished with errors.",
-                "  1 problem with writing to the target (list: bcw-skipped.txt)"
+                "  1 problem with writing to the target",
+                "  (list: bcw-skipped.txt)"
             ]
         );
     }
@@ -1287,12 +1592,11 @@ mod tests {
             assert!(lines[1].ends_with(". What comes after it was not copied."));
             assert_eq!(lines[2], "  1 file copied");
             assert!(
-                lines[3].starts_with(
-                    "  1 damaged file skipped (the list of them could not be written: "
-                ),
+                lines[4].starts_with("  (the list of them could not be written: "),
                 "{said}"
             );
-            assert_eq!(lines.len(), 5);
+            assert_eq!(lines[3], "  1 damaged file skipped");
+            assert_eq!(lines.len(), 6);
         }
     }
 
@@ -1361,8 +1665,9 @@ mod tests {
             [
                 "Export finished with errors.",
                 "  1 file copied",
-                "  1 damaged file skipped (list: bcw-skipped.txt)",
+                "  1 damaged file skipped",
                 "  1 problem with writing to the target",
+                "  (list: bcw-skipped.txt)",
                 "To save what can be read of the skipped file, run it again with --rescue.",
             ]
         );
@@ -1392,7 +1697,7 @@ mod tests {
             // past the first hundred one line says that there are more
             let more = "not read: more, only counted from here on";
             assert_eq!(said.contains(&more), n > 100);
-            assert_eq!(said.len(), n.min(101) + 4);
+            assert_eq!(said.len(), n.min(101) + 5);
         }
     }
 
@@ -1403,7 +1708,7 @@ mod tests {
         let (code, said) = exported(&img, &to);
         assert_eq!(code, 6);
         assert_eq!(to.read("bcw-skipped.txt"), b"the image's own");
-        assert!(said.contains("\n  101 damaged files skipped (list: bcw-skipped-2.txt)\n"));
+        assert!(said.contains("\n  101 damaged files skipped\n  (list: bcw-skipped-2.txt)\n"));
         assert!(
             to.read("bcw-skipped-2.txt")
                 .starts_with(b"not read: /f000: ")
@@ -1424,7 +1729,7 @@ mod tests {
             to.holds(),
             ["bcw-skipped-3.txt", "d/", "d/bcw-skipped-3.txt", "z"]
         );
-        assert!(said.contains("\n  103 damaged files skipped (list: bcw-skipped-3.txt)\n"));
+        assert!(said.contains("\n  103 damaged files skipped\n  (list: bcw-skipped-3.txt)\n"));
 
         let to = Scratch::new("list-no-name");
         let taken = (2..=MAX_FREE_NAMES).map(|n| format!("bcw-skipped-{n}.txt"));
@@ -1434,7 +1739,7 @@ mod tests {
         let (code, said) = exported(&img.no_inode("one more"), &to);
         assert_eq!(code, 6);
         assert_eq!(to.holds(), [""; 0]);
-        assert!(said.contains(" (the list of them could not be written: "));
+        assert!(said.contains("\n  (the list of them could not be written: "));
         assert!(said.contains(": bcw-skipped.txt and 99 names like it are taken)\n"));
     }
 
@@ -1455,8 +1760,9 @@ mod tests {
         assert_eq!(list[2], "not supported: /bin/l000: a symlink");
         assert_eq!(list.len(), 152);
         assert!(said.contains(
-            "\n  2 damaged files skipped (list: bcw-skipped.txt)\n  \
-             150 symlinks or special files left out: not supported yet\n"
+            "\n  2 damaged files skipped\n  \
+             150 symlinks or special files left out: not supported yet\n  \
+             (list: bcw-skipped.txt)\n"
         ));
     }
 
@@ -1469,7 +1775,7 @@ mod tests {
         assert_eq!(to.holds(), ["z"]);
         let file = to.0.join("bcw-skipped.txt").display().to_string();
         assert!(said.contains(&format!(
-            "\n  101 damaged files skipped (the list of them could not be written: {file}: "
+            "\n  101 damaged files skipped\n  (the list of them could not be written: {file}: "
         )));
     }
 

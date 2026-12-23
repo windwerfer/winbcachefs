@@ -44,6 +44,15 @@ def break_nodes(image, number):
     return len(found)
 
 
+def break_above(image, number, keys):
+    """Every node of btree @number above its leaves damaged: with @keys the size of the first key of its last set,
+    else the checksum; how many."""
+    found = [node for node in nodes(image, number) if struct.unpack_from("<Q", image, node + 24)[0] >> 4 & 0xf]
+    for node in found:
+        image[key_sets(image, node)[-1] + SET_KEYS if keys else node] ^= 1
+    return len(found)
+
+
 def key_sets(image, node):
     """Where each set of keys of @node that has any starts, the first written first."""
     seq = image[node + 136:node + 144]

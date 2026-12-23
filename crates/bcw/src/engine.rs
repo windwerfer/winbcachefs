@@ -4,10 +4,10 @@
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
 use crate::damage::{Damage, Watch, missing_devices};
-use crate::doubt::{Doubt, Extent, Extents, Said};
+use crate::doubt::{Doubt, Evidence, Extent, Extents, Said};
 use crate::walk::{File, Tree, host_shown};
-use crate::{host, unlock};
-use bcachefs_kernel::btree::bkey::{BkeySC, BkeyV, POS_MIN, pos};
+use crate::{host, origin, unlock};
+use bcachefs_kernel::btree::bkey::{BkeySC, BkeyV, POS_MIN, pos, spos};
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
 use bcachefs_kernel::c;
 use bcachefs_kernel::data::reflink_format::ReflinkP;
@@ -17,7 +17,7 @@ use bcachefs_kernel::data::{
     read::{self, Rbio},
 };
 use bcachefs_kernel::errcode::BchError;
-use bcachefs_kernel::format::{Btree, DegradedAction, ErrorAction};
+use bcachefs_kernel::format::{Bpos, Btree, DegradedAction, ErrorAction};
 use bcachefs_kernel::fs::{Fs, OpenFs};
 use bcachefs_kernel::opts::OptsGiven;
 use bcachefs_kernel::os::bio::{BioBox, BioSubmit, Buffer, io_buf};
@@ -38,7 +38,7 @@ use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Subvol, SubvolState};
 use std::ffi::CString;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::Path;
 use std::sync::Once;
 
@@ -365,6 +365,53 @@ impl Image {
         }
         Ok(out)
     }
+
+    /// What the extents of @inum show against what its inode @bi says; those of
+    /// shared data it points to are added to @keys.
+    fn extents(
+        &self,
+        inum: SubvolInum,
+        bi: &InodeUnpacked,
+        keys: &mut Vec<(Btree, RangeInclusive<Bpos>)>,
+    ) -> Option<Doubt> {
+        let fs = self.fs();
+        let file_end = bi.bi_size.checked_next_multiple_of(self.block());
+        let mut extents = Extents::of_a_file_to(file_end.unwrap_or(u64::MAX) >> 9);
+        let trans = bcachefs_kernel::btree_trans!(fs);
+        let (start, flags) = (pos(inum.inum, 0), BtreeIterFlags::TRIM);
+        let mut iter = BtreeIter::new(&trans, Btree::extents, start, flags);
+        let end = pos(inum.inum, u64::MAX);
+        let encoded = |k: BkeySC<'_, Ptrs>| k.ptrs_decoded(fs).any(|d| d.p.crc.is_encoded());
+        subvolume::for_each_in_subvolume_max(
+            &trans,
+            &mut iter,
+            end,
+            inum.subvol,
+            flags,
+            |_, _, k| {
+                if let Some(p) = k.arm::<ReflinkP>() {
+                    let (idx, size) = (p.v().idx(), u64::from(k.k.size));
+                    let shared = spos(0, idx, 0)..=spos(0, idx.saturating_add(size), u32::MAX);
+                    keys.push((Btree::reflink, shared));
+                }
+                if k.arm::<Allocation>().is_some() {
+                    extents.add(&Extent {
+                        start: k.k.start_offset(),
+                        end: k.k.p.offset,
+                        reserved: k.extent_is_reservation(fs),
+                        encoded: k.arm::<Ptrs>().is_some_and(encoded),
+                    });
+                }
+                Ok(())
+            },
+        )
+        .ok()?;
+        extents.doubt(&Said {
+            sectors: bi.bi_sectors,
+            sectors_dirty: bi.flag(InodeFlags::i_sectors_dirty),
+            size_dirty: bi.flag(InodeFlags::i_size_dirty),
+        })
+    }
 }
 
 impl Tree for Image {
@@ -448,44 +495,39 @@ impl Tree for Image {
         Some(cuts)
     }
 
-    /// Only of an image that is known to be damaged: on another a count can be
-    /// wrong with all data there.
-    fn doubt(&self, (inum, bi): File<'_>) -> Option<Doubt> {
-        let fs = self.fs();
-        let file_end = bi.bi_size.checked_next_multiple_of(self.block());
-        let mut extents = Extents::of_a_file_to(file_end.unwrap_or(u64::MAX) >> 9);
-        let trans = bcachefs_kernel::btree_trans!(fs);
-        let (start, flags) = (pos(inum.inum, 0), BtreeIterFlags::TRIM);
-        let mut iter = BtreeIter::new(&trans, Btree::extents, start, flags);
-        let end = pos(inum.inum, u64::MAX);
-        let encoded = |k: BkeySC<'_, Ptrs>| k.ptrs_decoded(fs).any(|d| d.p.crc.is_encoded());
-        subvolume::for_each_in_subvolume_max(
-            &trans,
-            &mut iter,
-            end,
-            inum.subvol,
-            flags,
-            |_, _, k| {
-                if k.arm::<Allocation>().is_some() {
-                    extents.add(&Extent {
-                        start: k.k.start_offset(),
-                        end: k.k.p.offset,
-                        reserved: k.extent_is_reservation(fs),
-                        encoded: k.arm::<Ptrs>().is_some_and(encoded),
-                    });
-                }
-                Ok(())
-            },
-        )
-        .ok()?;
-        drop(iter);
-        drop(trans);
-        let said = Said {
-            sectors: bi.bi_sectors,
-            sectors_dirty: bi.flag(InodeFlags::i_sectors_dirty),
-            size_dirty: bi.flag(InodeFlags::i_size_dirty),
+    /// What its extents show counts only on an image that is known to be damaged:
+    /// on another a count can be wrong with all data there.
+    fn evidence(&self, (inum, bi): File<'_>) -> Evidence {
+        let mut keys = vec![
+            (
+                Btree::inodes,
+                spos(0, inum.inum, 0)..=spos(0, inum.inum, u32::MAX),
+            ),
+            (
+                Btree::extents,
+                spos(inum.inum, 0, 0)..=spos(inum.inum, u64::MAX, u32::MAX),
+            ),
+        ];
+        let damage = self.extents(inum, bi, &mut keys);
+        let index = if self.watch.untied(self.fs()) {
+            Some("all of it".to_owned())
+        } else {
+            let bad = |k: &&(Btree, _)| origin::damaged(self.fs(), k.0, &k.1);
+            keys.iter().find(bad).map(|k| k.0.to_string())
         };
-        extents.doubt(&said).filter(|_| self.damaged())
+        Evidence {
+            damage: damage.filter(|_| self.damaged()),
+            index,
+        }
+    }
+
+    fn doubtful_names(&self, dir: SubvolInum) -> bool {
+        let names = spos(dir.inum, 0, 0)..=spos(dir.inum, u64::MAX, u32::MAX);
+        let subvol = u64::from(dir.subvol);
+        let subvol = spos(0, subvol, 0)..=spos(0, subvol, u32::MAX);
+        self.watch.untied(self.fs())
+            || origin::damaged(self.fs(), Btree::dirents, &names)
+            || origin::damaged(self.fs(), Btree::subvolumes, &subvol)
     }
 
     /// A symlink's target: its data up to the first NUL, as fusemount's
