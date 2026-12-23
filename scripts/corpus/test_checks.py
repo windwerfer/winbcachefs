@@ -579,6 +579,17 @@ class Unexplained(unittest.TestCase):
         a.stderr = not_read(b"d/b")
         self.assertEqual(corpus.untrue(a, whole), [b"d/c", b"e/\xff f"])
 
+    def test_names_are_read_as_bcw_writes_them(self):
+        name = "d e/Stra\u00dfe \U0001f600.txt".encode() + b"\xff\\\x01"
+        shown = "d e/Stra\u00dfe \U0001f600.txt".encode() + rb"\xff\\\x01"
+        for kind in (b"not read", b"not verified", b"too large"):
+            line = kind + b": /" + shown + b": why: that\n"
+            self.assertEqual(corpus.untrue(answer(6, err=b"bcw: " + line), answer(0, files={name: "1"})), [])
+            a = answer(6, err=b"bcw: %s: more, only counted from here on\n" % kind)
+            a.listed = line
+            self.assertEqual(corpus.untrue(a, answer(0, files={name: "1"})), [])
+        self.assertFalse(corpus.named(answer(6, err=b"bcw: not read: /" + shown + b": x\n"), b"d e"))
+
     def test_the_text_of_the_list_is_kept(self):
         with tempfile.TemporaryDirectory() as d:
             code = ("import os, sys; os.mkdir(sys.argv[1]); open(sys.argv[1] + '/bcw-skipped-2.txt', 'w').write('not read: /a: x');"

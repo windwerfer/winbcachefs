@@ -1012,20 +1012,21 @@ def ending(copied, damaged, rescue=False, left_out=0, others=0):
     return text if rescue else text + again % (b"file" if damaged == 1 else b"files")
 
 
+@functools.lru_cache(maxsize=8)
+def unread_paths(text, before=b""):
+    """The paths that the lines of bcw's @text that start with @before name as not there or not verified, their bytes: bcw
+    writes only what cannot be printed as \\xHH. No name on Windows has a colon."""
+    shown = re.findall(rb"(?m)^%s(?:not read|not verified|too large): /(.*?): " % before, text)
+    return {re.sub(rb"\\(?:x([0-9a-f]{2})|\\)", lambda m: bytes([int(m[1], 16)]) if m[1] else b"\\", p) for p in shown}
+
+
 def named(a, path):
     """Whether bcw's answer @a says that @path of the image could not be read."""
-    return says_unread(a.stderr, path)
-
-
-def says_unread(text, path):
-    text = b"\n" + text
-    return any(b"\nbcw: %s: /%s: " % (kind, esc(path).encode()) in text 
-               for kind in (b"not read", b"not verified", b"too large"))
+    return path in unread_paths(a.stderr, b"bcw: ")
 
 
 def listed_paths(a):
-    """The paths that the list of bcw's answer @a names as not there or not verified. No name on Windows has a colon."""
-    return {unesc(p.decode()) for p in re.findall(rb"(?m)^(?:not read|not verified|too large): /(.*?): ", a.listed)}
+    return unread_paths(a.listed)
 
 
 def refused(a):

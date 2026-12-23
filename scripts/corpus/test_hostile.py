@@ -310,7 +310,7 @@ class HostileOne(unittest.TestCase):
         self.code = corpus.Exit.READ
         said = "exit 6: 1 files wrong or missing without a word, first b'b'"
         self.assertEqual(self.one(4096), ("wrong", "wrong answer: export: %s | export --rescue --all: %s" % (said, said)))
-        with mock.patch.object(corpus, "says_unread", lambda text, path: path == b"b"):
+        with mock.patch.object(corpus, "unread_paths", lambda *a: {b"b"}):
             self.assertEqual(self.one(4096), ("clean", None))
 
     def test_an_undamaged_image_that_does_not_end_with_exit_0_gives_no_base(self):
