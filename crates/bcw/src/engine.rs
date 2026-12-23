@@ -3,7 +3,7 @@
 //! changes (no write is ever issued, the journal replays in memory), as
 //! upstream's `list` and `fusemount` open one. Names are bytes throughout.
 
-use crate::damage::{Damage, Watch, missing_devices};
+use crate::damage::{Damage, Watch, devices_given, missing_devices};
 use crate::doubt::{Doubt, Evidence, Extent, Extents, Said};
 use crate::walk::{File, Listed, Tree, host_shown};
 use crate::{host, origin, unlock};
@@ -500,6 +500,11 @@ impl Tree for Image {
 
     fn damaged(&self) -> bool {
         self.damage(false).is_some()
+    }
+
+    fn disk_missing(&self) -> bool {
+        let (given, disks) = devices_given(self.fs());
+        given < disks
     }
 
     fn read(&self, (inum, bi): File<'_>, range: Range<u64>) -> Result<Vec<u8>> {

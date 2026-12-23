@@ -13,6 +13,8 @@ pub struct Lost {
     pub why: Option<Error>,
     /// Why the rest cannot be trusted. Where in it is not known.
     pub evidence: Evidence,
+    /// Not all disks were given: what is against it may only mean that.
+    pub disk_missing: bool,
 }
 
 impl Lost {
@@ -29,19 +31,29 @@ impl Lost {
         self.verdict().is_some()
     }
 
+    fn damaged(&self) -> &'static str {
+        match self.disk_missing {
+            true => "damaged, or on the missing disk",
+            false => "damaged",
+        }
+    }
+
     /// All reasons.
     pub fn reasons(&self) -> String {
         let index = self.evidence.index.iter();
         let mut why: Vec<_> = self.why.iter().map(Error::to_string).collect();
         why.extend(self.evidence.damage.iter().map(|d| d.why.clone()));
-        why.extend(index.map(|i| format!("the index that leads to it is damaged ({i})")));
+        why.extend(index.map(|i| {
+            let damaged = self.damaged();
+            format!("the index that leads to it is {damaged} ({i})")
+        }));
         why.join("; ")
     }
 
     /// The report's line for the file, of which nothing is kept.
     pub fn skipped(&self) -> String {
         match self.verdict() {
-            Some(Verdict::Damaged) => format!("damaged: {}", self.reasons()),
+            Some(Verdict::Damaged) => format!("{}: {}", self.damaged(), self.reasons()),
             _ => self.reasons(),
         }
     }

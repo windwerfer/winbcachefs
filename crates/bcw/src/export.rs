@@ -323,7 +323,7 @@ impl Export<'_> {
             k => {
                 // it can be a file, if its inode is damaged; not if its
                 // directory says the same of it
-                let mut lost = Lost::default();
+                let mut lost = self.lost();
                 let sure = e.listed == Some(k);
                 if let Some(verdict) = self.suspect(e, &mut lost).filter(|_| !sure) {
                     report.bad_file(&below(self.at, &e.path), verdict, false, lost.skipped());
@@ -374,6 +374,14 @@ impl Export<'_> {
         self.doubted.insert(e.path.clone());
     }
 
+    /// For what there is against a file.
+    fn lost(&self) -> Lost {
+        Lost {
+            disk_missing: self.img.disk_missing(),
+            ..Lost::default()
+        }
+    }
+
     /// Whether something but its reads is against @e; what to @lost.
     fn suspect(&self, e: &Entry, lost: &mut Lost) -> Option<Verdict> {
         lost.evidence = self.img.evidence((e.inum, &e.inode));
@@ -403,7 +411,7 @@ impl Export<'_> {
             });
             let mut lost = Lost {
                 why: read.err(),
-                ..Lost::default()
+                ..self.lost()
             };
             self.suspect(e, &mut lost);
             match lost.any() {
@@ -440,7 +448,7 @@ impl Export<'_> {
     /// Whether @e is not known to be good. Read only if nothing else says so, and
     /// only where it has data: its size may be any.
     fn to_rescue(&self, e: &Entry) -> bool {
-        let suspect = || self.suspect(e, &mut Lost::default()).is_some();
+        let suspect = || self.suspect(e, &mut self.lost()).is_some();
         let (file, size) = ((e.inum, &e.inode), e.inode.bi_size);
         let unreadable = || {
             let mut from = 0;
@@ -467,7 +475,7 @@ impl Export<'_> {
         report: &mut Report<'_>,
     ) -> std::result::Result<bool, Failed> {
         let (size, at) = (e.inode.bi_size, &place.path);
-        let mut lost = Lost::default();
+        let mut lost = self.lost();
         let worthless = |lost: &Lost| match self.how.rescue {
             true => lost.why.is_some() && lost.unread == size,
             false => lost.any(),
@@ -515,7 +523,7 @@ impl Export<'_> {
         report: &mut Report<'_>,
     ) -> std::result::Result<bool, Failed> {
         let whole = |out: &mut dyn Out| {
-            let mut lost = Lost::default();
+            let mut lost = self.lost();
             self.copy(e, false, &mut lost, out).map(|()| lost)
         };
         let not_kept = |why: String| match self.how.rescue {
@@ -529,7 +537,7 @@ impl Export<'_> {
             return Err(bad(&lost, not_kept));
         }
         let out = (self.create)(to).map_err(Failed::Host)?;
-        let mut lost = Lost::default();
+        let mut lost = self.lost();
         let f = written(out, |out| {
             lost = whole(out)?;
             match lost.any() {
@@ -1091,6 +1099,27 @@ mod tests {
         let img = img.unverified("a").file_cut("e", b"5", 0).unchecked("e");
         let (_, said) = exported(&img, &Scratch::new("unchecked-bad"));
         assert!(said.contains("\n  1 file has no checksum, "), "{said}");
+    }
+
+    #[test]
+    fn what_may_be_on_a_missing_disk_is_not_said_to_be_damaged() {
+        let img = TestTree::new()
+            .file_cut("a", b"one", 0)
+            .file_cut("b", &data(3 * PIECE), PIECE)
+            .file("c", b"3")
+            .unverified("c")
+            .without_a_disk();
+        for how in [WHOLE, RESCUE] {
+            let to = Scratch::new("no-disk");
+            ended(|report| export(&img, &create, &[], &to.0, how, report));
+            let list = list(&to);
+            assert_eq!(list.len(), 3);
+            for line in list {
+                let may = line.matches("damaged, or on the missing disk").count();
+                assert_eq!(may, line.matches("damaged").count(), "{line}");
+                assert_eq!(may, 1, "{line}");
+            }
+        }
     }
 
     #[test]

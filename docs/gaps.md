@@ -367,7 +367,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   filesystem killed soon after its format looks; a node dropped from the cache between its read and the look at it.
   An image marked on disk as having lost data also ends with exit 6 until a repair on Linux clears the mark; the
   message says that. With a device missing, the message says that and not "damaged", also if only a file's data
-  could not be read or the filesystem did not open; a device removed from the filesystem is not missing.
+  could not be read or the filesystem did not open; the end of an export calls no file damaged then (2026-12-23), as a damaged one cannot be told from
+  one on the missing disk, and asks for all image files instead of `--rescue`; a device removed from the filesystem is not missing.
 - **A file as zeroes under its own name (2026-12-22, fixed for `export`):** with a lost `extents` key the place reads as a
   hole. On an image known to be damaged `export` now compares each file's extents with its inode's sector count
   (`bi_sectors`); where they differ, the file is damaged: named, not copied, and with `--rescue` a `NAME.incomplete` whose

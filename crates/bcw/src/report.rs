@@ -2,7 +2,7 @@
 //! What a command could not give: each entry named on stderr as it is met,
 //! all of them counted at the end, and which error the command ends with.
 
-use crate::damage::Damage;
+use crate::damage::{Damage, State};
 use crate::doubt::Verdict;
 use crate::ending::{Ending, Good};
 use bcw_core::error::{Class, Error, Result};
@@ -301,13 +301,16 @@ impl<'a> Report<'a> {
             Ok(()) if self.any_unread() || damage.is_some() => Some(Class::Read),
             Ok(()) => None,
         };
-        let known = damage.as_ref().is_some_and(Damage::of_the_image);
+        let state = damage.as_ref().map_or(State::Healthy, Damage::state);
         let damage = damage.map(|d| d.to_string());
         let mut words = Vec::new();
         if let Some(ending) = self.ending.take() {
-            words.extend(damage);
+            // the end of an export says itself that a disk is missing
+            if !matches!(state, State::DiskMissing(..)) {
+                words.extend(damage);
+            }
             let why = done.err().map_or(String::new(), |e| e.msg);
-            words.push(ending.text(known, &why));
+            words.push(ending.text(state, &why));
         } else {
             if self.unread != 0 {
                 words.push(format!(
@@ -492,6 +495,22 @@ mod tests {
         assert!(r.unwrap_err().msg.starts_with("the image is damaged"));
         assert!(said.starts_with("bcw: not read: /f: EIO\nbcw: not read, in all: 1."));
         assert_eq!(said.lines().count(), 2);
+    }
+
+    #[test]
+    fn an_export_without_a_disk_says_so_once_and_not_that_files_are_damaged() {
+        let mut err = Vec::new();
+        let mut report = Report::new(&mut err);
+        report.keep();
+        report.bad_file("/f", Verdict::Damaged, false, "EIO");
+        report.ended(GOOD, false, None, |_| Ok("bcw-skipped.txt".into()));
+        let e = report
+            .end(Ok(()), Some(Damage::of_a_missing_device()), false)
+            .unwrap_err();
+        assert_eq!(e.class, Class::Read);
+        assert_eq!(e.msg.matches("missing").count(), 1, "{}", e.msg);
+        assert!(!e.msg.contains("damaged") && !e.msg.contains("--rescue"));
+        assert_eq!(String::from_utf8(err).unwrap(), "bcw: not read: /f: EIO\n");
     }
 
     #[test]

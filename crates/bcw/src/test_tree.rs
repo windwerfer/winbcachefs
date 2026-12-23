@@ -52,6 +52,7 @@ pub struct TestTree {
     nodes: HashMap<u64, Node>,
     next: u64,
     damaged: bool,
+    disk_missing: bool,
     reads: Cell<u64>,
     /// What cuts() says, if not the truth.
     cuts: Option<Vec<u64>>,
@@ -67,6 +68,7 @@ impl TestTree {
             nodes: HashMap::from([(SubvolInum::ROOT.inum, root)]),
             next: SubvolInum::ROOT.inum + 1,
             damaged: false,
+            disk_missing: false,
             reads: Cell::new(0),
             cuts: None,
         }
@@ -210,6 +212,12 @@ impl TestTree {
         self
     }
 
+    /// Not all its disks were given.
+    pub fn without_a_disk(mut self) -> Self {
+        self.disk_missing = true;
+        self
+    }
+
     /// A symlink whose target cannot be read.
     pub fn bad_symlink(self, path: &str) -> Self {
         let node = Node {
@@ -298,6 +306,10 @@ impl Tree for TestTree {
 
     fn damaged(&self) -> bool {
         self.damaged
+    }
+
+    fn disk_missing(&self) -> bool {
+        self.disk_missing
     }
 
     fn read(&self, file: Inode<'_>, range: Range<u64>) -> Result<Vec<u8>> {

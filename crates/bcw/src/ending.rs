@@ -2,6 +2,8 @@
 //! The last words of an export: short, with numbers instead of names. Each
 //! entry was named when it was met, and is in the list.
 
+use crate::damage::{State, give_all};
+
 /// The good files of an export: those left out were not asked for.
 #[derive(Default, Clone, Copy)]
 pub struct Good {
@@ -43,27 +45,37 @@ fn count(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// How many there are of a kind, and what one and what many are called.
+type Kind = (u64, &'static str, &'static str);
+
 impl Ending {
     fn any_lost(&self) -> bool {
         self.damaged + self.unverified + self.folders + self.unwritten + self.too_large != 0
     }
 
-    /// It in words, of an image that is known to be @damaged or not. @why is
-    /// what stopped it.
-    pub fn text(&self, damaged: bool, why: &str) -> String {
+    /// It in words, of an image in this @state. @why is what stopped it.
+    pub fn text(&self, state: State, why: &str) -> String {
         let copied = count(self.good.copied, "file copied", "files copied");
-        let mut text = match &self.stopped {
-            Some(path) => {
+        let mut text = match (&self.stopped, state) {
+            (Some(path), _) => {
                 format!("Export stopped at {path}: {why}. What comes after it was not copied.")
             }
-            None if damaged => "Export finished, but the image is damaged.".into(),
-            None if self.any_lost() => "Export finished with errors.".into(),
-            None if self.good.left_out != 0 => {
+            (None, State::Damaged) => "Export finished, but the image is damaged.".into(),
+            (None, State::DiskMissing(given, disks)) => format!(
+                "Export finished, but a disk of this file system is missing ({given} of {disks} \
+                 given)."
+            ),
+            (None, _) if self.any_lost() => "Export finished with errors.".into(),
+            (None, _) if self.good.left_out != 0 => {
                 "Export finished. There is nothing to rescue.".into()
             }
-            None => format!("Export finished. {copied}."),
+            (None, _) => format!("Export finished. {copied}."),
         };
-        let whole = self.stopped.is_none() && !damaged && !self.any_lost();
+        if let (Some(_), State::DiskMissing(given, disks)) = (&self.stopped, state) {
+            text +=
+                &format!("\n  a disk of this file system is missing ({given} of {disks} given)");
+        }
+        let whole = self.stopped.is_none() && state == State::Healthy && !self.any_lost();
         if !whole && self.good.copied != 0 {
             text += &format!("\n  {copied}");
         }
@@ -75,7 +87,8 @@ impl Ending {
                 "files have no checksums, so damage in them cannot be noticed.",
             );
         }
-        self.lost(&mut text);
+        let disk_missing = matches!(state, State::DiskMissing(..));
+        self.lost(disk_missing, &mut text);
         if self.good.left_out != 0 {
             let files = "good files left out: --rescue --all copies them too";
             text += "\n  ";
@@ -108,6 +121,10 @@ impl Ending {
             }
             None => {}
         }
+        if disk_missing {
+            text += &format!("\n{} Then export again into an empty folder.", give_all());
+            return text;
+        }
         let skipped = self.damaged - self.parts + self.unverified - self.unverified_parts;
         if skipped != 0 && !self.rescue {
             let files = if skipped == 1 { "file" } else { "files" };
@@ -125,9 +142,44 @@ impl Ending {
         text
     }
 
-    /// A line for each kind of what is not there, or not known to be good.
-    fn lost(&self, text: &mut String) {
-        for (n, one, many) in [
+    /// A line for each kind of what is not there, or not known to be good. With a
+    /// @disk_missing nobody can tell what is damaged and what is only there.
+    fn lost(&self, disk_missing: bool, text: &mut String) {
+        let kinds = match disk_missing {
+            true => self.without_a_disk(),
+            false => self.damaged_kinds(),
+        };
+        for (n, one, many) in kinds.into_iter().chain(self.other_kinds()) {
+            if n != 0 {
+                *text += &format!("\n  {}", count(n, one, many));
+            }
+        }
+    }
+
+    fn without_a_disk(&self) -> Vec<Kind> {
+        vec![
+            (
+                self.parts,
+                "file saved as NAME.incomplete, as far as it can be read",
+                "files saved as NAME.incomplete, as far as they can be read",
+            ),
+            (
+                self.unverified_parts,
+                "file saved with .unverified in its name: it is probably fine, but cannot be \
+                 verified",
+                "files saved with .unverified in their names: they are probably fine, but cannot \
+                 be verified",
+            ),
+            (
+                self.damaged - self.parts + self.unverified - self.unverified_parts,
+                "file skipped that cannot be read, or not be verified",
+                "files skipped that cannot be read, or not be verified",
+            ),
+        ]
+    }
+
+    fn damaged_kinds(&self) -> Vec<Kind> {
+        vec![
             (
                 self.parts,
                 "damaged file saved as NAME.incomplete, as far as it can be read",
@@ -152,6 +204,11 @@ impl Ending {
                 "files skipped that cannot be verified: they are probably fine, but the index \
                  that leads to them is damaged",
             ),
+        ]
+    }
+
+    fn other_kinds(&self) -> [Kind; 2] {
+        [
             (
                 self.folders,
                 "folder that may hold more files than were found",
@@ -162,11 +219,7 @@ impl Ending {
                 "problem with writing to the target",
                 "problems with writing to the target",
             ),
-        ] {
-            if n != 0 {
-                *text += &format!("\n  {}", count(n, one, many));
-            }
-        }
+        ]
     }
 }
 
@@ -194,7 +247,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              1195 files copied\n  \
              5 damaged files skipped\n  \
@@ -207,7 +260,7 @@ mod tests {
             ..end
         };
         assert_eq!(
-            one.text(false, ""),
+            one.text(State::Healthy, ""),
             "Export finished with errors.\n  \
              1 file copied\n  \
              1 damaged file skipped\n  \
@@ -226,7 +279,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              5 damaged files saved as NAME.incomplete, as far as they can be read\n  \
              2 damaged files skipped\n  \
@@ -244,7 +297,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              1195 files copied\n  \
              3 damaged files skipped\n  \
@@ -260,7 +313,7 @@ mod tests {
             end.rescue,
         ) = (0, 1, 1, true);
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              1195 files copied\n  \
              1 file saved with .unverified in its name: it is probably fine, but the index that \
@@ -282,14 +335,14 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              5 damaged files saved as NAME.incomplete, as far as they can be read\n  \
              1195 good files left out: --rescue --all copies them too"
         );
         (end.damaged, end.parts, end.good.left_out) = (0, 0, 1);
         assert_eq!(
-            end.text(false, ""),
+            end.text(State::Healthy, ""),
             "Export finished. There is nothing to rescue.\n  \
              1 good file left out: --rescue --all copies it too"
         );
@@ -302,7 +355,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  2 files copied"
         );
     }
@@ -313,10 +366,13 @@ mod tests {
             good: copied(1200),
             ..Ending::default()
         };
-        assert_eq!(end.text(false, ""), "Export finished. 1200 files copied.");
+        assert_eq!(
+            end.text(State::Healthy, ""),
+            "Export finished. 1200 files copied."
+        );
         end.unsupported = 1;
         assert_eq!(
-            end.text(false, ""),
+            end.text(State::Healthy, ""),
             "Export finished. 1200 files copied.\n  \
              1 symlink or special file left out: not supported yet"
         );
@@ -333,13 +389,13 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(false, ""),
+            end.text(State::Healthy, ""),
             "Export finished. 7 files copied.\n  \
              2 files have no checksums, so damage in them cannot be noticed."
         );
         (end.good.unchecked, end.damaged) = (1, 1);
         assert_eq!(
-            end.text(false, ""),
+            end.text(State::Healthy, ""),
             "Export finished with errors.\n  7 files copied\n  \
              1 file has no checksum, so damage in it cannot be noticed.\n  \
              1 damaged file skipped\n\
@@ -356,7 +412,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(true, ""),
+            end.text(State::Damaged, ""),
             "Export finished, but the image is damaged.\n  \
              3 files copied\n  \
              1 file left out because of the output limit\n  \
@@ -366,7 +422,7 @@ mod tests {
         );
         (end.too_large, end.damaged) = (2, 1);
         assert_eq!(
-            end.text(false, ""),
+            end.text(State::Healthy, ""),
             "Export finished with errors.\n  \
              3 files copied\n  \
              1 damaged file skipped\n  \
@@ -376,6 +432,48 @@ mod tests {
              If the sizes of the files left out look right in the list, run it again into an empty \
              folder with --no-limit or a larger --max-output."
         );
+    }
+
+    #[test]
+    fn without_a_disk_no_file_is_called_damaged() {
+        let mut end = Ending {
+            good: copied(3),
+            damaged: 2,
+            unverified: 1,
+            list: listed(),
+            ..Ending::default()
+        };
+        let joined = if cfg!(windows) { ';' } else { ':' };
+        let give = format!(
+            "Give all its image files together, joined by `{joined}`. Then export again into an \
+             empty folder."
+        );
+        let state = State::DiskMissing(1, 2);
+        let first = "Export finished, but a disk of this file system is missing (1 of 2 given).";
+        assert_eq!(
+            end.text(state, ""),
+            format!(
+                "{first}\n  3 files copied\n  \
+                 3 files skipped that cannot be read, or not be verified\n  \
+                 (list: bcw-skipped.txt)\n{give}"
+            )
+        );
+        (end.parts, end.unverified_parts, end.rescue) = (1, 1, true);
+        assert_eq!(
+            end.text(state, ""),
+            format!(
+                "{first}\n  3 files copied\n  \
+                 1 file saved as NAME.incomplete, as far as it can be read\n  \
+                 1 file saved with .unverified in its name: it is probably fine, but cannot be \
+                 verified\n  \
+                 1 file skipped that cannot be read, or not be verified\n  \
+                 (list: bcw-skipped.txt)\n{give}"
+            )
+        );
+        end.stopped = Some("/c".into());
+        let stopped = end.text(state, "full");
+        assert!(stopped.starts_with("Export stopped at /c: full."));
+        assert!(stopped.contains("\n  a disk of this file system is missing (1 of 2 given)\n"));
     }
 
     #[test]
@@ -389,7 +487,7 @@ mod tests {
             ..Ending::default()
         };
         assert_eq!(
-            end.text(false, "out/c: no space"),
+            end.text(State::Healthy, "out/c: no space"),
             "Export stopped at /c: out/c: no space. What comes after it was not copied.\n  \
              3 files copied\n  \
              1 folder that may hold more files than were found\n  \

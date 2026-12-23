@@ -238,7 +238,7 @@ impl Watch {
     ) -> Option<Damage> {
         self.look(fs);
         let lost_now = |b: Btree| self.noted(b) || fs.btree.cache.roots.error(b.0).is_some();
-        let (given, devices) = (fs.online_members().count(), fs.members().count());
+        let (given, devices) = devices_given(fs);
         let lost: Vec<Btree> = (0..BTREES)
             .map(Btree)
             .filter(|&b| matters(b, fs.nr_devices()) && (fs.btree_lost_data(b) || lost_now(b)))
@@ -265,6 +265,11 @@ impl Watch {
             found,
         })
     }
+}
+
+/// How many devices of @fs were given, and how many it has.
+pub fn devices_given(fs: &Fs) -> (usize, usize) {
+    (fs.online_members().count(), fs.members().count())
 }
 
 /// The btrees the superblocks on @devs say lost data before this open, which
@@ -425,7 +430,8 @@ fn missing_device(given: usize, devices: usize) -> String {
     format!("a device of this filesystem is missing ({given} of {devices} found)")
 }
 
-fn give_all() -> String {
+/// What to do about a missing device.
+pub fn give_all() -> String {
     format!(
         "Give all its image files together, joined by `{}`.",
         if cfg!(windows) { ';' } else { ':' }
@@ -441,6 +447,16 @@ fn nothing_lost(given: usize, devices: usize, unread: bool) -> Option<Damage> {
     })
 }
 
+/// What is known of an image, for the end of an export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Healthy,
+    Damaged,
+    /// So many of its disks were given, of so many. What cannot be read then may be
+    /// damaged, or on the others.
+    DiskMissing(usize, usize),
+}
+
 /// Why an answer may be incomplete or wrong.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Damage {
@@ -449,9 +465,19 @@ pub struct Damage {
 }
 
 impl Damage {
-    /// Whether the image itself is, and not just given without a device.
-    pub fn of_the_image(&self) -> bool {
-        !matches!(self.cause, Cause::DeviceMissing(..))
+    pub fn state(&self) -> State {
+        match self.cause {
+            Cause::DeviceMissing(given, devices) => State::DiskMissing(given, devices),
+            _ => State::Damaged,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn of_a_missing_device() -> Self {
+        Damage {
+            cause: Cause::DeviceMissing(1, 2),
+            found: Found::default(),
+        }
     }
 
     #[cfg(test)]
