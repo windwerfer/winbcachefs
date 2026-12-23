@@ -27,6 +27,8 @@ What the owner said on 2026-12-22; nothing of ours has been built there yet. Cor
 
 ## Passing files
 
+What all three ports know about it, a server for later included: `file-exchange.md` and `cloud-computer.md` in `../bcachefs-shared`.
+
 Through one private Claude artifact per account, kept and reused; tested by the Android manager on 2026-12-22, not yet here.
 Both sessions must run on the same account. Its slug is in the manager's private notes, never in a repository.
 

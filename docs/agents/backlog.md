@@ -31,21 +31,18 @@ androidbcachefs switches its image script to `bti` itself. That is that project'
 
 ## 2. Damage must not look like success
 
-Found and reproduced on 2026-12-22 ([G7](../gaps.md#g7-hostile-images)); before the kit, because both change `bcw.exe`.
+[G7](../gaps.md#g7-hostile-images); before the kit, because it changes `bcw.exe`.
 
-1. **Lost data ends with exit 0.** One flipped bit in `snapshots` hides a directory and a file. `bcw` must report it and
-   end with an error code; the hostile run must compare what exit 0 printed with the undamaged image.
-2. **An endless loop in `fs/`** on a damaged child pointer (G7): in work, branch `btree-loop`.
+The rules: [decisions](decisions.md), 2026-12-23. In this order:
 
-3. **`export --rescue` and `--rescue --ignore-checksums`** ([decisions](decisions.md), 2026-12-22): after 1 and 2 are merged, before the kit.
-   Without a flag the beginning of a damaged file is then no longer kept. First find out whether the engine gives out data
-   with a wrong checksum, and in what pieces a file can be read around a bad place; and compare with the
-   documentation of the tools the decision names.
-
-4. **An ordinary torn write often looks like damage:** with the newest flushed journal entry's checksum broken, 46 of 60
+1. **`export --rescue`**, strict by default: in work, branch `rescue`.
+2. **An ordinary torn write often looks like damage:** with the newest flushed journal entry's checksum broken, 46 of 60
    unclean images ended with exit 6. A trial build with the engine's option `read_entire_journal` gave exit 0 and the note
    on all 46, without a change in `fs/`. To find out first: are the listings right (compare them with the undamaged
-   image), and what does it cost in memory and time on a large journal? G7, "Torn, but exit 6".
+   image), and what does it cost in memory and time on a large journal? G7, "Torn, but exit 6". The aim is the message
+   "This stick was not removed safely. Everything saved up to 14:32 is fine.", with the time from the journal.
+3. **`bcw check`:** reads all, copies nothing.
+4. **`export --rescue --ignore-checksums`.** First find out in what pieces the engine gives out data with a wrong checksum.
 
 ## 2b. Alpha: one kit for one run on the real Windows PC
 
@@ -70,4 +67,5 @@ Next is B1.
 - **D1:** cross-check `snapshots.img` against the kernel's bcachefs, on a Linux host that has it.
 - **W12, W13:** `replicas=2` with all members and 4096-byte sectors on a real PC
   ([how](../real-windows-test.md#the-nvme-4k-test)). The drive now also holds `/var/tmp`: needs the owner.
+- **A previous version of a file, and undelete** ([ROADMAP](../../ROADMAP.md#phases)): one trial with `journal_rewind` for both.
 - **Phase 2, the read-only mount** ([G9](../gaps.md#g9-read-only-winfsp-mount-and-its-licence)): after alpha.

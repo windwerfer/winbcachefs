@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC it lists, reads and exports the SD card's filesystems, the encrypted one included (2026-12-16), and passes the bundle, 561 of 561 (2026-12-21, [results](docs/real-windows-results.md)); alpha still needs W1, W5 and W7 in full there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-22 · **Change:** minor (current focus: alpha; the queue is the backlog) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-23 · **Change:** minor (later: a previous version of a file, undelete) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -24,6 +24,13 @@ done is a goal, not a promise.
 | 2 | Read-only mount | ⬜ not started | Windows VM (needs hardware) | names contract frozen; Explorer lists a volume and copies a file out hash-equal; no write to the image after a killed process |
 | 3 | Real devices and hard features | 🟡 in progress: on a real Windows PC (2026-12-16) the SD card's encrypted filesystem reads (W11) and its erasure-coded one reads degraded from 2 of 3 members, and (2026-12-21) the two-member image `multi-2dev` with both members (W12 partly); replicas=2 with every member and 4096-byte sectors next (NVMe) | dev container with the test card, then a Windows machine | encrypted, multi-device and erasure-coded images read; a real USB device read read-only after the owner's explicit approval |
 | 4 | Upstream | ⬜ not started | owner-led | small diff offered on [#983](https://github.com/koverstreet/bcachefs-tools/issues/983) with results; feedback incorporated |
+
+Later, wanted by the owner (2026-12-23), after the damage work in the [backlog](docs/agents/backlog.md); nothing of it is tried yet:
+
+- **A previous version of a damaged file**, read from an older state of the filesystem, with that state's date in the name.
+- **Undelete**, built into `bcw`: what was deleted recently, as long as its space was not used again.
+
+Both start with one trial: how far back the engine's `journal_rewind` goes, and whether it works read-only.
 
 Later, not planned: write support.
 

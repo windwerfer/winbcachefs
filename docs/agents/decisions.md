@@ -724,3 +724,18 @@ person can read, above all in the repository. It holds for what a cloud session 
 **Exception, a last resort:** encoded data that is part of a test, needs the encoding, and has a valid reason that is well
 explained beside it. It is a smell to whoever stumbles across it, who must be able to turn it into plain text or to make exactly
 the same bytes again. Three such samples exist, in the decompression patch: `scripts/codec-samples.py` does both.
+
+## 2026-12-23 (adopted, owner): damaged files, the same on Windows, Android and macOS
+
+On the owner's decision (Thomas, 2026-12-23). The rules R1 to R8 and their wording are in `reader-behaviour.md`, the design in
+`rescue-design.md`, both in `../bcachefs-shared`, a local repository that all three managers read. For `bcw`:
+
+- **Strict by default:** a file is copied under its own name only if it and the index that leads to it pass their checksums.
+- **Two kinds, counted apart:** *damaged* (the file's own data) and *cannot be verified* (only the index that leads to it).
+- **`--rescue`** saves only what a normal export skips; `--rescue --all` adds the good files. `--ignore-checksums` stays a
+  second, separate choice (2026-12-22).
+- **Names:** `photo.jpg.incomplete` (damaged), `photo.unverified.jpg` (cannot be verified), `photo.recovered-DATE.jpg` (a previous version).
+- **The end of an export** is short: numbers, "skipped", where the list is; no names again and no vague warning.
+- **A disk that was not removed safely** is not damaged: a note says so, and up to when everything is there.
+- **`bcw check`** reads all, copies nothing and gives both numbers and the list.
+- **Order:** `--rescue`, the torn write, `bcw check`, `--ignore-checksums`; later a previous version and undelete.

@@ -2,6 +2,7 @@
 # hostile: truncated and bit-flipped corpus images, bcw.exe under Wine
 hostile_variants = 640
 hostile_clean = 640
+hostile_wrong = 0
 hostile_crash = 0
 hostile_hang = 0
 hostile_rows = 20

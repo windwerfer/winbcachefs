@@ -55,7 +55,8 @@ from steering new work.
    data a test cannot do without, with the reason and its origin explained beside it.
 9. **Our own Rust is `unsafe`-free** (`#![forbid(unsafe_code)]`). In the Windows port `unsafe` is allowed only
    where FFI needs it; every site has a safety comment and shows up in the `Unsafe` CI report.
-10. **Where we write.** This repository and `../bcachefs-test-images` (its own `AGENTS.md` applies there).
+10. **Where we write.** This repository, `../bcachefs-test-images` and `../bcachefs-shared` (what the three
+    ports share; each has its own `AGENTS.md`, which applies there).
     `../.devcontainer` may be changed if the owner is told of every change. Nothing else in the parent folder:
     read `../androidbcachefs` and `../macosbcachefs` freely; to change one, ask.
 

@@ -226,3 +226,5 @@ Entry shape:
   The state before a torn journal entry is known from the entry: its keys are unpacked and name what was made, so
   `damage.left_out()` reads them, and no reader or oracle is asked. Which of the older entries may differ is a count, not
   a list of names, as the dirents of older inodes may be in packed btree nodes only.
+- 2026-12-23, manager: `bcw cat` still prints a damaged file up to the bad place and ends with an error: the strict rule is about files that get
+  a name on the user's disk.
