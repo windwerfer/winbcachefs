@@ -195,8 +195,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   - `--rescue --ignore-checksums` is not built. The engine gives such data out ([plan](agents/plan-rescue.md), b).
   - Next to a btree node of extents that cannot be read, `--rescue` can lose up to 64 KiB that are good. Shared (reflinked)
     data and an image without data checksums are in no test image: their cuts are tried in no test.
-  - A killed `bcw` can leave a file of at most 1 MiB cut short under its own name, and a larger one if `NAME.incomplete`
-    is longer than the target takes. Between the look whether a name is free and the rename, another program can take it,
+  - A killed `bcw` can leave a file of at most 1 MiB cut short under its own name, and a larger one if the target takes no
+    name as long as `NAME.incomplete`, though it is cut to 255 (2026-12-23). Between the look whether a name is free and the rename, another program can take it,
     and its file is then overwritten: std has no rename that refuses.
   - Errors at closing a file are not seen (a network drive may report a failed write only there): `File`'s drop ignores them.
   - The files a full disk or a file that is there already left out are not named: the end and the list say at which path the

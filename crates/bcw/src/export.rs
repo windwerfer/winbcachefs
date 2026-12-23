@@ -634,8 +634,8 @@ impl Export<'_> {
     }
 
     /// A new file for the parts of @e beside @to, under a name no entry of the
-    /// image has. None if there can be none, as when @to's is as long as a name
-    /// can be. An error if @to is taken, before all of @e is read for nothing.
+    /// image has. None if there can be none, as on a disk that takes only short
+    /// names. An error if @to is taken, before all of @e is read for nothing.
     fn part_file(&self, e: &Entry, to: &Path) -> io::Result<Option<(Place, Box<dyn Out>)>> {
         // the good file of an export before does no harm: @to is not made
         if self.how.good() {
@@ -1066,31 +1066,31 @@ mod tests {
 
     #[test]
     fn a_copied_file_without_checksums_is_counted_whatever_its_size() {
-        let long = "x".repeat(255);
         let large = data(3 * PIECE);
         let img = TestTree::new()
             .file("a", b"1")
             .unchecked("a")
             .file("b", &large)
             .unchecked("b")
-            .file(&long, &large)
-            .unchecked(&long)
-            .file("d", b"4");
+            .file("c", b"3");
+        let to = Scratch::new("unchecked-one-read");
+        let (_, said) = exported_by(&no_part, &img, &to);
+        assert!(said.contains("\n  2 files have no checksums, "), "{said}");
         let to = Scratch::new("unchecked");
         let (code, said) = exported(&img, &to);
         assert_eq!(
             (code, &*said),
             (
                 0,
-                "bcw: Export finished. 4 files copied.\n  \
-                 3 files have no checksums, so damage in them cannot be noticed.\n"
+                "bcw: Export finished. 3 files copied.\n  \
+                 2 files have no checksums, so damage in them cannot be noticed.\n"
             )
         );
         assert!(to.read("b") == large);
         // what is not copied is not one of them
         let img = img.unverified("a").file_cut("e", b"5", 0).unchecked("e");
         let (_, said) = exported(&img, &Scratch::new("unchecked-bad"));
-        assert!(said.contains("\n  2 files have no checksums, "), "{said}");
+        assert!(said.contains("\n  1 file has no checksum, "), "{said}");
     }
 
     #[test]
@@ -1570,13 +1570,20 @@ mod tests {
         assert!(!said.contains(['\u{9b}', '\u{7f}']), "{said}");
     }
 
+    /// create() on a disk that takes no name of a part, as one of short names.
+    fn no_part(path: &Path) -> io::Result<Box<dyn Out>> {
+        match path.to_string_lossy().contains(".incomplete") {
+            true => Err(io::ErrorKind::InvalidFilename.into()),
+            false => create(path),
+        }
+    }
+
     #[test]
     fn r6_a_part_that_cannot_have_a_name_is_not_kept() {
-        let long = "x".repeat(255);
         let img = TestTree::new()
-            .file_cut(&long, &[7; 2 * PIECE], PIECE)
-            .file(&"y".repeat(255), &[7; 2 * PIECE])
-            .file_bad(&"z".repeat(255), &[7; PIECE], 512, &[1]);
+            .file_cut("x", &[7; 2 * PIECE], PIECE)
+            .file("y", &[7; 2 * PIECE])
+            .file_bad("z", &[7; PIECE], 512, &[1]);
         for (how, end) in [
             (WHOLE, ": damaged: reading file data: EIO\n"),
             (
@@ -1584,18 +1591,57 @@ mod tests {
                 "EIO; what could be read was not kept, as no NAME.incomplete can be made\n",
             ),
         ] {
-            let to = Scratch::new("long");
-            let made = RefCell::default();
-            let make = while_somebody_makes(&made, None);
+            let to = Scratch::new("no-part");
+            let made = RefCell::new(Vec::<String>::new());
+            let make = |path: &Path| {
+                let out = no_part(path)?;
+                let name = path.file_name().unwrap().to_str().unwrap();
+                made.borrow_mut().push(name.to_owned());
+                Ok(out)
+            };
             let (code, said) = ended(|report| export(&img, &make, &[], &to.0, how, report));
             assert_eq!(code, 6, "{said}");
-            assert_eq!(to.holds(), ["bcw-skipped.txt", &"y".repeat(255)]);
+            assert_eq!(to.holds(), ["bcw-skipped.txt", "y"]);
             assert_eq!(said.matches(end).count(), 2, "{said}");
             // R6: not even for a moment
-            assert_eq!(
-                *made.borrow(),
-                ["y".repeat(255).as_str(), "bcw-skipped.txt"]
-            );
+            assert_eq!(*made.borrow(), ["y", "bcw-skipped.txt"]);
+        }
+    }
+
+    #[test]
+    fn r4_r6_r7_a_file_whose_name_is_too_long_for_a_tag_is_saved_under_a_shorter_one() {
+        let (x, large) = ("x".repeat(250), data(3 * PIECE));
+        let name = |last: &str| format!("{x}{last}");
+        let short = |tag: &str, n: usize| format!("{}{tag}", "x".repeat(n));
+        let mut part = large.clone();
+        part[512..1024].fill(0);
+        let img = TestTree::new()
+            .file_bad(&name("1.jpg")[1..], &large, 512, &[1])
+            .file_bad(&name("2.jpg")[1..], &large, 512, &[1])
+            .file(&name("3.jpg")[1..], &large)
+            .unverified(&name("3.jpg")[1..])
+            .file(&name("4.jpg")[1..], b"small")
+            .unverified(&name("4.jpg")[1..])
+            .file(&name("5.jpg")[1..], &large);
+        let to = Scratch::new("long");
+        let (code, said) = rescued(&img, &to);
+        assert_eq!(code, 6, "{said}");
+        let saved = [
+            (short(".jpg.incomplete", 240), &part[..]),
+            (short(".jpg.incomplete-2", 238), &part[..]),
+            (short(".unverified.jpg", 240), &large[..]),
+            (short(".unverified-2.jpg", 238), b"small"),
+            (name("5.jpg")[1..].to_owned(), &large[..]),
+        ];
+        assert_eq!(to.holds().len(), saved.len() + 1, "{said}");
+        for (name, data) in &saved {
+            assert!(to.read(name) == *data, "{name}");
+        }
+        // the list has the name it had, and the one it has now
+        let list = list(&to);
+        for (line, (n, (now, _))) in list.iter().zip([1, 2, 3, 4].iter().zip(&saved)) {
+            assert!(line.contains(&format!(": /{}{n}.jpg: ", &x[1..])), "{line}");
+            assert!(line.contains(&format!(" is in {now}")), "{line}");
         }
     }
 

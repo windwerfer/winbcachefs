@@ -265,3 +265,6 @@ Entry shape:
   is damaged. Whether it is damaged too is not said, as its size may be wrong. The hint names `--no-limit` also on a damaged image, after "if the
   size looks right". Supersedes "The output limit still counts all files" above: with `--rescue` alone each file to be saved is checked
   against what is left of the limit, and the others are looked at without reading their holes.
+- 2026-12-23, session rescue-fix (second review): a name that is too long with `.incomplete` or `.unverified` is cut before its ending, to 255 UTF-16 units
+  on Windows and 255 bytes elsewhere, whatever the target could take; an ending of more than 32 counts as part of the name then. The list has the
+  whole name before the new one. Supersedes "a name of 255 bytes: nothing is kept" above, which now holds only where the target refuses the shorter name too.

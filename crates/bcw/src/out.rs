@@ -91,11 +91,12 @@ pub fn named(part: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// @step, tried again for about a second: a virus scanner on Windows holds a
-/// new file for a moment. A name that is taken stays taken.
+/// new file for a moment. A name that is taken or too long stays so.
 fn patiently(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    use io::ErrorKind::{AlreadyExists, InvalidFilename};
     for wait in [10, 40, 150, 300, 500] {
         match step() {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            Err(e) if !matches!(e.kind(), AlreadyExists | InvalidFilename) => {
                 std::thread::sleep(Duration::from_millis(wait));
             }
             r => return r,
