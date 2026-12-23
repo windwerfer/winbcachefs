@@ -1,4 +1,4 @@
-From ae90ea45a740999fcf5e1288092c619ed65b0f18 Mon Sep 17 00:00:00 2001
+From 0d706953ad88c99c0d4a187c3bd83397dd19c44b Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] journal/validate: refuse keys of a btree there can't be

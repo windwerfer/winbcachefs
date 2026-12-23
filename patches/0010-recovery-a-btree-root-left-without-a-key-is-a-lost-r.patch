@@ -1,4 +1,4 @@
-From 9dfd40770998de7284c7fc7a11d9336927e959d5 Mon Sep 17 00:00:00 2001
+From da61619c1fde46d1cc566cae126e844c7635cf40 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:21:33 +0100
 Subject: [PATCH] recovery: a btree root left without a key is a lost root

@@ -1,4 +1,4 @@
-From 0ec6693a9e14cd072399f8a18c2b702dfa4fc5a9 Mon Sep 17 00:00:00 2001
+From 9ccc873ac126265db8b4af999d1aa3cdc43116aa Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:26:41 +0100
 Subject: [PATCH] btree: refuse a node pointer that the node cache can't find a

@@ -199,7 +199,7 @@ Tried on damaged pointers, the middle one of its node, in btrees of two and of t
 earlier or a later sibling, of two swapped, of the parent, the root, a node further down, another btree's node; another
 `min_key`; a version 1 pointer behind a gap. Each ends with an error within 5 s; the undamaged images take 1 to 6 s.
 Without the patch the copies of an earlier sibling's and the `seq` of the parent or the root ran until they were
-stopped after 20 s; where the node is not in the cache, the checks of the read refused the pointer already. A lookup by
+stopped after 20 s, but for one that ended by itself; where the node is not in the cache, the checks of the read refused the pointer already. A lookup by
 path below a pointer to its parent looped too (5 of 5), and is an error. The test, `child_pointer_to_another_node`
 in `src/wrappers/fs.rs`, walks seven such btrees both ways, with and without prefetch and with intent locks, a minute at
 most each; without the patch, six of the seven fail.
@@ -209,6 +209,14 @@ most each; without the patch, six of the seven fail.
 times). With the patch they end within seconds, with the topology error: `check_topology` stops there too and does not
 repair the pointer, so a repair is still missing. One earlier unpatched run did repair the copy: there the node was read
 from the disk for the damaged pointer, which is then dropped as unreadable. An undamaged image stays clean.
+
+The review (2026-12-23) found no healthy filesystem refused: none in a read-write stress of 149560 lookups with forced
+eviction, `fsck -n` clean after it, nor in the healthy images at hand. Left in `fsck`, not in what `bcw` does:
+
+- **It still panics** (`btree/iter.rs:694`, with and without the patch) when a pointer in `inodes` has the `seq` of an
+  `extents` leaf: `check_topology` takes nodes with a read error, and gets the one cached for the damaged pointer.
+- **A version 1 pointer behind a gap**, a made-up case, was repaired by `fsck -y` before in one of two images and is not now:
+  the error sends it to `check_topology`, whose rewritten key the journal replay refuses.
 
 ## What we do and do not change
 

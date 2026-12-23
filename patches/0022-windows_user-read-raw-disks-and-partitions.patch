@@ -1,4 +1,4 @@
-From 2d692da89821f7efad891276bdcf6fa21938fc14 Mon Sep 17 00:00:00 2001
+From c174025e6eca12768ec795542e766c139d1ffbd3 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Wed, 16 Dec 2026 07:59:50 +0100
 Subject: [PATCH] windows_user: read raw disks and partitions

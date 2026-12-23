@@ -1,4 +1,4 @@
-From a66ed75797c551209d48d52d2a2674c652918f2d Mon Sep 17 00:00:00 2001
+From 4d136fbb643b74bc1b5f46c2bc9f8a2e37daf6e5 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] recovery: validate the journal entry replayed for want of a

@@ -1,4 +1,4 @@
-From 146282acace334aa0f2ee0d0fff25e57007a8579 Mon Sep 17 00:00:00 2001
+From 018493e1685c56b5e3aaa137ebec68c18aa96ca4 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 21:20:58 +0100
 Subject: [PATCH] btree/cache: a pointer that names another cached node is an
@@ -26,7 +26,7 @@ finds a node by mem_ptr is as it was: only a pointer that was checked is
 given one. A btree_ptr_v1 has no min_key: the position looked up has to
 be in the node, or a walk back loops at a gap before it.
 
-fsck ends with that error too: check_topology doesn't repair it.
+fsck doesn't loop on one either, but check_topology doesn't repair it.
 
 The test damages pointers in a dirents btree, and walks it both ways.
 ---

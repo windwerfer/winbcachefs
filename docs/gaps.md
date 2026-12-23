@@ -373,8 +373,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   formats 1.0 to 1.35, before and after the series).
   - **An endless loop in `fs/` (fixed by patch 0013):** a child pointer that is a copy of an earlier sibling, or has its
     parent's `seq`, kept `list -R` at full load for ever. Older than the series; 0011 and 0012 cover roots only. Such a
-    lookup is an error now ([hardening](hardening.md#a-pointer-to-another-node-2026-12-22)). `fsck -y` ends as well, with
-    that error: it does not repair the btree.
+    lookup is an error now ([hardening](hardening.md#a-pointer-to-another-node-2026-12-22)). `fsck -y` ends as well, but
+    does not repair the btree, and still panics on one such pointer into another btree (same place).
   - **A damaged snapshots root refuses the whole image** (exit 4) since 0010, also when the filesystem has no
     snapshots and could be read before. `fsck -y` on Linux repairs it. To look at again with `--rescue`.
   - **A flipped bit in the length of a journal entry's part** drops the rest of that entry, roots included, and no btree

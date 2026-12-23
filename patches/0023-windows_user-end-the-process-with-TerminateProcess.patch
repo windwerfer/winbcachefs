@@ -1,4 +1,4 @@
-From 652b59db036c3e8f48908e139d3da35a3eefbc79 Mon Sep 17 00:00:00 2001
+From d08256ccaeb8792d26b77242a05054ff7f3c7c4a Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Fri, 18 Dec 2026 16:21:32 +0100
 Subject: [PATCH] windows_user: end the process with TerminateProcess

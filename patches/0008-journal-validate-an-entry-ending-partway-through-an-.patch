@@ -1,4 +1,4 @@
-From 9c0093f588e316e7ab17f625e2572eab928d7b1e Mon Sep 17 00:00:00 2001
+From 12734d109b929bc351b8e9adb245081ad4bd171a Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:36 +0100
 Subject: [PATCH] journal/validate: an entry ending partway through an element

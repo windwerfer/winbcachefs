@@ -1,4 +1,4 @@
-From 29267d0827d4b5951876696b224e6b4fe04c4d38 Mon Sep 17 00:00:00 2001
+From 1e703a51982dc7cb55e54a948a7dab22bbecf723 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 15:28:31 +0100
 Subject: [PATCH] btree/read: a root that names another btree's is lost, not a

@@ -1,4 +1,4 @@
-From 47bc51b951cf816e661fca7d77f5a10e3abf2f00 Mon Sep 17 00:00:00 2001
+From ba19825a3a1a485f476e64336b2a75e9bf0610a9 Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Tue, 22 Dec 2026 13:45:35 +0100
 Subject: [PATCH] sb/members: a first bucket past the last is no buckets
