@@ -474,7 +474,7 @@ class CmdHostile(unittest.TestCase):
         self.hostile(healthy=True, subset=True)
         state = os.path.join(self.work, "hostile-state.jsonl")
         with open(state) as f:
-            old = f.read().replace(' answers rescue strict all"', '"')
+            old = f.read().replace(' answers rescue strict all listed"', '"')
         with open(state, "w") as f:
             f.write(old)
         self.calls.clear()

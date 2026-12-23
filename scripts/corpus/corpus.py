@@ -55,6 +55,7 @@ import itertools
 import json
 import os
 import platform
+import random
 import re
 import select
 import shutil
@@ -329,12 +330,14 @@ ON_WINDOWS = os.name == "nt"
 
 @dataclasses.dataclass
 class Answer:
-    """What a program did: @sha is its stdout's, @files what it wrote to OUT, path -> sha256."""
+    """What a program did: @sha is its stdout's, @files what it wrote to OUT, path -> sha256; @listed: the text of the
+    list of an export that says it wrote one."""
     returncode: int
     stdout: bytes
     stderr: bytes
     sha: str
     files: dict
+    listed: bytes = b""
 
 
 class Program:
@@ -355,7 +358,11 @@ class Program:
         if out:
             shutil.rmtree(out, ignore_errors=True)
         r = run(self.command(args, imgs, **places), timeout, key)
-        return Answer(r.returncode, r.stdout, r.stderr, sha(r.stdout), file_shas(out) if out else {})
+        a = Answer(r.returncode, r.stdout, r.stderr, sha(r.stdout), file_shas(out) if out else {})
+        for name in (f for f in a.files if is_list(a, f)):
+            with open(os.path.join(os.fsencode(out), name), "rb") as f:
+                a.listed = f.read()
+        return a
 
 
 def question(name, args, imgs, key):
@@ -973,8 +980,8 @@ def is_list(a, path):
 
 def list_of(a):
     """The sha256 of the list that bcw's answer @a must have written: every line that names an unread entry, then
-    those that cannot be verified, those past the output limit, then the symlinks and special files. For at most 100 of each, as past that stderr
-    names no more."""
+    those that cannot be verified, those past the output limit, then the symlinks and special files. For at
+    most 100 of each, as past that stderr names no more."""
     return sha(b"".join(line + b"\n" for kind in (rb"not read", rb"not verified", rb"too large", rb"not supported")
                         for line in re.findall(rb"(?m)^bcw: (%s: .*?)\r?$" % kind, a.stderr)))
 
@@ -1011,6 +1018,11 @@ def says_unread(text, path):
                for kind in (b"not read", b"not verified", b"too large"))
 
 
+def listed_paths(a):
+    """The paths that the list of bcw's answer @a names as not there or not verified. No name on Windows has a colon."""
+    return {unesc(p.decode()) for p in re.findall(rb"(?m)^(?:not read|not verified|too large): /(.*?): ", a.listed)}
+
+
 def refused(a):
     """Whether bcw's answer @a is that nothing was exported, as the top directory could not be read: its last line says why,
     and there is no end of an export."""
@@ -1019,17 +1031,19 @@ def refused(a):
 
 def untrue(a, base):
     """The files that bcw's export @a of a damaged image wrote under their own name, though @base, the undamaged one's,
-    has none or another there; and those missing though neither they nor a directory above them is named (R1, R2),
-    which bcw does on stderr for the first 100. None if it ended before the export began, as the top directory is lost."""
+    has none or another there; and those missing though neither they nor a directory above them is named (R1, R2):
+    on stderr, or if there are more than the 100 of a kind that it names there, in its list. None if it ended before the
+    export began, as the top directory is lost."""
     if refused(a):
         return []
-    more = b": more, only counted from here on" in a.stderr
+    more = listed_paths(a) if b": more, only counted from here on" in a.stderr else set()
+
+    def said(path):
+        return path in more or named(a, path)
     wrong = [f for f, s in sorted(a.files.items()) if s != base.files.get(f) and not is_list(a, f)
-             and not (saved_from(f) != f and (more or named(a, saved_from(f))))]
-    if more:
-        return wrong
+             and not (saved_from(f) != f and said(saved_from(f)))]
     above = {f: [b"", *(f[:i] for i, c in enumerate(f) if c == ord("/")), f] for f in base.files}
-    return wrong + [f for f in sorted(set(base.files) - set(a.files)) if not any(named(a, p) for p in above[f])]
+    return wrong + [f for f in sorted(set(base.files) - set(a.files)) if not any(said(p) for p in above[f])]
 
 
 def unexplained(a, base, rescue=False):
@@ -1222,12 +1236,96 @@ def check_above(t, img, p, scratch):
     return good
 
 
+# The files of format_own()'s filesystems. Upstream's format writes no inline data, whatever the size
+OWN = {"data": 1500000, "small": 9000, "empty": 0}
+HOLE = 1 << 20  # and "hole", without any data
+
+
+def own_data(name):
+    return random.Random("own " + name).randbytes(OWN[name])
+
+
+def format_own(oracle, scratch, options, images):
+    """New @images in @scratch, one filesystem formatted with @options that holds the files OWN and "hole"; their paths."""
+    src, imgs = os.path.join(scratch, "own"), [os.path.join(scratch, i) for i in images]
+    shutil.rmtree(src, ignore_errors=True)
+    os.mkdir(src)
+    for name in OWN:
+        with open(os.path.join(src, name), "wb") as f:
+            f.write(own_data(name))
+    for path, size in [(os.path.join(src, "hole"), HOLE), *((i, 64 << 20) for i in imgs)]:
+        with open(path, "wb") as f:
+            f.truncate(size)
+    r = run(oracle.command(["format", "-q", *options, "--source=" + src, IMGS], imgs))
+    if r.returncode:
+        raise RuntimeError("format %s exited %d: %s" % (options, r.returncode, r.stderr[-300:]))
+    return imgs
+
+
+UNCHECKED = (b"\nbcw: Export finished. 4 files copied.\n"
+             b"  2 files have no checksums, so damage in them cannot be noticed.\n")
+
+
+def check_unchecked(t, p, scratch):
+    """A filesystem whose data has no checksums, and that with a changed byte in a file: nobody can notice it, so bcw copies
+    all and says of how many files that is so. Not of an empty one or a hole, nor of any with checksums."""
+    good, sector = True, own_data("small")[:512]
+    for options, end in ((["--data_checksum=none"], UNCHECKED), (["--nocow"], UNCHECKED),
+                         ([], b"bcw: Export finished. 4 files copied.\n")):
+        img, = format_own(p.oracle, scratch, options, ["unchecked.img"])
+        base = p.native(EXPORT, [img], out=img + ".base")
+        copies = [("whole", base.files)]
+        if options:
+            copies.append(("a changed byte", {**base.files, b"small": sha(bytes([sector[0] ^ 1]) + own_data("small")[1:])}))
+        good &= t.check(base.files.get(b"data") == sha(own_data("data")), "unchecked: %s: the image is not the one wanted" % options)
+        for what, want in copies:
+            changed = 1
+            if what != "whole":
+                with open(img, "r+b") as f:
+                    data = bytearray(f.read())
+                    changed = damage.break_data(data, sector)
+                    f.seek(0)
+                    f.write(data)
+            for who, a in zip(("bcw.exe", "native"), run_both(EXPORT, [img], img, p)):
+                good &= t.check(changed == 1 and a.returncode == 0 and a.files == want and a.stderr.endswith(end),
+                                "unchecked: %s: %s: %s: exit %d, want 0; %d places changed: %s"
+                                % (options, what, who, a.returncode, changed, a.stderr[-300:]))
+    print("%-14s %s" % ("unchecked", ok(good)))
+    return good
+
+
+NO_DISK = (rb"(?s)\nbcw: Export finished, but a disk of this file system is missing \(1 of 2 given\)\.\n.*"
+           rb"\nGive all its image files together, joined by `[:;]`\. Then export again into an empty folder\.\r?\n\Z")
+
+
+def check_one_disk(t, p, scratch):
+    """Each of the two images of a filesystem whose index is on both and whose data is not: what bcw cannot read alone it may
+    not call damaged, and all images are what helps, not --rescue."""
+    imgs = format_own(p.oracle, scratch, ["--metadata_replicas=2", "--data_replicas=1"], ["disk0.img", "disk1.img"])
+    base, good, skipped = p.native(EXPORT, imgs, out=imgs[0] + ".base"), True, 0
+    for img in imgs:
+        for args in (EXPORT, RESCUE):
+            for who, a in zip(("bcw.exe", "native"), run_both(args, [img], img, p)):
+                wrong = untrue(a, base)
+                skipped += len(set(base.files) - set(a.files))
+                called = [w for w in (b" damaged file", b": damaged: ", b"--rescue") if w in a.stderr]
+                good &= t.check(base.returncode == 0 and a.returncode == Exit.READ and not wrong and not called
+                                and re.search(NO_DISK, a.stderr) is not None,
+                                "one disk: %s: %s: exit %d, want %d; says %s; wrong or missing without a word: %s: %s"
+                                % (asked(args), who, a.returncode, Exit.READ, called, wrong[:3], a.stderr[-300:]))
+    good &= t.check(skipped > 0, "one disk: every file could be read from each image alone")
+    print("%-14s %s" % ("one-disk", ok(good)))
+    return good
+
+
 def check_losses(t, built, p, work):
     """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
+    def own(check):
+        return lambda t, img, p, scratch: check(t, p, scratch)
     checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue),
               *((row, functools.partial(check_parts, row=row)) for row in PARTS),
               ("v1.40-plain", check_counts), ("big-dir", check_above), ("unclean", check_journal),
-              ("unclean", lambda t, img, p, scratch: check_early(t, p, scratch))]
+              ("unclean", own(check_early)), ("v1.40-plain", own(check_unchecked)), ("multi-2dev", own(check_one_disk))]
     passed = 0
     for row, check in checks:
         if row not in built.rows or row in built.blocked():
@@ -1566,8 +1664,8 @@ def tail(err, lines=8):
 def shard_key(row, imgs, exe):
     """A shard's result stands only for the same images and the same bcw.exe; and for this way of judging
     (answers: exit 0 is compared with the undamaged image's answer; rescue: that command is asked too; strict: the
-    files of exit 6 are compared as well; all: --rescue with --all)."""
-    return "%s %s %s answers rescue strict all" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+    files of exit 6 are compared as well; all: --rescue with --all; listed: a file missing after the first 100 too)."""
+    return "%s %s %s answers rescue strict all listed" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
 
 
 def load_shards(state):

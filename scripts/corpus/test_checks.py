@@ -307,6 +307,7 @@ class CmdCheck(unittest.TestCase):
                     mock.patch.object(corpus, "programs", lambda *a: world.programs()), \
                     mock.patch.object(corpus, "check_parts", lambda *a, **kw: True), \
                     mock.patch.object(corpus, "check_counts", lambda *a, **kw: True), \
+                    mock.patch.object(corpus, "check_unchecked", lambda *a: True), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results, "", "fixture",
                                         profile=corpus.SUBSET)
@@ -554,8 +555,29 @@ class Unexplained(unittest.TestCase):
             "b'a' with other data", "b'd/b' missing, and not named", "b'd/c' missing, and not named"])
         a = answer(6, err=not_read(b"d/b") + said, files={b"a": "9", b"d/b.incomplete": "1", b"x.incomplete": "1"})
         self.assertEqual(corpus.untrue(a, answer(0, files=self.BASE)), [b"a", b"x.incomplete", b"d/c"])
-        a.stderr += b"bcw: not read: more, only counted from here on\n"
-        self.assertEqual(corpus.untrue(a, answer(0, files=self.BASE)), [b"a"])
+
+    def test_what_is_missing_after_the_first_hundred_must_be_in_the_list(self):
+        whole = answer(0, files={**self.BASE, b"e/\xff f": "4"})
+        a = answer(6, files={b"a": "1", b"d/b.incomplete": "9"},
+                   err=not_read(b"x") + b"bcw: not read: more, only counted from here on\n")
+        for listed, silent in ((b"", [b"d/b.incomplete", b"d/b", b"d/c", b"e/\xff f"]),
+                               (b"not read: /d/b: EIO\n", [b"d/c", b"e/\xff f"]),
+                               (b"not supported: /d/c: a symlink\nnot read: /d/b: x: /d/c: y\n", [b"d/c", b"e/\xff f"]),
+                               (b"not read: /d: EIO\nnot verified: /e/\\xff f: x\nnot read: /d/b: EIO\n", []),
+                               (b"not read: /: EIO\nnot read: /d/b: EIO\n", [])):
+            a.listed = listed
+            self.assertEqual(corpus.untrue(a, whole), silent, listed)
+        # the list counts only for what stderr has no room for
+        a.stderr = not_read(b"d/b")
+        self.assertEqual(corpus.untrue(a, whole), [b"d/c", b"e/\xff f"])
+
+    def test_the_text_of_the_list_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            code = ("import os, sys; os.mkdir(sys.argv[1]); open(sys.argv[1] + '/bcw-skipped-2.txt', 'w').write('not read: /a: x');"
+                    "open(sys.argv[1] + '/bcw-skipped.txt', 'w').write('mine'); sys.stderr.write('  (list: bcw-skipped-2.txt)\\n')")
+            a = corpus.Program([sys.executable, "-c", code])([corpus.OUT], [], out=os.path.join(d, "out"))
+        self.assertEqual(a.listed, b"not read: /a: x")
+        self.assertEqual(corpus.listed_paths(a), {b"a"})
 
     def test_an_exit_code_that_is_none_of_bcw_s_or_files_after_a_refusal(self):
         self.assertEqual(self.of({}, code=134), ["exit 134"])
@@ -831,6 +853,63 @@ class Above(unittest.TestCase):
         self.assertEqual(self.check(answer(6, files={b"a": "1"})), 28)
 
 
+class Own(unittest.TestCase):
+    """The filesystems that corpus.py formats itself, by a fake format: images that hold the data of the file "small"."""
+    WHOLE = {b"data": corpus.sha(corpus.own_data("data")), b"small": corpus.sha(corpus.own_data("small")), b"empty": "e", b"hole": "h"}
+
+    def check(self, check, reader):
+        def format_own(oracle, scratch, options, images):
+            self.options = options
+            imgs = [os.path.join(scratch, i) for i in images]
+            for img in imgs:
+                with open(img, "wb") as f:
+                    f.write(corpus.own_data("small"))
+            return imgs
+        t = corpus.Tally()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(corpus, "format_own", format_own), \
+                contextlib.redirect_stdout(io.StringIO()):
+            good = check(t, corpus.Programs(None, reader, reader, False), d)
+        self.assertEqual(good, not t.failures)
+        return len(t.failures)
+
+    def unchecked(self, said=corpus.UNCHECKED, always=False, refuses=False):
+        """bcw; or one that says @said of files without checksums, or @always, or @refuses the changed file."""
+        def read(args, imgs, key=b"", timeout=600, **places):
+            with open(imgs[0], "rb") as f:
+                small = f.read()
+            if refuses and small != corpus.own_data("small"):
+                return answer(6, err=not_read(b"small") + said, files={p: s for p, s in self.WHOLE.items() if p != b"small"})
+            end = said if self.options or always else b"\nbcw: Export finished. 4 files copied.\n"
+            return answer(0, err=b"log" + end, files={**self.WHOLE, b"small": corpus.sha(small)})
+        return read
+
+    def test_what_has_no_checksums_is_copied_and_said(self):
+        self.assertEqual(self.check(corpus.check_unchecked, self.unchecked()), 0)
+        self.assertEqual(self.check(corpus.check_unchecked, self.unchecked(b"\nbcw: Export finished. 4 files copied.\n")), 8)
+        self.assertEqual(self.check(corpus.check_unchecked, self.unchecked(corpus.UNCHECKED.replace(b"  2", b"  4"))), 8)
+        self.assertEqual(self.check(corpus.check_unchecked, self.unchecked(always=True)), 2)
+        self.assertEqual(self.check(corpus.check_unchecked, self.unchecked(refuses=True)), 4)
+
+    END = (b"bcw: Export finished, but a disk of this file system is missing (1 of 2 given).\n  3 files copied\n"
+           b"Give all its image files together, joined by `:`. Then export again into an empty folder.\n")
+
+    def one_disk(self, line=not_read(b"data"), end=END, gone=(b"data",)):
+        def read(args, imgs, key=b"", timeout=600, **places):
+            if len(imgs) == 2:
+                return answer(0, files=self.WHOLE)
+            return answer(6, err=line + end, files={p: s for p, s in self.WHOLE.items() if p not in gone})
+        return read
+
+    def test_without_one_disk_nothing_is_called_damaged(self):
+        self.assertEqual(self.check(corpus.check_one_disk, self.one_disk()), 0)
+        for flaw in ({"end": b"\nbcw: Export finished with errors.\n"}, {"line": b"\n"},
+                     {"line": not_read(b"data").replace(b"EIO", b"damaged: EIO")},
+                     {"end": self.END.replace(b"  3 files copied", b"  1 damaged file skipped")},
+                     {"end": self.END + b"To save it, run it again with --rescue.\n"}):
+            self.assertEqual(self.check(corpus.check_one_disk, self.one_disk(**flaw)), 8, flaw)
+        self.assertEqual(self.check(corpus.check_one_disk, self.one_disk(gone=())), 1, "nothing was on the other disk")
+
+
 class Losses(unittest.TestCase):
     """That cmd_check runs the checks of lost data, on the rows that were built."""
     def run_check(self, rows, blocked=(), passes=True):
@@ -858,18 +937,20 @@ class Losses(unittest.TestCase):
                     mock.patch.object(corpus, "check_above", fake("above")), \
                     mock.patch.object(corpus, "check_journal", fake("journal")), \
                     mock.patch.object(corpus, "check_early", fake("early")), \
+                    mock.patch.object(corpus, "check_unchecked", fake("unchecked")), \
+                    mock.patch.object(corpus, "check_one_disk", fake("one disk")), \
                     contextlib.redirect_stdout(io.StringIO()):
                 code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results)
             with open(results) as f:
                 return asked, code, re.search(r"(?m)^lost_data = (\d+)$", f.read())[1]
 
     def test_each_runs_on_its_row(self):
-        rows = ("v1.40-plain", "compress-zstd", "snapshots", "big-dir", "unclean")
-        every = ["lost", "rescue", "parts", "parts", "counts", "above", "journal", "early"]
-        self.assertEqual(self.run_check(rows), (every, 0, "8"))
+        rows = ("v1.40-plain", "compress-zstd", "snapshots", "big-dir", "unclean", "multi-2dev")
+        every = ["lost", "rescue", "parts", "parts", "counts", "above", "journal", "early", "unchecked", "one disk"]
+        self.assertEqual(self.run_check(rows), (every, 0, "10"))
         self.assertEqual(self.run_check(rows, passes=False), (every, 1, "0"))
-        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:], 0, "6"))
-        self.assertEqual(self.run_check(rows[:1]), (["parts", "counts"], 0, "2"))
+        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:], 0, "8"))
+        self.assertEqual(self.run_check(rows[:1]), (["parts", "counts", "unchecked"], 0, "3"))
 
 
 class BtiCalls(unittest.TestCase):
