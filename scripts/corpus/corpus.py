@@ -216,7 +216,8 @@ LOST = [
     *(("dirents", 2, KEY, args, Exit.READ) for args in (LIST, EXPORT)),
     ("subvolumes", 8, KEY, SUBVOLUMES, Exit.READ),
     ("subvolumes", 8, ROOT, SUBVOLUMES, Exit.READ),
-    ("extents", 0, ROOT, EXPORT, Exit.READ),
+    *((btree, number, ROOT, EXPORT, Exit.READ)
+      for btree, number in (("extents", 0), ("inodes", 1), ("dirents", 2), ("subvolumes", 8), ("snapshots", 9))),
     *(("extents", 0, KEY, args, Exit.READ) for args in (EXPORT, RESCUE)),
     ("inodes", 1, MARK, LIST, Exit.READ),
     ("extents", 0, MARK, EXPORT, Exit.READ),  # every healthy file under its own name
@@ -769,8 +770,8 @@ def lost_wanted(a, base, btree, what, code, roots=()):
         return False
     if what == CHECKSUM and code and set(a.files) & set(base.files):
         return False  # each btree is one node here: nothing is to be trusted
-    if a.files and what != MARK and code:
-        return not untrue(a, base) and any(named(a, p) for p in (b"", *base.files))
+    if base.files and what != MARK and code:
+        return not untrue(a, base) and (not a.files or any(named(a, p) for p in (b"", *base.files)))
     if what in (CHECKSUM, MARK):
         return got == whole
     if what == ROOT:
@@ -849,6 +850,10 @@ def journal_copies(whole):
     bad = bytearray(base)
     damage.break_checksum(bad, middle)
     yield "a replayed entry", bad, Exit.READ, LOST_LINE % rb"journal entries: 1", True
+    # the open leaves out a key it finds invalid: nobody knows any more what it was
+    bad = bytearray(base)
+    damage.drop_key(bad)
+    yield "a key in a replayed entry", bad, Exit.READ, LOST_LINE % rb"the journal or a btree root, see above", True
     # not replayed: all it held is in the btrees since
     bad = bytearray(whole)
     damage.break_checksum(bad, damage.not_replayed(bad))
@@ -1211,16 +1216,17 @@ def check_counts(t, img, p, scratch):
 
 def check_above(t, img, p, scratch):
     """Copies of the image @img, whose btrees have more than one level and nearly all files in one directory, with the nodes
-    above the leaves damaged, or the leaves with that directory's names but for the first: no file is to be trusted, and
-    finding that out must not end bcw."""
+    above the leaves damaged, or the leaves with that directory's names but for the first, also so that they cannot be
+    read: no file is to be trusted, and finding that out must not end bcw."""
     with open(img, "rb") as f:
         whole = f.read()
     good, copy = True, os.path.join(scratch, "above.img")
     base = p.native(EXPORT, [img], out=copy + ".base")
     above = [("%s above the leaves" % btree, functools.partial(damage.break_above, number=number, keys=keys), keys)
              for btree, number in (("extents", 0), ("inodes", 1), ("dirents", 2)) for keys in (False, True)]
-    later = ("dirents in later leaves", functools.partial(damage.break_later_leaves, number=2), False)
-    for place, change, keys in (*above, later):
+    later = [(place, functools.partial(damage.break_later_leaves, number=2, field=field), False) for place, field in
+             (("dirents in later leaves", damage.CSUM), ("dirents in later leaves, not readable", damage.MAGIC))]
+    for place, change, keys in (*above, *later):
         data = bytearray(whole)
         changed = change(data)
         with open(copy, "wb") as f:

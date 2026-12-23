@@ -21,6 +21,7 @@ NO_FLUSH = 1 << 5
 SET_U64S, SET_KEYS = 22, 24  # in a set of keys: how long they are; the first one, which starts with its size
 SECTORS_DIRTY = 1 << 6  # an inode's flag: its count of sectors is not to be believed
 INODES, DIRENTS, DT_REG = 1, 2, 8  # btrees; a dirent's type, which its inode number is before and its name after
+UNSEEN = (10, 11, 12, 13, 20)  # btrees for writing only: lru, freespace, need_discard, backpointers, accounting
 KEY_TYPE, KEY_OFFSET, KEY_VALUE, DIRENT = 2, 24, 40, 10  # in an unpacked key; the type of a dirent's
 MIN_KEY, MAX_KEY = 32, 52  # of a node: snapshot, offset and inode number, 4, 8 and 8 bytes
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
@@ -158,13 +159,13 @@ def extents(listing, size):
     return found[0]
 
 
-def break_later_leaves(image, number):
+def break_later_leaves(image, number, field=CSUM):
     """The checksum made wrong of every leaf of btree @number that begins and ends within the keys of one inode number, so
-    that it is not the first leaf with any of them; how many."""
+    that it is not the first leaf with any of them; with @field MAGIC the magic, so that it cannot be read; how many."""
     found = [node for node in nodes(image, number) if not struct.unpack_from("<Q", image, node + 24)[0] >> 4 & 0xf
              and struct.unpack_from("<Q", image, node + MIN_KEY + 12) == struct.unpack_from("<Q", image, node + MAX_KEY + 12)]
     for node in found:
-        image[node] ^= 1
+        image[node + field] ^= 1
     return len(found)
 
 
@@ -263,6 +264,21 @@ def break_checksum(image, entry):
     image[entry.at + CSUM] ^= 1
 
 
+def drop_key(image):
+    """The first key for a btree that no answer comes from made one of size 0, in the last journal entry that has one of
+    those a recovery of the unclean @image replays before the newest; its checksum made again. An open leaves the key
+    out, and says that it repaired something."""
+    found = entries(image)
+    before, newest = last_two_flushed(found)
+    for entry in reversed([e for e in found if before.last_seq <= e.seq < newest.seq]):
+        for at, btree, _, kind in items(image, entry.at + START, entry.end):
+            if btree in UNSEEN and kind == KEYS:
+                image[at + 8] = 0
+                struct.pack_into("<I", image, entry.at + CSUM, crc32c(image[entry.at + MAGIC:entry.end]))
+                return
+    raise ValueError("no journal entry has a key of the btrees %s" % (UNSEEN,))
+
+
 def break_header(image, entry):
     """@entry's magic is wrong: fs/ takes it for empty space."""
     image[entry.at + MAGIC] ^= 1
@@ -339,14 +355,15 @@ def missing_newest(image):
 
 
 def journal_will_do(image):
-    """Whether the journal of the unclean @image holds what replaying_several(), not_replayed() and missing_newest()
-    need, names something in left_out(), and has no gap above its newest flushed entry, as a killed writer can leave
+    """Whether the journal of the unclean @image holds what replaying_several(), not_replayed(), drop_key() and
+    missing_newest() need, names something in left_out(), and has no gap above its newest flushed entry, as a killed writer can leave
     one."""
     seqs = [e.seq for e in entries(image)]
     try:
         _, newest = last_two_flushed(entries(image))
         not_replayed(image)
         names, _ = left_out(image)
+        drop_key(bytearray(image))
     except ValueError:
         return False
     return bool(names) and seqs[-1] - newest.seq == len(seqs) - 1 - seqs.index(newest.seq)

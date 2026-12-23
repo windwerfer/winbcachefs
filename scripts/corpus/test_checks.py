@@ -373,6 +373,14 @@ class Lost(unittest.TestCase):
             got = answer(6, files=files, err=not_read(b"a") + line)
             self.assertEqual(corpus.lost_wanted(got, whole, "extents", corpus.KEY, 6), right, files)
 
+    def test_an_export_that_found_no_file_must_say_so(self):
+        whole = answer(0, files={b"a": "1", b"b": "2"})
+        line = damaged_line(b"btrees: dirents")
+        for err, right in ((not_read(b"a", b"b") + line, True), (b"bcw: not read: /: EIO\n" + line, True),
+                           (line + b"bcw: Export finished, but the image is damaged.\n", False), (not_read(b"a") + line + b"bcw: Export finished.\n", False),
+                           (line + b"bcw: /: EIO\n", True)):
+            self.assertEqual(corpus.lost_wanted(answer(6, err=err), whole, "dirents", corpus.ROOT, 6), right, err)
+
     def test_no_file_is_trusted_whose_node_has_a_wrong_checksum(self):
         whole = answer(0, files={b"a": "1", b"b": "2"})
         for files, right in (({corpus.SKIPPED: "9"}, True), ({b"b": "2", corpus.SKIPPED: "9"}, False)):
@@ -839,18 +847,18 @@ class Above(unittest.TestCase):
             with open(img, "wb") as f:
                 f.write(b"x")
             good = corpus.check_above(t, img, corpus.Programs(None, read, read, False), d)
-        self.assertEqual((t.checks, good), (28, not t.failures))
+        self.assertEqual((t.checks, good), (32, not t.failures))
         return len(t.failures)
 
     def test_nothing_below_is_trusted(self):
         self.assertEqual(self.check(answer(6, err=not_read(b"a"))), 0)
-        self.assertEqual(self.check(answer(6, err=not_read(b"a")), found=0), 28)
-        self.assertEqual(self.check(answer(6)), 28)
+        self.assertEqual(self.check(answer(6, err=not_read(b"a")), found=0), 32)
+        self.assertEqual(self.check(answer(6)), 32)
         self.assertEqual(self.check(answer(6, err=b"bcw: x\nbcw: /: EIO\n")), 0)
-        self.assertEqual(self.check(answer(6, err=b"bcw: /: EIO\nbcw: Export finished.\n")), 28)
-        self.assertEqual(self.check(answer(6, err=not_read(b"a"), files={b"a": "2"})), 28)
-        self.assertEqual(self.check(answer(134, err=not_read(b"a"))), 28)
-        self.assertEqual(self.check(answer(6, files={b"a": "1"})), 28)
+        self.assertEqual(self.check(answer(6, err=b"bcw: /: EIO\nbcw: Export finished.\n")), 32)
+        self.assertEqual(self.check(answer(6, err=not_read(b"a"), files={b"a": "2"})), 32)
+        self.assertEqual(self.check(answer(134, err=not_read(b"a"))), 32)
+        self.assertEqual(self.check(answer(6, files={b"a": "1"})), 32)
 
 
 class Own(unittest.TestCase):

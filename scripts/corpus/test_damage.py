@@ -42,10 +42,13 @@ def keys_item(btree, *held, level=0):
     return struct.pack("<HBBBxxx", len(held) // 8, btree, level, KEYS) + held
 
 
+LRU = keys_item(10, key(3, 26))
+
+
 def made(name, inum):
     """The journal's items for a new file."""
     dirent = key(77, damage.DIRENT, struct.pack("<QB", inum, damage.DT_REG) + name + b"\0")
-    return keys_item(damage.DIRENTS, dirent) + keys_item(damage.INODES, key(inum, 29, bytes(16)))
+    return keys_item(damage.DIRENTS, dirent) + keys_item(damage.INODES, key(inum, 29, bytes(16))) + LRU
 
 
 def btree_image():
@@ -130,6 +133,9 @@ class Btrees(unittest.TestCase):
             before = bytes(image)
             self.assertEqual(damage.break_later_leaves(image, 2), want)
             self.assertEqual([i for i, (a, b) in enumerate(zip(before, image)) if a != b], [8192] * want)
+            image = bytearray(before)
+            self.assertEqual(damage.break_later_leaves(image, 2, damage.MAGIC), want)
+            self.assertEqual([i for i, (a, b) in enumerate(zip(before, image)) if a != b], [8192 + damage.MAGIC] * want)
 
     def test_only_nodes_above_the_leaves_are_changed(self):
         for keys, at in ((False, 8192), (True, 8192 + 1024 + 16 + damage.SET_KEYS)):
@@ -237,6 +243,19 @@ class Journal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no journal entry before"):
                 damage.not_replayed(journal_image(few))
 
+    def test_a_key_that_no_answer_needs_is_made_invalid(self):
+        plain = keys_item(damage.INODES, key(5, 29))
+        image = journal_image([(10, True, 10, made(b"f", 5)), (11, False, 0, made(b"g", 6)), (12, False, 0, plain),
+                               (13, True, 13, made(b"h", 7))])
+        whole = bytes(image)
+        damage.drop_key(image)
+        entry = damage.entries(image)[1]
+        at = whole.index(LRU, entry.at) + 8
+        self.assertEqual((entry.seq, entry.at < at < entry.end, whole[at], image[at]), (11, True, 5, 0))
+        self.assertEqual({i for i, (a, b) in enumerate(zip(whole, image)) if a != b} - set(range(entry.at, entry.at + 4)), {at})
+        with self.assertRaisesRegex(ValueError, "no journal entry has a key"):
+            damage.drop_key(journal_image([(10, True, 10, plain), (11, True, 11, made(b"h", 7))]))
+
     def test_the_newest_flushed_entry_is_gone(self):
         for last, want in ((14, [(12, True), (14, False)]), (13, [(12, True), (14, False)])):  # 13's number is missing
             image = journal_image([(n, n in (12, 13), n, b"") for n in range(10, last + 1)])
@@ -289,6 +308,7 @@ class Journal(unittest.TestCase):
 WHOLE, OLDER = b"f 0644 1 1.5 a\nf 0644 1 1.5 b\n", b"f 0644 1 1.5 a\n"
 DAMAGED = (b"bcw: the image is damaged: files may be missing or wrong. What was read is still there.\n"
            b"bcw: Keep the original image unchanged; to repair it, do. (Damaged: journal entries: 1)\n")
+REPAIRED = DAMAGED.replace(b"journal entries: 1", b"the journal or a btree root, see above")
 TORN = b"bcw: note: the last changes before a crash or power cut were incomplete and are left out.\n"
 
 
@@ -305,6 +325,8 @@ def good_reader(args, imgs, key=b"", timeout=600, **places):
         return corpus.Answer(6, b"", DAMAGED, corpus.sha(b""), {corpus.SKIPPED: "1"})
     if 13 not in whole:
         return reply(0, OLDER, TORN)
+    if any(not image[at + 8] for e in whole.values() for at, _, _, kind in damage.items(image, e.at + damage.START, e.end)):
+        return reply(6, WHOLE, REPAIRED)
     return reply(0, WHOLE) if set(range(whole[13].last_seq, 13)) <= set(whole) else reply(6, WHOLE, DAMAGED)
 
 
@@ -313,13 +335,13 @@ class CheckJournal(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             img = os.path.join(d, "unclean.img")
             with open(img, "wb") as f:
-                f.write(journal_image([(n, n in (12, 13), 11 if n == 12 else 13, made(b"b", 2) if n == 13 else b"")
+                f.write(journal_image([(n, n in (12, 13), 11 if n == 12 else 13, made(b"b", 2) if n == 13 else LRU)
                                        for n in range(10, 15)]))
             t = corpus.Tally()
             with contextlib.redirect_stdout(io.StringIO()) as out:
                 good = corpus.check_journal(t, img, corpus.Programs(None, native, windows, False), d)
         self.assertEqual(out.getvalue(), "lost-journal   %s\n" % ("ok" if good else "FAIL"))
-        self.assertEqual(t.checks, 12)
+        self.assertEqual(t.checks, 16)
         return good, t.failures
 
     def test_a_reader_that_notices(self):
@@ -364,7 +386,8 @@ class CheckJournal(unittest.TestCase):
             good, failures = self.check(native=reader)
             self.assertFalse(good)
             self.assertEqual([f.split(" and no file")[0] for f in failures],
-                             ["journal: a replayed entry wrong: export: native: exit 6, want 6"])
+                             ["journal: %s wrong: export: native: exit 6, want 6" % what
+                              for what in ("a replayed entry", "a key in a replayed entry")])
 
     def test_the_state_before(self):
         def before(text, names=(b"b",), others=0):
