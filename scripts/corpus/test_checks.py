@@ -500,6 +500,12 @@ class Unexplained(unittest.TestCase):
         self.assertEqual(corpus.list_of(both), corpus.sha(
             b"not read: /a: EIO; nothing of it was exported\nnot verified: /d/b: EIO; nothing of it was exported\n"))
 
+    def test_a_file_past_the_output_limit_is_named_too(self):
+        said = b"bcw: not supported: /l: a symlink\n" + not_read(b"d/b").replace(b"not read", b"too large")
+        self.assertEqual(self.of({b"a": "1", b"d/c": "3"}, said), [])
+        self.assertEqual(corpus.list_of(answer(6, err=said)), corpus.sha(
+            b"too large: /d/b: EIO; nothing of it was exported\nnot supported: /l: a symlink\n"))
+
     def test_what_a_rescued_file_was(self):
         for saved, was in ((b"d/a.x.incomplete", b"d/a.x"), (b"a.incomplete-2", b"a"), (b"a.unverified.x", b"a.x"),
                            (b"a.b.unverified-2.x", b"a.b.x"), (b".a.unverified", b".a"), (b"d.unverified/a", b"d.unverified/a"),

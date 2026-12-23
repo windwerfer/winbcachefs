@@ -183,7 +183,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
   cannot hold still stops the export whole. If the image is damaged or something of it unread, a file that claims more
-  than the output limit is named and left out, and the sum of the others is checked: `compress-lz4` flip-01 gives 6 of 9
+  than the output limit is named (`too large`, never damaged) and left out, and the sum of the others is checked; with `--rescue` alone only what is
+  saved counts, file by file, and the rest is left out in the same way: `compress-lz4` flip-01 gives 6 of 9
   files and `big-dir` flip-00 4996 of 5000, both nothing before. An undamaged image over the limit is refused whole (exit 8).
   A file larger than 1 MiB is written as `NAME.incomplete` and renamed when it is whole, so a killed `bcw` leaves no part
   under a file's own name; with 40 kills during a 150 MB file, 38 left a part under its own name before, none now.

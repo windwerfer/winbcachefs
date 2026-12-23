@@ -38,7 +38,7 @@ use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Kind, Subvol, SubvolState};
 use std::ffi::CString;
-use std::ops::{Range, RangeInclusive};
+use std::ops::{ControlFlow, Range, RangeInclusive};
 use std::path::Path;
 use std::sync::Once;
 
@@ -518,6 +518,30 @@ impl Tree for Image {
         self.extent_ends(inum, &range, &mut cuts).ok()?;
         cuts.retain(|c| c % self.block() == 0);
         Some(cuts)
+    }
+
+    fn data_from(&self, (inum, _): File<'_>, from: u64) -> Option<u64> {
+        let fs = self.fs();
+        let trans = bcachefs_kernel::btree_trans!(fs);
+        let (start, flags) = (pos(inum.inum, from >> 9), BtreeIterFlags::empty());
+        let mut iter = BtreeIter::new(&trans, Btree::extents, start, flags);
+        let first = subvolume::for_each_in_subvolume_max(
+            &trans,
+            &mut iter,
+            pos(inum.inum, u64::MAX),
+            inum.subvol,
+            flags,
+            |_, _, k| {
+                Ok(match k.extent_is_reservation(fs) {
+                    true => ControlFlow::Continue(()),
+                    false => ControlFlow::Break(Some(k.k.start_offset())),
+                })
+            },
+        );
+        match first {
+            Ok(first) => first.map(|sector| from.max(sector.saturating_mul(512))),
+            Err(_) => Some(from),
+        }
     }
 
     /// What its extents show counts only on an image that is known to be damaged:

@@ -319,6 +319,11 @@ impl Tree for TestTree {
         Some(self.cuts.clone().unwrap_or_else(|| all().collect()))
     }
 
+    fn data_from(&self, file: Inode<'_>, from: u64) -> Option<u64> {
+        let node = &self.nodes[&file.0.inum];
+        (from < node.data.len() as u64).then_some(from)
+    }
+
     fn evidence(&self, file: Inode<'_>) -> Evidence {
         let node = &self.nodes[&file.0.inum];
         Evidence {

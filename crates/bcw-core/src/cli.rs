@@ -24,7 +24,9 @@ Reads a bcachefs image file, read-only.
   bcw version
 
 limit: --max-output BYTES (default 64 GiB) or --no-limit: the most cat or export
-writes, counting holes; past it nothing is written. Export writes holes and
+writes, counting holes; past it nothing is written. Of a damaged image export
+leaves out a file that is larger alone, as its size may be the damage, and names
+it. With --rescue alone only what is saved counts. Export writes holes and
 zero blocks sparse where the host can (not on Windows yet). It never overwrites
 a file: one that is there already ends it, and so does a full disk.
 
@@ -43,8 +45,6 @@ could not be read; one that cannot be verified is photo.unverified.jpg. The exit
 code stays 6. bcw repairs nothing: copy a dying disk with ddrescue first, then
 give bcw the copy.
 A large file that export was writing when it was killed is NAME.incomplete too.
-A file that claims more than the limit is left out too, so that the others are
-exported: its size may be the damage.
 
 An encrypted filesystem's passphrase is asked for on the console, or read as one
 line from a pipe or file on stdin; --passphrase-file reads it from FILE.

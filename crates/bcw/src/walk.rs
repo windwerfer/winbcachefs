@@ -55,6 +55,10 @@ pub trait Tree {
     /// if where its extents are cannot be read.
     fn cuts(&self, file: File<'_>, range: Range<u64>) -> Option<Vec<u64>>;
 
+    /// Where the first data of @file at @from or after it is, if there is any: what
+    /// is before it reads as zeroes. @from if that cannot be read.
+    fn data_from(&self, file: File<'_>, from: u64) -> Option<u64>;
+
     /// Why @file cannot be trusted though all of it could be read.
     fn evidence(&self, file: File<'_>) -> Evidence;
 

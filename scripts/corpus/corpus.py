@@ -973,10 +973,10 @@ def is_list(a, path):
 
 def list_of(a):
     """The sha256 of the list that bcw's answer @a must have written: every line that names an unread entry, then
-    those that cannot be verified, then the symlinks and special files. For at most 100 of each, as past that stderr
+    those that cannot be verified, those past the output limit, then the symlinks and special files. For at most 100 of each, as past that stderr
     names no more."""
-    return sha(b"".join(line + b"\n" for kind in (rb"read", rb"verified", rb"supported")
-                        for line in re.findall(rb"(?m)^bcw: (not %s: .*?)\r?$" % kind, a.stderr)))
+    return sha(b"".join(line + b"\n" for kind in (rb"not read", rb"not verified", rb"too large", rb"not supported")
+                        for line in re.findall(rb"(?m)^bcw: (%s: .*?)\r?$" % kind, a.stderr)))
 
 
 def unsupported(a):
@@ -1007,7 +1007,8 @@ def named(a, path):
 
 def says_unread(text, path):
     text = b"\n" + text
-    return any(b"\nbcw: %s: /%s: " % (kind, esc(path).encode()) in text for kind in (b"not read", b"not verified"))
+    return any(b"\nbcw: %s: /%s: " % (kind, esc(path).encode()) in text 
+               for kind in (b"not read", b"not verified", b"too large"))
 
 
 def refused(a):

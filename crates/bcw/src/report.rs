@@ -34,6 +34,8 @@ pub struct Report<'a> {
     unverified: u64,
     unverified_parts: u64,
     unwritten: u64,
+    /// Files past the output limit.
+    too_large: u64,
     unsupported: u64,
     /// What is named, for a command that ends with a list.
     kept: Option<Kept>,
@@ -42,17 +44,19 @@ pub struct Report<'a> {
 }
 
 /// What is named, in groups: first what was lost, then the files that cannot be
-/// verified, then what is not supported, which is no error. The first ones get
+/// verified, those past the output limit, and what is not supported, which is no
+/// error. The first ones get
 /// their room in MAX_KEPT from the later ones.
 #[derive(Default)]
 struct Kept {
-    groups: [Group; 3],
+    groups: [Group; 4],
     bytes: usize,
 }
 
 const LOST: usize = 0;
 const UNVERIFIED: usize = 1;
-const UNSUPPORTED: usize = 2;
+const TOO_LARGE: usize = 2;
+const UNSUPPORTED: usize = 3;
 
 /// The first entries of a kind.
 #[derive(Default)]
@@ -106,12 +110,12 @@ impl Kept {
         for e in self.entries() {
             text += &format!("{}: {}: {}\n", e.what, e.path, e.why);
         }
-        let [lost, unverified, unsupported] = self.groups.each_ref().map(Group::left_out);
-        let more = lost + unverified + unsupported;
+        let [lost, unverified, large, unsupported] = self.groups.each_ref().map(Group::left_out);
+        let more = lost + unverified + large + unsupported;
         if more != 0 {
             text += &format!(
                 "... and {more} more ({lost} not read or not written, {unverified} not verified, \
-                 {unsupported} not supported): this list ends at {MAX_KEPT} bytes\n"
+                 {large} too large, {unsupported} not supported): this list ends at {MAX_KEPT} bytes\n"
             );
         }
         text
@@ -144,6 +148,7 @@ impl<'a> Report<'a> {
             unverified: 0,
             unverified_parts: 0,
             unwritten: 0,
+            too_large: 0,
             unsupported: 0,
             kept: None,
             ending: None,
@@ -194,6 +199,13 @@ impl<'a> Report<'a> {
         self.name("not written", self.unwritten, path, why, LOST);
     }
 
+    /// The file @path of the image is left out for its size. Whether it is damaged
+    /// is not said: its size may be.
+    pub fn too_large(&mut self, path: &str, why: impl Display) {
+        self.too_large += 1;
+        self.name("too large", self.too_large, path, why, TOO_LARGE);
+    }
+
     /// @path of the image is of a kind that is not exported: no error.
     pub fn unsupported(&mut self, path: &str, why: impl Display) {
         self.unsupported += 1;
@@ -241,6 +253,7 @@ impl<'a> Report<'a> {
         self.ending = Some(Ending {
             good,
             unsupported: self.unsupported,
+            too_large: self.too_large,
             unverified: self.unverified,
             unverified_parts: self.unverified_parts,
             damaged: self.unread - self.folders,
@@ -255,7 +268,7 @@ impl<'a> Report<'a> {
 
     /// Whether something of the image could not be read, or not be trusted.
     pub fn any_unread(&self) -> bool {
-        self.unread != 0 || self.unverified != 0
+        self.unread != 0 || self.unverified != 0 || self.too_large != 0
     }
 
     /// What reading @path gave; an entry the image does not give is noted, for
@@ -296,7 +309,7 @@ impl<'a> Report<'a> {
             let why = done.err().map_or(String::new(), |e| e.msg);
             words.push(ending.text(known, &why));
         } else {
-            if self.any_unread() {
+            if self.unread != 0 {
                 words.push(format!(
                     "not read, in all: {}. What is in an unreadable directory is not counted.",
                     self.unread
@@ -398,7 +411,8 @@ mod tests {
         assert!((190..200).contains(&listed), "{listed}");
         assert!(text.len() <= MAX_KEPT + 100);
         let last = format!(
-            "... and {0} more ({0} not read or not written, 0 not verified, 0 not supported): \
+            "... and {0} more ({0} not read or not written, 0 not verified, 0 too large, 0 not \
+             supported): \
              this list ends at 16777216 bytes",
             300 - listed
         );
@@ -434,7 +448,8 @@ mod tests {
         );
         assert!(text.len() <= MAX_KEPT + 200);
         let last = format!(
-            "... and {0} more (0 not read or not written, 0 not verified, {0} not supported): \
+            "... and {0} more (0 not read or not written, 0 not verified, 0 too large, {0} not \
+             supported): \
              this list ends at 16777216 bytes",
             301 - links
         );

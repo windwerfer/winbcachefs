@@ -15,6 +15,8 @@ pub struct Good {
 #[derive(Default)]
 pub struct Ending {
     pub good: Good,
+    /// Files past the output limit.
+    pub too_large: u64,
     /// Symlinks and special files.
     pub unsupported: u64,
     /// Files that the image does not give, or not whole.
@@ -43,7 +45,7 @@ fn count(n: u64, one: &str, many: &str) -> String {
 
 impl Ending {
     fn any_lost(&self) -> bool {
-        self.damaged + self.unverified + self.folders + self.unwritten != 0
+        self.damaged + self.unverified + self.folders + self.unwritten + self.too_large != 0
     }
 
     /// It in words, of an image that is known to be @damaged or not. @why is
@@ -83,6 +85,14 @@ impl Ending {
                 files,
             );
         }
+        if self.too_large != 0 {
+            text += "\n  ";
+            text += &count(
+                self.too_large,
+                "file left out because of the output limit",
+                "files left out because of the output limit",
+            );
+        }
         if self.unsupported != 0 {
             text += "\n  ";
             text += &count(
@@ -104,6 +114,13 @@ impl Ending {
             text += &format!(
                 "\nTo save what can be read of the skipped {files}, run it again with --rescue."
             );
+        }
+        if self.too_large != 0 {
+            text += match self.too_large {
+                1 => "\nIf the size of the file left out looks right in the list,",
+                _ => "\nIf the sizes of the files left out look right in the list,",
+            };
+            text += " run it again into an empty folder with --no-limit or a larger --max-output.";
         }
         text
     }
@@ -327,6 +344,37 @@ mod tests {
              1 file has no checksum, so damage in it cannot be noticed.\n  \
              1 damaged file skipped\n\
              To save what can be read of the skipped file, run it again with --rescue."
+        );
+    }
+
+    #[test]
+    fn a_file_past_the_limit_is_not_called_damaged() {
+        let mut end = Ending {
+            good: copied(3),
+            too_large: 1,
+            list: listed(),
+            ..Ending::default()
+        };
+        assert_eq!(
+            end.text(true, ""),
+            "Export finished, but the image is damaged.\n  \
+             3 files copied\n  \
+             1 file left out because of the output limit\n  \
+             (list: bcw-skipped.txt)\n\
+             If the size of the file left out looks right in the list, run it again into an empty \
+             folder with --no-limit or a larger --max-output."
+        );
+        (end.too_large, end.damaged) = (2, 1);
+        assert_eq!(
+            end.text(false, ""),
+            "Export finished with errors.\n  \
+             3 files copied\n  \
+             1 damaged file skipped\n  \
+             2 files left out because of the output limit\n  \
+             (list: bcw-skipped.txt)\n\
+             To save what can be read of the skipped file, run it again with --rescue.\n\
+             If the sizes of the files left out look right in the list, run it again into an empty \
+             folder with --no-limit or a larger --max-output."
         );
     }
 

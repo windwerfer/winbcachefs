@@ -173,11 +173,14 @@ fn list(
     .map(drop)
 }
 
-/// What to do about @what a limit refuses, sizes of an image that is @damaged
-/// or not: past the limit a wrong size would only fill the disk with zeroes.
-fn advice(damaged: bool, what: &str) -> String {
+/// What to do about what a limit refuses, @sizes of an image that is @damaged or
+/// not: past the limit a wrong size would only fill the disk with zeroes.
+fn advice(damaged: bool, sizes: &str) -> String {
     match damaged {
-        true => format!("the image is damaged or not all of it was given, so {what}"),
+        true => format!(
+            "the image is damaged or not all of it was given, so {sizes}, use a larger \
+             --max-output BYTES, or --no-limit"
+        ),
         false => "raise it with --max-output BYTES, or --no-limit".into(),
     }
 }
@@ -200,7 +203,7 @@ fn cat(img: &dyn Tree, path: &[Vec<u8>], max_output: u64, out: &mut dyn Write) -
     let (inum, bi) = resolve(img, path)?;
     match kind(&bi).map_err(|e| of(path, e))? {
         Kind::File => {
-            let advice = advice(img.damaged(), "this size may be wrong");
+            let advice = advice(img.damaged(), "this size may be wrong; if it looks right");
             within_limit(&shown(path), bi.bi_size, max_output, &advice)?;
             img.read_file((inum, &bi), &mut |d| write_out(out, d))
         }
@@ -356,6 +359,10 @@ mod tests {
 
         let e = cat(&img.damaged(), 10).unwrap_err();
         assert_eq!(e.class, Class::TooBig);
-        assert!(e.msg.contains("this size may be wrong") && !e.msg.contains("--no-limit"));
+        assert!(
+            e.msg
+                .contains("this size may be wrong; if it looks right, use a larger ")
+        );
+        assert!(e.msg.ends_with(" --max-output BYTES, or --no-limit)"));
     }
 }

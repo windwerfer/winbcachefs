@@ -88,6 +88,9 @@ rely on it as your only way to your data.
    where it says "up to", what was read may be old or at a wrong place too. One that cannot be verified is called
    `photo.unverified.jpg`, so that it still opens. With `--rescue --all` the good files come too, for an empty folder.
 
+`bcw` writes at most 64 GiB, so that a damaged size cannot fill your disk. Files left out for that are counted apart; if their sizes in
+the list look right, use `--no-limit`. With `--rescue` only the files it saves count.
+
 `bcw` never overwrites a file, so start with an empty folder. A place whose checksum is wrong counts as unreadable.
 
 ## Documents

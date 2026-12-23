@@ -261,3 +261,7 @@ Entry shape:
   it is good, unless the index says it already. The output limit still counts all files, as nobody knows before which are saved.
 - 2026-12-23, session rescue-fix (second review): what kind a file is stands in its inode and in its directory. If both say symlink or
   special file it is reported as on a healthy image, whatever is damaged around it; else as a file that is damaged or cannot be verified.
+- 2026-12-23, session rescue-fix (second review): a file past the output limit is a kind of its own in the list and at the end, exit 6 as the image
+  is damaged. Whether it is damaged too is not said, as its size may be wrong. The hint names `--no-limit` also on a damaged image, after "if the
+  size looks right". Supersedes "The output limit still counts all files" above: with `--rescue` alone each file to be saved is checked
+  against what is left of the limit, and the others are looked at without reading their holes.
