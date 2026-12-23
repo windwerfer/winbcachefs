@@ -3,7 +3,7 @@
 //! target disk of limited size.
 
 use crate::doubt::{Doubt, Evidence};
-use crate::export::{Out, create};
+use crate::out::{Out, create};
 use crate::walk::{File as Inode, Tree};
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::posix::mode::umode_t;

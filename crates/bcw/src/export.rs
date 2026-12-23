@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0
 //! `export`: the tree below a directory of the image, written to the host.
 
-use crate::doubt::{Evidence, Verdict};
+use crate::doubt::Verdict;
 use crate::ending::Good;
+use crate::lost::{Lost, saved_name};
+use crate::out::{Create, Nowhere, Out, free, gone, host_time, is_full, named, removed, written};
 use crate::report::Report;
 use crate::rescue::{Stepped, salvage};
 use crate::walk::{Entry, Tree, below, host_shown, kind, of, pieces, resolve, shown, walk};
@@ -10,41 +12,11 @@ use crate::{advice, host, within_limit};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Kind, join};
 use bcw_core::names::escape;
-use bcw_core::sparse::SparseFile;
 use bcw_core::winname;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-/// A file being exported.
-pub trait Out {
-    /// @data at the end of what was written so far.
-    fn write(&mut self, data: &[u8]) -> io::Result<()>;
-
-    /// The file, all of it written.
-    fn finish(self: Box<Self>) -> io::Result<File>;
-}
-
-impl Out for SparseFile {
-    fn write(&mut self, data: &[u8]) -> io::Result<()> {
-        SparseFile::write(self, data)
-    }
-
-    fn finish(self: Box<Self>) -> io::Result<File> {
-        SparseFile::finish(*self)
-    }
-}
-
-/// What makes the files of an export: create(), or a test's.
-pub type Create<'a> = dyn Fn(&Path) -> io::Result<Box<dyn Out>> + 'a;
-
-/// A new file at @path; one that is there is left alone, an error.
-pub fn create(path: &Path) -> io::Result<Box<dyn Out>> {
-    let f = File::options().write(true).create_new(true).open(path)?;
-    Ok(Box::new(SparseFile::new(f)))
-}
 
 /// A name the host can hold: checked by winname first, so it is UTF-8.
 fn host_name(name: &[u8]) -> Result<&str> {
@@ -261,97 +233,6 @@ fn folded(path: &[u8]) -> String {
 fn ends_the_export(e: &io::Error) -> bool {
     use io::ErrorKind::{AlreadyExists, ReadOnlyFilesystem};
     is_full(e) || matches!(e.kind(), AlreadyExists | ReadOnlyFilesystem)
-}
-
-fn is_full(e: &io::Error) -> bool {
-    use io::ErrorKind::{QuotaExceeded, StorageFull};
-    matches!(e.kind(), QuotaExceeded | StorageFull)
-}
-
-/// What there is against a file.
-#[derive(Default)]
-struct Lost {
-    /// How many bytes could not be read: zeroes in what is exported.
-    unread: u64,
-    /// The first reason for that.
-    why: Option<Error>,
-    /// Why the rest cannot be trusted. Where in it is not known.
-    evidence: Evidence,
-}
-
-impl Lost {
-    fn verdict(&self) -> Option<Verdict> {
-        if self.why.is_some() || self.evidence.damage.is_some() {
-            Some(Verdict::Damaged)
-        } else {
-            let index = self.evidence.index.as_ref();
-            index.map(|_| Verdict::Unverified)
-        }
-    }
-
-    fn any(&self) -> bool {
-        self.verdict().is_some()
-    }
-
-    /// All reasons.
-    fn reasons(&self) -> String {
-        let index = self.evidence.index.iter();
-        let mut why: Vec<_> = self.why.iter().map(Error::to_string).collect();
-        why.extend(self.evidence.damage.iter().map(|d| d.why.clone()));
-        why.extend(index.map(|i| format!("the index that leads to it is damaged ({i})")));
-        why.join("; ")
-    }
-
-    /// The report's line for the file, of which nothing is kept.
-    fn skipped(&self) -> String {
-        match self.verdict() {
-            Some(Verdict::Damaged) => format!("damaged: {}", self.reasons()),
-            _ => self.reasons(),
-        }
-    }
-
-    /// And if what could be read of its @size bytes is in @part, beside where the
-    /// file would be.
-    fn kept(&self, size: u64, part: &str) -> String {
-        let why = self.skipped();
-        let certain = self.evidence.damage.is_none() && self.evidence.index.is_none();
-        if certain {
-            return format!(
-                "{why}; {} of its {size} bytes are missing, the rest is in {part}, with zeroes in \
-                 their place",
-                self.unread
-            );
-        }
-        let gone = self.evidence.damage.as_ref().map_or(0, |d| d.missing);
-        let missing = match size.min(self.unread.saturating_add(gone)) {
-            0 => String::new(),
-            n => format!("up to {n} of its {size} bytes are missing, nobody can say where; "),
-        };
-        let may = match self.verdict() {
-            Some(Verdict::Unverified) => "it is probably fine",
-            _ => "some of it may be wrong or at a wrong place",
-        };
-        format!("{why}; {missing}what was read is in {part}, and {may}")
-    }
-}
-
-/// The name of a file called @name that is saved though it is not known to be
-/// good; the @n-th to be tried. What cannot be verified still opens by its last
-/// ending: `photo.unverified.jpg`, but `.bashrc.unverified`.
-fn saved_name(name: &str, verdict: Verdict, n: u32) -> String {
-    let nth = if n == 1 {
-        String::new()
-    } else {
-        format!("-{n}")
-    };
-    if verdict == Verdict::Damaged {
-        return format!("{name}.incomplete{nth}");
-    }
-    let dots = name.len() - name.trim_start_matches('.').len();
-    let ending = name[dots..].rfind('.').map(|at| dots + at);
-    let ending = ending.filter(|at| at + 1 < name.len());
-    let (stem, ending) = name.split_at(ending.unwrap_or(name.len()));
-    format!("{stem}.unverified{nth}{ending}")
 }
 
 /// A name for a part of a file, and as it is told.
@@ -743,100 +624,18 @@ fn bad(lost: &Lost, say: impl FnOnce(String) -> String) -> Failed {
     Failed::Bad(verdict, false, say(lost.skipped()))
 }
 
-/// Where a file goes that is only looked at.
-struct Nowhere;
-
-impl Out for Nowhere {
-    fn write(&mut self, _: &[u8]) -> io::Result<()> {
-        Ok(())
-    }
-
-    fn finish(self: Box<Self>) -> io::Result<File> {
-        Err(io::ErrorKind::Unsupported.into())
-    }
-}
-
-/// @out, all of it written by @write; closed if that fails, so that it can be
-/// removed.
-fn written(
-    mut out: Box<dyn Out>,
-    write: impl FnOnce(&mut dyn Out) -> io::Result<()>,
-) -> io::Result<File> {
-    write(&mut *out)?;
-    out.finish()
-}
-
-/// @why, the file at @at removed, of which not enough could be read.
-fn gone(at: &Path, why: String) -> String {
-    match std::fs::remove_file(at) {
-        Ok(()) => why,
-        Err(e) => format!(
-            "{why}; {} is INCOMPLETE and could not be removed ({e}): delete it",
-            host_shown(at)
-        ),
-    }
-}
-
-/// An error if there is something at @to.
-fn free(to: &Path) -> io::Result<()> {
-    match to.symlink_metadata() {
-        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
-        // what is wrong with the name, its use says
-        Err(_) => Ok(()),
-    }
-}
-
-/// The whole file at @part given its name @to, if nothing has that by now: a
-/// rename overwrites.
-fn named(part: &Path, to: &Path) -> io::Result<()> {
-    patiently(|| free(to).and_then(|()| std::fs::rename(part, to)))
-}
-
-/// @step, tried again for about a second: a virus scanner on Windows holds a
-/// new file for a moment. A name that is taken stays taken.
-fn patiently(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
-    for wait in [10, 40, 150, 300, 500] {
-        match step() {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-                std::thread::sleep(Duration::from_millis(wait));
-            }
-            r => return r,
-        }
-    }
-    step()
-}
-
 /// How many names are tried for a part of a file, and for the list of what was
 /// not copied.
 const MAX_FREE_NAMES: u32 = 100;
-
-/// @e, the file at @to removed, which it left incomplete.
-fn removed(to: &Path, e: io::Error) -> io::Error {
-    match std::fs::remove_file(to) {
-        Ok(()) => e,
-        Err(why) => io::Error::new(
-            e.kind(),
-            format!("{e}; the file is INCOMPLETE and could not be removed ({why}): delete it"),
-        ),
-    }
-}
-
-/// None when the host's clock cannot hold it: Windows' ends in 30828.
-fn host_time(sec: i64, nsec: u32) -> Option<SystemTime> {
-    let whole = Duration::from_secs(sec.unsigned_abs());
-    let t = match sec < 0 {
-        true => UNIX_EPOCH.checked_sub(whole),
-        false => UNIX_EPOCH.checked_add(whole),
-    }?;
-    t.checked_add(Duration::from_nanos(nsec.into()))
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ended;
+    use crate::out::create;
     use crate::test_tree::{PIECE, Scratch, TestTree, disk_with};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
+    use std::time::{Duration, UNIX_EPOCH};
 
     const WHOLE: How = How {
         max_output: u64::MAX,
@@ -1197,33 +996,6 @@ mod tests {
     }
 
     #[test]
-    fn what_cannot_be_verified_keeps_its_ending() {
-        for (name, first, second) in [
-            (
-                "photo.jpg",
-                "photo.unverified.jpg",
-                "photo.unverified-2.jpg",
-            ),
-            ("README", "README.unverified", "README.unverified-2"),
-            (".bashrc", ".bashrc.unverified", ".bashrc.unverified-2"),
-            (".a.b", ".a.unverified.b", ".a.unverified-2.b"),
-            ("..x", "..x.unverified", "..x.unverified-2"),
-            ("a.tar.gz", "a.tar.unverified.gz", "a.tar.unverified-2.gz"),
-            ("a.", "a..unverified", "a..unverified-2"),
-            (
-                "\u{e9}.\u{fc}",
-                "\u{e9}.unverified.\u{fc}",
-                "\u{e9}.unverified-2.\u{fc}",
-            ),
-        ] {
-            assert_eq!(saved_name(name, Verdict::Unverified, 1), first);
-            assert_eq!(saved_name(name, Verdict::Unverified, 2), second);
-        }
-        assert_eq!(saved_name("a.b", Verdict::Damaged, 1), "a.b.incomplete");
-        assert_eq!(saved_name("a.b", Verdict::Damaged, 2), "a.b.incomplete-2");
-    }
-
-    #[test]
     fn r7_a_file_that_cannot_be_verified_takes_no_name() {
         let to = Scratch::new("unverified-names");
         std::fs::create_dir(&to.0).unwrap();
@@ -1502,33 +1274,6 @@ mod tests {
         assert_eq!(made.into_inner(), [""; 0]);
         assert_eq!(to.holds(), ["f"]);
         assert_eq!(to.read("f"), b"mine");
-    }
-
-    #[test]
-    fn a_file_somebody_holds_is_tried_again_for_a_while() {
-        let tries = Cell::new(0);
-        let held_for = |n: u32| {
-            tries.set(0);
-            patiently(|| {
-                tries.set(tries.get() + 1);
-                match tries.get() > n {
-                    true => Ok(()),
-                    false => Err(io::ErrorKind::PermissionDenied.into()),
-                }
-            })
-        };
-        assert!(held_for(2).is_ok());
-        assert_eq!(tries.get(), 3);
-        let e = held_for(u32::MAX).unwrap_err();
-        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(tries.get(), 6);
-        tries.set(0);
-        let taken = patiently(|| {
-            tries.set(tries.get() + 1);
-            Err(io::ErrorKind::AlreadyExists.into())
-        });
-        assert!(taken.is_err());
-        assert_eq!(tries.get(), 1);
     }
 
     const KILLED: &str = "BCW_TEST_EXPORT_KILLED";
@@ -1944,21 +1689,6 @@ mod tests {
             assert_eq!(code, want, "{said}");
             assert_eq!(lines(&said).last(), Some(&line));
             assert!(!to.0.exists());
-        }
-    }
-
-    #[test]
-    fn host_time_never_overflows() {
-        assert_eq!(host_time(0, 5), Some(UNIX_EPOCH + Duration::from_nanos(5)));
-        assert_eq!(
-            host_time(-1, 500_000_000),
-            UNIX_EPOCH.checked_sub(Duration::from_millis(500))
-        );
-        for sec in [i64::MAX, i64::MIN] {
-            let t = host_time(sec, 999_999_999);
-            if cfg!(windows) {
-                assert_eq!(t, None);
-            }
         }
     }
 
