@@ -350,7 +350,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   **A file under its own name is trustworthy (2026-12-23, owner):** `export` looks at every btree node that says something of a file (its
   extents, inode, shared data, the names on the way, its subvolume; `crates/bcw/src/origin.rs`), after the file was read and before it
   gets its name. If one had a wrong checksum or lost keys, the file cannot be verified; with a damaged `snapshots` node, journal entry or
-  btree root, or an open that had to repair something, no file can. It is counted apart from damaged ones and saved as `photo.unverified.jpg`. `corpus.py` compares every file of every damaged copy (`untrue()`).
+  btree root, or an open that had to repair something, no file can. It is counted apart from damaged ones and saved as `photo.unverified.jpg`. A symlink or
+  special file is none of these, as no export has it, unless its directory calls it something else: then a damaged inode may hide a file. `corpus.py` compares every file of every damaged copy (`untrue()`).
   **The price:** one wrong bit in one node, 40 copies for each btree and level (2026-12-23, native, copies that ended with exit 6), leaves
   unverified: of `big-dir`'s 5000 files 834 (median; most 952) for a leaf of `extents`, 242 (251) for one of `inodes`, all 5000 for one of
   `dirents`, `subvolumes` or `snapshots` and for any node above the leaves; of a small image, whose btrees are one node each, all files.

@@ -7,7 +7,7 @@ use crate::lost::{Lost, saved_name};
 use crate::out::{Create, Nowhere, Out, free, gone, host_time, is_full, named, removed, written};
 use crate::report::Report;
 use crate::rescue::{Stepped, salvage};
-use crate::walk::{Entry, Tree, below, host_shown, kind, of, pieces, resolve, shown, walk};
+use crate::walk::{Entry, Listed, Tree, below, host_shown, kind, of, pieces, resolve, shown, walk};
 use crate::{advice, host, within_limit};
 use bcw_core::error::{Class, Error, Result};
 use bcw_core::listing::{Kind, join};
@@ -134,8 +134,8 @@ pub fn export(
     });
     report.ended(export.files, how.rescue, stopped, |text| {
         // also those that could not be read: @text names them as not there
-        let (names, _) = img.readdir(top, &top_u);
-        write_list(create, dir, &names, text)
+        let (entries, _) = img.readdir(top, &top_u);
+        write_list(create, dir, &entries, text)
     });
     done
 }
@@ -160,10 +160,10 @@ fn parent(path: &[u8]) -> &[u8] {
     &path[..end.unwrap_or(0)]
 }
 
-/// @text in a new file in @dir, under a name that is none of @names, those the
+/// @text in a new file in @dir, under a name that none of @entries has, those the
 /// image has there; a file that is there is left alone. The name.
-fn write_list(create: &Create<'_>, dir: &Path, names: &[Vec<u8>], text: &str) -> Result<String> {
-    let names: HashSet<_> = names.iter().map(|n| folded(n)).collect();
+fn write_list(create: &Create<'_>, dir: &Path, entries: &[Listed], text: &str) -> Result<String> {
+    let names: HashSet<_> = entries.iter().map(|e| folded(&e.name)).collect();
     for n in 1..=MAX_FREE_NAMES {
         let name = match n {
             1 => "bcw-skipped.txt".into(),
@@ -305,9 +305,11 @@ impl Export<'_> {
                 }
             },
             k => {
-                // it can be a file, if its inode is damaged
+                // it can be a file, if its inode is damaged; not if its
+                // directory says the same of it
                 let mut lost = Lost::default();
-                if let Some(verdict) = self.suspect(e, &mut lost) {
+                let sure = e.listed == Some(k);
+                if let Some(verdict) = self.suspect(e, &mut lost).filter(|_| !sure) {
                     report.bad_file(&below(self.at, &e.path), verdict, false, lost.skipped());
                     return Ok(());
                 }
@@ -986,6 +988,7 @@ mod tests {
         let img = TestTree::new()
             .bad_symlink("a")
             .doubtful("a", 0)
+            .listed_as_file("a")
             .bad_symlink("b")
             .dir("d")
             .doubtful("d", 0)
@@ -1001,6 +1004,31 @@ mod tests {
         assert_eq!(lines[2], format!("not read: /d: {DOUBTFUL_NAMES}"));
         assert_eq!(lines[3], "Export finished with errors.");
         assert_eq!(to.holds(), ["bcw-skipped.txt", "d/", "e/", "e/f", "g"]);
+    }
+
+    #[test]
+    fn a_symlink_is_none_of_the_files_that_cannot_be_verified() {
+        let img = || TestTree::new().file("a", b"1").bad_symlink("l");
+        for (img, code) in [
+            (img(), 0),
+            (img().unverified("l"), 0),
+            (img().doubtful("l", 0), 0),
+            (img().doubtful_dir(""), 6),
+        ] {
+            let (got, said) = exported(&img, &Scratch::new("symlinks"));
+            assert_eq!(got, code, "{said}");
+            assert!(said.contains("bcw: not supported: /l: a symlink\n"));
+            assert!(
+                said.contains("\n  1 symlink or special file left out: not supported yet"),
+                "{said}"
+            );
+            assert!(!said.contains(" /l: the index"), "{said}");
+        }
+        // its directory calls it a file: that is what may be lost
+        let img = img().unverified("l").listed_as_file("l");
+        let (code, said) = exported(&img, &Scratch::new("no-symlink"));
+        assert_eq!(code, 6, "{said}");
+        assert!(said.contains("\n  1 file skipped that cannot be verified: "));
     }
 
     #[test]

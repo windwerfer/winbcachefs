@@ -17,6 +17,13 @@ use std::path::Path;
 /// An inode, and what it says.
 pub type File<'a> = (SubvolInum, &'a InodeUnpacked);
 
+/// An entry of a directory: its name, and the kind that the directory says it
+/// has, if it does. Its inode, elsewhere in the image, says the same.
+pub struct Listed {
+    pub name: Vec<u8>,
+    pub kind: Option<Kind>,
+}
+
 /// What the commands read of a filesystem: an Image, or a test's.
 pub trait Tree {
     fn inode(&self, inum: SubvolInum) -> Result<InodeUnpacked>;
@@ -29,9 +36,9 @@ pub trait Tree {
         name: &[u8],
     ) -> Result<Option<SubvolInum>>;
 
-    /// The names in directory @dir, without `.` and `..`, in byte order: all
-    /// of them, or those before the error that comes with them.
-    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>);
+    /// What is in directory @dir, without `.` and `..`, in byte order of the
+    /// names: all of it, or what is before the error that comes with it.
+    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Listed>, Result<()>);
 
     /// The most one read() is asked for.
     fn piece(&self) -> u64;
@@ -135,18 +142,21 @@ pub struct Entry {
     pub inum: SubvolInum,
     pub inode: InodeUnpacked,
     pub kind: Kind,
+    /// The kind that its directory says it has.
+    pub listed: Option<Kind>,
 }
 
-/// The entry @name, at @path, of directory @dir.
-fn child(img: &dyn Tree, (dir, dir_u): File<'_>, name: &[u8], path: Vec<u8>) -> Result<Entry> {
+/// The entry @e, at @path, of directory @dir.
+fn child(img: &dyn Tree, (dir, dir_u): File<'_>, e: &Listed, path: Vec<u8>) -> Result<Entry> {
     let inum = img
-        .lookup(dir, dir_u, name)?
+        .lookup(dir, dir_u, &e.name)?
         .ok_or_else(|| Error::new(Class::Read, "listed but not found"))?;
     let inode = img.inode(inum)?;
     Ok(Entry {
         path,
         inum,
         kind: kind(&inode)?,
+        listed: e.kind,
         inode,
     })
 }
@@ -170,17 +180,17 @@ pub fn walk(
     let mut seen = HashSet::from([(top.0.subvol, top.0.inum)]);
     let mut stack = vec![(Vec::new(), top.0, top.1)];
     while let Some((dir_path, dir, dir_u)) = stack.pop() {
-        let (names, read) = img.readdir(dir, &dir_u);
-        if dir_path.is_empty() && names.is_empty() {
+        let (entries, read) = img.readdir(dir, &dir_u);
+        if dir_path.is_empty() && entries.is_empty() {
             return read.map(|()| unread).map_err(|e| of(at, e));
         }
         report.past_unread(&below(at, &dir_path), read, true)?;
         let mut subdirs = Vec::new();
-        for name in names {
-            let path = join(&dir_path, &name);
+        for listed in entries {
+            let path = join(&dir_path, &listed.name);
             let shown = below(at, &path);
             let mut folder = false;
-            let visited = child(img, (dir, &dir_u), &name, path).and_then(|e| {
+            let visited = child(img, (dir, &dir_u), &listed, path).and_then(|e| {
                 folder = e.kind == Kind::Dir;
                 if recursive && e.kind == Kind::Dir && !winname::holds_path(&e.path) {
                     return Err(Error::new(
@@ -202,7 +212,7 @@ pub fn walk(
                 Ok(())
             });
             if visited.is_err() {
-                unread.push(join(&dir_path, &name));
+                unread.push(join(&dir_path, &listed.name));
             }
             report.past_unread(&shown, visited, folder)?;
         }

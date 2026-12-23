@@ -5,7 +5,7 @@
 
 use crate::damage::{Damage, Watch, missing_devices};
 use crate::doubt::{Doubt, Evidence, Extent, Extents, Said};
-use crate::walk::{File, Tree, host_shown};
+use crate::walk::{File, Listed, Tree, host_shown};
 use crate::{host, origin, unlock};
 use bcachefs_kernel::btree::bkey::{BkeySC, BkeyV, POS_MIN, pos, spos};
 use bcachefs_kernel::btree::iter::{BtreeIter, BtreeIterFlags};
@@ -36,7 +36,7 @@ use bcachefs_kernel::util::sleep::Sleep;
 use bcachefs_kernel::util::task::{Join, WaitSync, waiter};
 use bcw_core::cli::Source;
 use bcw_core::error::{Class, Error, Result};
-use bcw_core::listing::{Subvol, SubvolState};
+use bcw_core::listing::{Kind, Subvol, SubvolState};
 use std::ffi::CString;
 use std::ops::{Range, RangeInclusive};
 use std::path::Path;
@@ -443,7 +443,7 @@ impl Tree for Image {
         }
     }
 
-    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>) {
+    fn readdir(&self, dir: SubvolInum, dir_u: &InodeUnpacked) -> (Vec<Listed>, Result<()>) {
         let fs = self.fs();
         let mut hash = match str_hash::hash_info_init(fs, dir_u) {
             Ok(hash) => hash,
@@ -452,21 +452,21 @@ impl Tree for Image {
                 return (Vec::new(), Err(e));
             }
         };
-        let mut names = Vec::new();
+        let mut entries = Vec::new();
         let read = self
             .noted(dirent::readdir(
                 fs,
                 dir,
                 &mut hash,
                 // 0 and 1 are `.` and `..`, which readdir's caller adds
-                &mut Names {
+                &mut Entries {
                     pos: 2,
-                    names: &mut names,
+                    entries: &mut entries,
                 },
             ))
             .map_err(|e| engine_error(Class::Read, "reading a directory", &e));
-        names.sort();
-        (names, read)
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        (entries, read)
     }
 
     fn piece(&self) -> u64 {
@@ -563,12 +563,12 @@ fn check_symlink_size(size: u64) -> Result<()> {
     Ok(())
 }
 
-struct Names<'a> {
+struct Entries<'a> {
     pos: u64,
-    names: &'a mut Vec<Vec<u8>>,
+    entries: &'a mut Vec<Listed>,
 }
 
-impl dirent::DirEmit for Names<'_> {
+impl dirent::DirEmit for Entries<'_> {
     fn pos(&self) -> u64 {
         self.pos
     }
@@ -577,8 +577,12 @@ impl dirent::DirEmit for Names<'_> {
         self.pos = pos;
     }
 
-    fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, _d_type: dirent::DType) -> bool {
-        self.names.push(name.to_vec());
+    fn emit(&mut self, name: &[u8], _pos: u64, _ino: u64, d_type: dirent::DType) -> bool {
+        self.entries.push(Listed {
+            name: name.to_vec(),
+            // the kind's bits of a mode; a subvolume's fit none
+            kind: Kind::from_mode(u32::from(d_type.0) << 12),
+        });
         true
     }
 }

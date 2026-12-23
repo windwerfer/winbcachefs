@@ -4,11 +4,12 @@
 
 use crate::doubt::{Doubt, Evidence};
 use crate::out::{Out, create};
-use crate::walk::{File as Inode, Tree};
+use crate::walk::{File as Inode, Listed, Tree};
 use bcachefs_kernel::posix::inode::InodeUnpacked;
 use bcachefs_kernel::posix::mode::umode_t;
 use bcachefs_kernel::snapshots::subvolume::SubvolInum;
 use bcw_core::error::{Class, Error, Result};
+use bcw_core::listing::Kind;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::File;
@@ -39,6 +40,8 @@ struct Node {
     blind: Range<usize>,
     entries: Vec<(Vec<u8>, u64)>,
     doubtful_names: bool,
+    /// What its directory says it is, if not what it is.
+    listed: Option<Kind>,
     /// Reading a symlink's target fails, or a directory after its entries.
     fails: bool,
 }
@@ -158,6 +161,13 @@ impl TestTree {
         self
     }
 
+    /// Its directory says that @path is a file.
+    pub fn listed_as_file(mut self, path: &str) -> Self {
+        let file = self.find(path);
+        self.nodes.get_mut(&file).unwrap().listed = Some(Kind::File);
+        self
+    }
+
     /// The names in directory @path are in a damaged place.
     pub fn doubtful_dir(mut self, path: &str) -> Self {
         let dir = self.find(path);
@@ -260,11 +270,18 @@ impl Tree for TestTree {
         }))
     }
 
-    fn readdir(&self, dir: SubvolInum, _: &InodeUnpacked) -> (Vec<Vec<u8>>, Result<()>) {
+    fn readdir(&self, dir: SubvolInum, _: &InodeUnpacked) -> (Vec<Listed>, Result<()>) {
         let node = &self.nodes[&dir.inum];
-        let mut names: Vec<_> = node.entries.iter().map(|e| e.0.clone()).collect();
-        names.sort();
-        (names, unless(node.fails, "reading a directory"))
+        let listed = |(name, inum): &(Vec<u8>, u64)| Listed {
+            name: name.clone(),
+            kind: self
+                .nodes
+                .get(inum)
+                .and_then(|n| n.listed.or(Kind::from_mode(n.mode.into()))),
+        };
+        let mut entries: Vec<_> = node.entries.iter().map(listed).collect();
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        (entries, unless(node.fails, "reading a directory"))
     }
 
     fn piece(&self) -> u64 {

@@ -259,3 +259,5 @@ Entry shape:
 - 2026-12-23, session rescue (owner: `--rescue` saves only what a normal export skips, `--all` adds the good files): it makes only the
   directories it needs, and does not mention symlinks and special files, as the export before did. A large file is read once to know whether
   it is good, unless the index says it already. The output limit still counts all files, as nobody knows before which are saved.
+- 2026-12-23, session rescue-fix (second review): what kind a file is stands in its inode and in its directory. If both say symlink or
+  special file it is reported as on a healthy image, whatever is damaged around it; else as a file that is damaged or cannot be verified.
