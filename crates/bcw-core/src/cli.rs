@@ -37,10 +37,11 @@ It skips two kinds. A damaged file: its data cannot all be read, or is known not
 to be all. And a file that cannot be verified: it reads well, but the index that
 leads to it is damaged, so nobody can tell whether it is right; probably it is.
 --rescue saves those, and only those: export without it first, then with it into
-the same dir; or both at once with --rescue --all. They never get their own names: a damaged file as
-NAME.incomplete, each part at its place, zeroes for what could not be read; one
-that cannot be verified as photo.unverified.jpg. The exit code stays 6. bcw
-repairs nothing: copy a dying disk with ddrescue first, then give bcw the copy.
+the same dir; or both at once with --rescue --all. They never get their own
+names: a damaged file is NAME.incomplete, each part at its place, zeroes for what
+could not be read; one that cannot be verified is photo.unverified.jpg. The exit
+code stays 6. bcw repairs nothing: copy a dying disk with ddrescue first, then
+give bcw the copy.
 A large file that export was writing when it was killed is NAME.incomplete too.
 A file that claims more than the limit is left out too, so that the others are
 exported: its size may be the damage.

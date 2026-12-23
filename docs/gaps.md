@@ -178,7 +178,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   no longer ends `list` or `export`: it is named on stderr (`bcw: not read: PATH: why`, at most 100 lines), all of them
   are counted at the end, and the exit code is 6. `export` ends in a few lines with numbers (owner, 2026-12-23): files copied,
   damaged files skipped or saved in part. All that was lost
-  is in `bcw-skipped.txt` in the target folder, each with its kind (`not read`, `not written`, then `not verified`, then `not supported`: symlinks and
+  is in `bcw-skipped.txt` in the target folder, each with its kind (`not read`, `not written`, `not verified`, then `not supported`: symlinks and
   special files) and reason, under a name that no entry of the image has there. An export that stopped early says so in both, with the path. An error of
   the target disk that concerns one entry is named in the same way (`not written`, exit 3); a full disk, or a file that is there already, ends the
   export ([choices](agents/choices.md), 2026-12-22). The directory asked for must be readable, and a name Windows
@@ -351,6 +351,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   extents, inode, shared data, the names on the way, its subvolume; `crates/bcw/src/origin.rs`), after the file was read and before it
   gets its name. If one had a wrong checksum or lost keys, the file cannot be verified; with a damaged `snapshots` node, journal entry or
   btree root, or an open that had to repair something, no file can. It is counted apart from damaged ones and saved as `photo.unverified.jpg`. `corpus.py` compares every file of every damaged copy (`untrue()`).
+  **The price:** one wrong bit in one node, 40 copies for each btree and level (2026-12-23, native, copies that ended with exit 6), leaves
+  unverified: of `big-dir`'s 5000 files 834 (median; most 952) for a leaf of `extents`, 242 (251) for one of `inodes`, all 5000 for one of
+  `dirents`, `subvolumes` or `snapshots` and for any node above the leaves; of a small image, whose btrees are one node each, all files.
   **Left (cannot be closed here):** on an image that only has the superblock's mark of data lost earlier the nodes are good, and what a lost
   key left behind is seen only if the file's extents do not add up; an older extent of the same length that shows through is not. And
   damage whose checksum was made again, which no accident does.
