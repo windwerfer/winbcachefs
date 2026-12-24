@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G7: the newest state of a file on a disk that was not shut down after a snapshot; G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G7: the hostile run knows the state before a torn write; G7: the newest state of a file on a disk that was not shut down after a snapshot; G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -342,6 +342,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   newest replayed entry gives the same note, unless the superblock says that an earlier recovery skipped those numbers.
   A writer killed while several entries are on their way leaves the same gap: 7 of 206 unclean images of killed writers got
   the note, which is true of them too. In 2 of 5 looked at, the lost entry's place held data without a header, as damage does.
+  `corpus.py hostile` takes that state for right on the unclean row only with the note and only if it is, file by file, what `bcw` reads of a copy whose newest flushed
+  entry has a wrong checksum (`torn_base()`); so a newest entry with a damaged magic and none after it to show the gap, which gives that state **without a note**, is counted as wrong.
   **Torn, but exit 6 (open, in `fs/`):** `ReadState::entry_add()` believes the `last_seq` of an entry before it looks at
   its checksum, and drops all older entries. If that newest entry is then left out as torn, the one before it may
   need some of them: on an unclean image with the flushed entries 22 (from 21 on) and 24 (from 23 on), one byte of 24's

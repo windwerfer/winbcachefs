@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-24 · **Change:** minor (a filesystem not shut down after a snapshot; before that: a superblock the open repairs; a link repaired; files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-24 · **Change:** minor (`hostile` and a torn newest journal entry; before that: a filesystem not shut down after a snapshot; a superblock the open repairs; a link repaired; files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -113,6 +113,9 @@ each must exit 0 or with one of bcw's error codes, within 120 s, and an exit 0 m
 image gives (stdout but for `lost+found`'s time, every exported file's sha256). Another answer is a wrong one, counted as
 `hostile_wrong`, and fails the run like a crash or a hang. The undamaged image itself must exit 0 (7 for the
 exports of `names`), else its row fails and none of its variants run. An error's answer is not compared.
+On `unclean` a second answer to exit 0 is right, as `check` wants it of a damaged newest journal entry (below): the one that `bcw` gives of a copy whose newest
+flushed entry has a wrong checksum, and only with the note that the last changes were incomplete. It counts as clean and is printed as `clean (torn write)`. If that copy
+is not read with exit 0 and the note, there is no second answer.
 
 `check` also makes copies in which `fs/` loses data and reads on, and wants exit 6 and the message whenever
 that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the twelve parts):
@@ -270,3 +273,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-24 | minor | Only a link: how the NVMe drive is plugged in is said in `docs/development.md` now; no promise changed |
 | 2026-12-24 | minor | `check` has an eleventh part, `repaired-super`: a superblock that the open repairs is read, exit 0, and the repair is said (AGENTS.md 1.4; no promise changed) |
 | 2026-12-24 | minor | `check` has a twelfth part, `unplugged`: a filesystem that was not shut down after snapshots were taken reads as Linux recovers it (AGENTS.md 1.4; no promise changed) |
+| 2026-12-24 | minor | `hostile` judges a damaged newest journal entry of `unclean` as `check` does: the state before it, with the note, is right (`docs/gaps.md`, G7; no promise changed) |

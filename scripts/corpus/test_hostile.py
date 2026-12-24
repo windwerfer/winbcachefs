@@ -24,7 +24,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves it out
 
 import corpus  # noqa: E402
+import damage  # noqa: E402
 import fakebti  # noqa: E402
+from test_damage import LRU, journal_image  # noqa: E402
 
 BLOCK = 4096
 SIZE = 16 * BLOCK
@@ -350,6 +352,113 @@ class HostileOne(unittest.TestCase):
         run.assert_called_once_with(["wineserver", "-k"], capture_output=True)
         self.assertEqual(worst, "hang")
         self.assertEqual(what, "list -R: no exit within 7s; last output: " + " | ".join("step %d" % i for i in range(2, 10)))
+
+
+NOTE = b"bcw: note: the last changes before a crash or power cut were incomplete and are left out\n"
+
+
+class TornWrite(unittest.TestCase):
+    """The unclean row, whose newest flushed journal entry, 3, may be damaged: @self.torn is what the reader answers
+    then, by default as bcw does; the undamaged image has the files a and b, the state before entry 3 only a."""
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.img = os.path.join(self.dir.name, "unclean.img")
+        self.whole = journal_image([(seq, True, 1, LRU) for seq in (1, 2, 3)])
+        with open(self.img, "wb") as f:
+            f.write(self.whole)
+        self.reference = self.variant = dict(files=(b"a",), err=NOTE)
+        for patch in (mock.patch.object(corpus, "windows", lambda exe: self.read),
+                      mock.patch.object(corpus, "variants", lambda img, row: [("flip-01", ("flip", [8 * self.body()]))]),
+                      mock.patch.dict(corpus.SPECS, {"unclean": corpus.spec(unclean=True), "v1.40-plain": corpus.spec()})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def body(self):
+        """Where the last byte of the newest entry is."""
+        return damage.entries(self.whole)[-1].end - 1
+
+    @staticmethod
+    def answer(args, files=(b"a", b"b"), err=b"", code=0, date=b"1.5", data=b""):
+        if args[0] == "export":
+            return corpus.Answer(code, b"", err, "", {f: corpus.sha(f + data) for f in files})
+        text = b"".join(b"f 0644 1 %s %s\n" % (date, f) for f in files) if args[0] == "list" else b""
+        return corpus.Answer(code, text, err, corpus.sha(text), {})
+
+    def read(self, args, imgs, key=b"", timeout=600, **places):
+        with open(imgs[0], "rb") as f:
+            whole = f.read() == self.whole
+        return self.answer(args, **({} if whole else self.reference if imgs[0].endswith("torn.img") else self.variant))
+
+    def shard(self, row="unclean"):
+        """How the one variant ends, and what is wrong."""
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            s = corpus.hostile_shard(row, [self.img], "bcw.exe", self.dir.name, 7)
+        self.assertEqual((s["variants"], s["clean"] + s["wrong"]), (1, 1), s)
+        self.assertEqual("flip-01                clean (torn write)\n" in out.getvalue(), s.get("torn") == 1)
+        return "torn" if s.get("torn") else "clean" if s["clean"] else "wrong", " ".join(s["bad"])
+
+    def test_the_state_before_with_the_note_is_clean(self):
+        self.assertEqual(self.shard(), ("torn", ""))
+
+    def test_the_undamaged_answer_is_plainly_clean(self):
+        for err in (b"", NOTE):
+            self.variant = dict(err=err)
+            self.assertEqual(self.shard(), ("clean", ""))
+
+    def test_the_state_before_without_the_note_is_wrong(self):
+        self.variant = dict(files=(b"a",))
+        worst, bad = self.shard()
+        self.assertEqual(worst, "wrong")
+        self.assertIn("unclean/flip-01 wrong answer: list -R: 1 lines missing", bad)
+
+    def test_the_note_with_any_other_answer_is_wrong(self):
+        for other in (dict(files=()), dict(files=(b"b",)), dict(files=(b"a", b"b", b"c")), dict(files=(b"a",), date=b"1.6"),
+                      dict(files=(b"a",), data=b"x")):
+            self.variant = dict(other, err=NOTE)
+            self.assertEqual(self.shard()[0], "wrong", other)
+
+    def test_one_command_with_another_answer_is_enough(self):
+        def read(args, imgs, *a, **kw):
+            self.variant = dict(files=() if args == corpus.RESCUE else (b"a",), err=NOTE)
+            return self.read(args, imgs)
+        with mock.patch.object(corpus, "windows", lambda exe: read):
+            worst, bad = self.shard()
+        self.assertEqual(worst, "wrong")
+        self.assertIn("wrong answer: export --rescue --all: 2 files missing", bad)
+        self.assertNotIn("list -R", bad)
+
+    def test_a_row_without_a_journal_to_replay_has_no_state_before(self):
+        self.assertEqual(self.shard("v1.40-plain")[0], "wrong")
+
+    def test_exit_6_is_compared_with_the_undamaged_image_alone(self):
+        self.variant = dict(files=(b"a",), err=NOTE, code=corpus.Exit.READ)
+        worst, bad = self.shard()
+        self.assertEqual(worst, "wrong")
+        self.assertIn("export: exit 6: 1 files wrong or missing without a word, first b'b'", bad)
+
+    def test_no_reference_without_exit_0_and_the_note(self):
+        for change in (dict(code=corpus.Exit.READ), dict(err=b"")):
+            self.reference = dict(files=(b"a",), err=NOTE) | change
+            self.assertEqual(self.shard()[0], "wrong", change)
+
+    def test_no_reference_from_a_journal_with_one_flushed_entry(self):
+        self.whole = journal_image([(1, False, 0, LRU), (2, False, 0, LRU), (3, True, 1, LRU)])
+        with open(self.img, "wb") as f:
+            f.write(self.whole)
+        self.assertEqual(self.shard()[0], "wrong")
+
+    def test_a_crash_on_the_torn_copy_is_a_finding(self):
+        self.reference = dict(code=139)
+        with contextlib.redirect_stdout(io.StringIO()):
+            s = corpus.hostile_shard("unclean", [self.img], "bcw.exe", self.dir.name, 7)
+        self.assertEqual((s["crash"], s["wrong"], s["torn"]), (1, 1, 0))
+        self.assertTrue(s["bad"][0].startswith("unclean/torn list -R: exit 139"), s["bad"])
+
+    def test_only_results_of_the_unclean_row_are_judged_again(self):
+        old = " answers rescue strict all listed"
+        self.assertTrue(corpus.shard_key("v1.40-plain", [self.img], self.img).endswith(old))
+        self.assertTrue(corpus.shard_key("unclean", [self.img], self.img).endswith(old + " torn"))
 
 
 class Difference(unittest.TestCase):

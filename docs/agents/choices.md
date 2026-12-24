@@ -281,3 +281,5 @@ Entry shape:
   tests the one way there is. A test refuses the other lookups in `crates/bcw/src`.
 - 2026-12-24, session old-inode: `corpus.py` makes the image of the part `unplugged` from a killed `bc-fixture`, and takes back what the writer wrote of the
   inodes since. Reason: whether a killed writer has written them is chance, and then the test would prove nothing; so it failed in 9 of 9 images with the old `bcw`.
+- 2026-12-24, session old-inode: `corpus.py hostile` gets the state before a torn write by asking the same `bcw.exe` about a copy with the newest flushed entry's checksum
+  broken, not from the bytes of the journal. Reason: only so can every file and date be compared; that this state itself is right is `check_journal()`'s to prove.

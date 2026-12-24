@@ -35,7 +35,8 @@ manifest.py (schema v1) is imported, to read manifests.
         `bti mutate`'s truncated and bit-flipped copies of every image row check built, read by list -R,
         export and subvolumes: each must end in a clean exit code (0 or bcw's error codes), never a
         crash or a hang, and one that ends with exit 0 must have the undamaged image's answer: another
-        is a wrong answer.
+        is a wrong answer. But for the unclean row's, if bcw says that the last changes were incomplete:
+        that of the state before its newest journal entry is as good, "clean (torn write)".
         One shard per row (32 seeded variants); finished shards are appended to STATE (default
         WORK/hostile-state.jsonl) and skipped by a rerun, so a stop loses one row; --rerun ROW
         runs that row again. RESULTS merges every shard of the current images and EXE. A hang
@@ -1721,6 +1722,7 @@ def mutate(src, dst, how):
 
 HOSTILE = (LIST, EXPORT, RESCUE, SUBVOLUMES)
 KINDS = ("clean", "wrong", "crash", "hang")  # how a hostile variant ends, the worst last
+TORN = "clean (torn write)"  # a clean one that ends as torn_base() says; counted as clean, and by itself
 
 
 def hostile_ask(exe, cmd, imgs, scratch, timeout, key):
@@ -1752,6 +1754,34 @@ def hostile_base(exe, imgs, scratch, timeout, key, exports=True):
     return answers, None
 
 
+def torn_base(exe, img, scratch, timeout, key):
+    """What bcw.exe answers to each command on a copy of the unclean image @img whose newest flushed journal entry is
+    broken as a torn write is: a list of answers, None. None, None if that is no state that bcw reads with exit 0
+    and its note (docs/gaps.md, G7: "Torn, but exit 6"); or None, and what kind of failure was seen."""
+    with open(img, "rb") as f:
+        data = bytearray(f.read())
+    try:
+        _, newest = damage.last_two_flushed(damage.entries(data))
+    except ValueError as e:
+        print("hostile: no torn write to compare with: %s" % e)
+        return None, None
+    damage.break_checksum(data, newest)
+    copy = os.path.join(scratch, "torn.img")
+    with open(copy, "wb") as f:
+        f.write(data)
+    answers = []
+    for cmd in HOSTILE:
+        a, failure = hostile_ask(exe, cmd, [copy], scratch, timeout, key)
+        if failure:
+            return None, failure
+        if a.returncode or not re.search(TORN_LINE, a.stderr):
+            print("hostile: no torn write to compare with: %s: exit %d, %s"
+                  % (asked(cmd), a.returncode, tail(a.stderr, 1)))
+            return None, None
+        answers.append(a)
+    return answers, None
+
+
 def difference(got, base):
     """How the answer @got, of exit 0, differs from the undamaged image's @base; None if it doesn't."""
     if base.returncode:
@@ -1769,23 +1799,26 @@ def difference(got, base):
     return "; ".join(said) or "the same lines in another order or number"
 
 
-def hostile_one(exe, imgs, scratch, timeout, key, base):
+def hostile_one(exe, imgs, scratch, timeout, key, base, torn=None):
     """'clean', or 'wrong'/'crash'/'hang' and what was seen; @base: hostile_base()'s answers. A wrong answer
-    doesn't end the variant: a crash or a hang after it is worse."""
-    wrong = []
-    for cmd, undamaged in zip(HOSTILE, base):
+    doesn't end the variant: a crash or a hang after it is worse. TORN if an exit 0 has another answer, but bcw's note
+    and the answer of @torn, torn_base()'s, to the same command."""
+    wrong, clean = [], "clean"
+    for cmd, undamaged, before in zip(HOSTILE, base, torn or [None] * len(HOSTILE)):
         a, failure = hostile_ask(exe, cmd, imgs, scratch, timeout, key)
         if failure:
             return failure
         if a.returncode == Exit.OPEN:
             break  # refused at open: export opens the same way, so it would be refused the same
         what = difference(a, undamaged) if a.returncode == 0 else None
+        if what and before and re.search(TORN_LINE, a.stderr) and difference(a, before) is None:
+            what, clean = None, TORN
         if cmd in (EXPORT, RESCUE) and a.returncode == Exit.READ and undamaged.returncode == 0:
             files = untrue(a, undamaged)
             what = "exit 6: %d files wrong or missing without a word, first %r" % (len(files), files[0]) if files else None
         if what:
             wrong.append("%s: %s" % (asked(cmd), what))
-    return ("wrong", "wrong answer: " + " | ".join(wrong)) if wrong else ("clean", None)
+    return ("wrong", "wrong answer: " + " | ".join(wrong)) if wrong else (clean, None)
 
 
 def tail(err, lines=8):
@@ -1796,8 +1829,10 @@ def tail(err, lines=8):
 def shard_key(row, imgs, exe):
     """A shard's result stands only for the same images and the same bcw.exe; and for this way of judging
     (answers: exit 0 is compared with the undamaged image's answer; rescue: that command is asked too; strict: the
-    files of exit 6 are compared as well; all: --rescue with --all; listed: a file missing after the first 100 too)."""
-    return "%s %s %s answers rescue strict all listed" % (row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16])
+    files of exit 6 are compared as well; all: --rescue with --all; listed: a file missing after the first 100 too;
+    torn, of an unclean row alone: exit 0 may have torn_base()'s answer)."""
+    return "%s %s %s answers rescue strict all listed%s" % (
+        row, sha(b"".join(file_sha(i).encode() for i in imgs))[:16], file_sha(exe)[:16], " torn" if SPECS[row]["unclean"] else "")
 
 
 def load_shards(state):
@@ -1817,20 +1852,27 @@ def load_shards(state):
 
 def hostile_shard(row, imgs, exe, scratch, timeout):
     """One row's variants, from a seed of its own so a shard is the same whatever ran before it."""
-    s = {"row": row, "variants": 0, **dict.fromkeys(KINDS, 0), "bad": []}
+    s = {"row": row, "variants": 0, **dict.fromkeys(KINDS, 0), "torn": 0, "bad": []}
     base, failure = hostile_base(exe, imgs, scratch, timeout, secret(row), SPECS[row]["export"])
     if failure:  # nothing to compare with: no variant runs, so the row is short of clean ones
         s[failure[0]] += 1
         s["bad"].append("%s/undamaged %s" % (row, failure[1]))
         return s
+    torn = None
+    if SPECS[row]["unclean"]:
+        torn, failure = torn_base(exe, imgs[0], scratch, timeout, secret(row))
+        if failure:  # a finding of its own; the variants are judged without it
+            s[failure[0]] += 1
+            s["bad"].append("%s/torn %s" % (row, failure[1]))
     for name, how in variants(imgs[0], row):  # the first member damaged; the others as built
         v = os.path.join(scratch, "v.img")
         mutate(imgs[0], v, how)
         s["variants"] += 1
-        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout, secret(row), base)
+        worst, what = hostile_one(exe, [v] + imgs[1:], scratch, timeout, secret(row), base, torn)
         if what:
             s["bad"].append("%s/%s %s" % (row, name, what))
-        s[worst] += 1
+        s["torn"] += worst == TORN
+        s["clean" if worst == TORN else worst] += 1
         print("%-14s %-22s %s" % (row, name, worst), flush=True)
     return s
 
@@ -1888,6 +1930,9 @@ def cmd_hostile(work, exe, results, state=None, rerun=(), timeout=120, subset=Fa
     write_results(results, counts, "hostile: truncated and bit-flipped corpus images, bcw.exe under Wine")
     print("hostile: %d rows, %d variants, %s" % (
         len(shards), counts["hostile_variants"], ", ".join("%d %s" % (counts["hostile_" + k], k) for k in KINDS)))
+    torn = sum(s.get("torn", 0) for s in shards)  # not in a shard of an older run
+    if torn:
+        print("hostile: %d of the clean ones: the state before a torn write, and bcw says so" % torn)
     bad = [b for s in shards for b in s["bad"]]
     for b in bad:
         print("BAD:", b)
