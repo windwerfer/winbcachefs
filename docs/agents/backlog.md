@@ -27,6 +27,10 @@ each raises a floor. That repository's HANDOFF, section S5, describes the rows. 
 - `bcw` refuses a whole partitioned disk (exit 4), so cut partition 2 out as `partitions.json` says;
 - `bcw export` skips symlinks; only `list -R` shows their targets.
 
+**Newest upstream release for tests** (the owner's suggestion, 2026-12-23, low priority): what we say about upstream's behaviour is tried with its newest
+release. When a new one is out, make the rows with it too, and compare what a reader gets out of the images (names, contents, sizes) with
+the manifests. The image files themselves always differ, by their UUIDs and times. The old images stay: disks written by old versions exist.
+
 androidbcachefs switches its image script to `bti` itself. That is that project's work, not ours.
 
 ## 2. Damage must not look like success
