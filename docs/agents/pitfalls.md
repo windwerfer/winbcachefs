@@ -46,6 +46,8 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 
 ## This machine
 
+- **Heavy writing belongs on that SSD, not on the internal drive** (owner, 2026-12-24): builds, images and scratch files go to `/var/tmp/NAME`. `/tmp` itself
+  stays on the internal drive: on 2026-12-23 the SSD dropped out, and what was in `/tmp` was all that went on working.
 - **The test SSD holds `/var/tmp` and `/vm`** (since 2026-12-22: partitions 1-4 are the test partitions `nvme1` to
   `nvme4`, 12 GB each; partition 5 is the rest). Unplugging it takes every project's build output and the VMs
   away. It goes to a Windows PC only with the container stopped, and only when the owner decides so.

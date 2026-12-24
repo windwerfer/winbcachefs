@@ -13,6 +13,9 @@ repository and the brief are all there is.
    scripts/apply-patches.sh                    # once: a new worktree has no bcachefs-tools/, and the gates need it
    ```
 
+   **Build, test and scratch files go to `/var/tmp/NAME`,** not to `/tmp` or your tool's scratch folder there
+   ([why](pitfalls.md#this-machine)). `env.sh` refuses a worktree elsewhere. Do not set `TMPDIR`: Wine dies of it.
+
    Heavy scripts other than `cargo` go through `scripts/heavy.sh` ([why](pitfalls.md#builds-and-gates)).
 
 3. **Stay inside the brief.** Something else is broken? Put it in your report, do not fix it. Do not start

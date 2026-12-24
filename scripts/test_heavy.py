@@ -52,5 +52,23 @@ class Heavy(unittest.TestCase):
         self.assertLess(time.monotonic() - begin, 10)
 
 
+class Env(unittest.TestCase):
+    def test_a_worktree_outside_var_tmp_is_refused(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            main, tree = os.path.join(tmp, "main"), os.path.join(tmp, "wt")
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null"]
+            subprocess.run([*git, "init", "-q", main], check=True)
+            for name in ("CORPUS", "UPSTREAM"):
+                with open(os.path.join(main, name), "w", encoding="utf-8"):
+                    pass
+            subprocess.run([*git, "-C", main, "add", "."], check=True)
+            subprocess.run([*git, "-C", main, "commit", "-q", "-m", "t"], check=True)
+            subprocess.run([*git, "-C", main, "worktree", "add", "-q", tree], check=True, capture_output=True)
+            r = subprocess.run(["bash", "-c", '. "$0"', os.path.join(HERE, "env.sh")], cwd=tree,
+                               capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("make the worktree as /var/tmp/NAME/wt", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

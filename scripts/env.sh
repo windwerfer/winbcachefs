@@ -12,6 +12,10 @@ bcw_env() {
   top=$(git rev-parse --show-toplevel) && main=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
   main=${main%/.git}
   [[ -f "$top/CORPUS" && -f "$top/UPSTREAM" ]] || { echo "env.sh: $top is not a winbcachefs checkout" >&2; return 1; }
+  if [[ "$top" != "$main" && "$top" != /var/tmp/* ]]; then
+    echo "env.sh: $top: make the worktree as /var/tmp/NAME/wt, what it builds goes beside it" >&2
+    return 1
+  fi
 
   renice -n 19 -p $$ > /dev/null && ionice -c 3 -p $$ || return 1
   export BCW_TOP=$top
