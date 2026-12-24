@@ -41,6 +41,10 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
   it ran on a real PC.
 - **Windows offers to format or initialise a bcachefs disk.** That erases it: say no.
 - **PowerShell for a real Windows PC** is a readable `.ps1` file with every step explained, never `-EncodedCommand`.
+- **A `bcw.exe` built on Windows is not the one we build here:** its source file names (`file!()`, `Location`) have `\` between
+  their parts, so a text that holds one differs. Only CI's Windows jobs build there; Wine and the VM run ours. To get such a
+  `bcw.exe` on Linux, give rustc `--remap-path-prefix=FS/btree/iter.rs=FS/btree\iter.rs` for each source file, FS being the
+  absolute path of `bcachefs-tools/fs`, as `cargo` passes it; in `crates/bcw` the names start at `src/`.
 - **Wine 10.0 (Debian) dies at the start when `TMPDIR` is set,** to anything, even `/tmp` or nothing: `free(): invalid
   pointer` or `double free or corruption`, exit 134, for `wine cmd /c ver` as for `bcw.exe`, in a new prefix too
   (2026-12-24). It is Wine, not `bcw`. Run Wine without it (`env -u TMPDIR`); `TEMP` and `TMP` do no harm.

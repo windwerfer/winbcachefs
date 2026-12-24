@@ -305,7 +305,8 @@ the hostile run on the same rows on upstream master nightly (`corpus.py hostile 
 - `port-windows-corpus`, windows-gnu: the images cannot be made on Windows, so `port-corpus` packs them with what
   the oracle and bcw on Linux answered ([the bundle](contracts/test-images.md#the-bundle)) into the artifact
   `corpus-bundle`, kept 3 days. `bcw.exe` reads them on Windows and is compared with those answers. The counts are in
-  the job summary, not in `scorecard/`, whose counts are Wine's.
+  the job summary, not in `scorecard/`, whose counts are Wine's. The first 10 failures are also error annotations,
+  which `scripts/ci-findings.py` shows without a login.
 
 Not run there: the console test and typed passphrases (they need a Unix terminal), raw disks, the Linux programs.
 Both, on Linux, where `bcw.exe` runs under Wine:

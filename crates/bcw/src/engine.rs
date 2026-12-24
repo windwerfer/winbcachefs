@@ -49,7 +49,10 @@ const MAX_IO: u64 = 1 << 20;
 /// claiming more is damaged, and is not read into memory whole.
 pub const SYMLINK_MAX: u64 = 4096;
 
-fn engine_error(class: Class, what: &str, e: &BchError) -> Error {
+/// @what failed with @e. The source file that @e names is told the same whatever
+/// bcw was built on: a compiler on Windows writes `\` between its parts.
+pub fn engine_error(class: Class, what: &str, e: &BchError) -> Error {
+    let e = e.to_string().replace('\\', "/");
     Error::new(class, format!("{what}: {e}"))
 }
 
@@ -645,6 +648,7 @@ impl dirent::DirEmit for Entries<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bcachefs_kernel::errcode::Errcode;
 
     fn scratch(name: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!("bcw-engine-{}-{name}", std::process::id()));
@@ -669,6 +673,18 @@ mod tests {
         assert_eq!(
             device(Path::new(&p)).unwrap(),
             bcachefs_kernel::path_to_cstr(&p)
+        );
+    }
+
+    /// The `/` is put there only where a compiler on Windows built it.
+    #[test]
+    fn an_error_names_its_source_the_same_wherever_bcw_was_built() {
+        let (e, line) = (BchError::from(Errcode::stripe_read), line!());
+        let e = engine_error(Class::Read, "reading", &e);
+        assert!(
+            e.msg.ends_with(&format!(" at src/engine.rs:{line}")),
+            "{}",
+            e.msg
         );
     }
 

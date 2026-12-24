@@ -139,3 +139,4 @@ Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo che
 - 2026-12-24 `scripts/verify.sh 1` at c05b320: 26668 of 26668, hostile 640 clean; floors of passes and lost_data raised.
 - 2026-12-24 general-docs: the public documents are general; our own set-up (manager's way of working, machine, NVMe drive, cloud jobs, session timings, manager-turn.sh) is in `../bcachefs-shared/windows-setup/`, outside the repository.
 - 2026-12-24 The manager pushes to GitHub itself (owner's decision); AGENTS.md section 4 and the documents that said otherwise.
+- 2026-12-24 win-bundle: CI's "corpus bundle on Windows" failed since a `bcw.exe` built on Windows wrote `btree\iter.rs` for `btree/iter.rs` in an error, and so in `bcw-skipped.txt`: 2 of 563 checks, reproduced with a `bcw.exe` with such names; no exported file was wrong. `bcw` writes `/` everywhere now, and `check-bundle` names its first failures as annotations on GitHub.

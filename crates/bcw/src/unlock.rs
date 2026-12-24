@@ -4,6 +4,7 @@
 //! passphrase file, as upstream's `mount --passphrase-file` reads one, and
 //! the bound on what a damaged superblock may have scrypt do.
 
+use crate::engine::engine_error;
 use crate::host;
 use crate::walk::host_shown;
 use bcachefs_kernel::format::Key;
@@ -42,7 +43,7 @@ pub fn user_key(devs: &[CString], opts: &OptsGiven, file: Option<&Path>) -> Resu
 
         let derived = crypt
             .derive_passphrase(without_line_ending(read(file)?.as_bytes()))
-            .map_err(|e| Error::new(Class::Open, format!("the passphrase's key: {e}")))?;
+            .map_err(|e| engine_error(Class::Open, "the passphrase's key", &e))?;
         let mut sb_key = crypt.key().clone();
         sb_key.chacha20(&derived, sb.nonce());
         if sb_key.is_encrypted() {
