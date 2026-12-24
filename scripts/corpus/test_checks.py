@@ -244,6 +244,17 @@ class CheckImages(unittest.TestCase):
         self.assertEqual(len(failures), 3)
         self.assertTrue(failures[0].startswith("future-major: list: exit 0 (native 4), want 4"), failures[0])
 
+    def test_a_list_unlike_the_native_one_is_named(self):
+        def flaw(who, args, imgs, a):
+            if who == "windows" and args == corpus.EXPORT and os.path.basename(imgs[0]) == "drop-subvol.img":
+                a.files[corpus.SKIPPED] = "another"
+            return a
+        self.world.flaw = flaw
+        t, counts, _ = self.run_checks(rows=("snapshots",))
+        self.assertEqual(counts["damaged_subvol"], len(corpus.DAMAGED) - 1)
+        failure, = (f for f in t.failures if f.startswith("drop-subvol"))
+        self.assertIn("drop-subvol: export: exit 6 (native 6), want 6; files unlike native's: [b'bcw-skipped.txt']; ", failure)
+
     def test_the_passphrase_in_an_answer(self):
         def flaw(who, args, imgs, a):
             if who == "native" and a.returncode == Exit.OPEN:

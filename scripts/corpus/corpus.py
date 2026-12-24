@@ -748,8 +748,9 @@ def check_damaged(t, name, img, p, m):
         w, n, out = run_both(args, [img], img, p)
         good &= t.check(damaged_wanted(args, code, want, w, n, m) and (
                             rest_given(args, w, UNREAD[name], m) if args in (LIST, EXPORT) else not os.path.exists(out)),
-                        "%s: %s: exit %d (native %d), want %d and %r: %s"
-                        % (name, asked(args), w.returncode, n.returncode, code, want, w.stderr[-300:]))
+                        "%s: %s: exit %d (native %d), want %d; files unlike native's: %s; want %r: %s"
+                        % (name, asked(args), w.returncode, n.returncode, code,
+                           sorted({f for f, _ in set(w.files.items()) ^ set(n.files.items())})[:5], want, w.stderr[-300:]))
     good &= t.check(file_sha(img) == before, "%s: the image changed" % name)
     print("%-14s damaged %s" % (name, ok(good)))
     return good
