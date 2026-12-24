@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G7: the hostile run knows the state before a torn write; G7: the newest state of a file on a disk that was not shut down after a snapshot; G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G17: the Windows jobs gate; G7: the hostile run knows the state before a torn write; G7: the newest state of a file on a disk that was not shut down after a snapshot; G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -538,18 +538,10 @@ them after every upstream rebase and drop the ones that no longer apply.
     Wine (and on a bare Windows) without MinGW's DLLs next to them. `port-corpus` (and the canary's
     `hostile`) set it through `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS` because they also build the Linux oracle,
     which must not get it.
-- **The Windows jobs do not gate** (`.github/workflows/ci.yml`, `port-windows` and `port-windows-corpus`:
-  `continue-on-error: true`). No port code had run on Windows before them, the first runs will probably find
-  something, and each try needs a push. A failed one is a red job in a green run.
-  Goes away job by job: remove the line once the job has passed on `main`, for `port-windows` with both targets.
-  Until then nothing may cite them as a pass. They replace the strict `cargo check` for MSVC.
-  - `port-windows-corpus` failed at f0fabfb (2026-12-24) and not under Wine or in our VM, because only CI's `bcw.exe` is
-    built on Windows: the compiler there writes the source file that an engine error names as `btree\iter.rs`, on Linux as
-    `btree/iter.rs`. Since `bcw-skipped.txt` holds these errors, the list of the rows `dangling-subvol` and `drop-subvol`
-    was not Linux's byte for byte. No exported file was wrong. `bcw` now writes `/` everywhere (`engine_error()`), and
-    `check-bundle` names its first failures as annotations, which need no login. CI's own log was not
-    read: the cause was found with a `bcw.exe` with such names made here ([pitfalls](agents/pitfalls.md#windows)), which in
-    the Windows 11 VM passes 561 of 563 checks without the change, those two rows' exports failing, and 563 with it.
+- **The Windows jobs gate since 2026-12-24** (`.github/workflows/ci.yml`, `port-windows` and `port-windows-corpus`): all three passed on `main` at d3ee0f7,
+  the images with 563 of 563 checks. They replace the strict `cargo check` for MSVC.
+  - Only CI's `bcw.exe` is built on Windows, where the compiler writes a source file as `btree\iter.rs`. The bundle failed on that at f0fabfb; `bcw` writes `/`
+    everywhere now (`engine_error()`), and `check-bundle` names its first failures as annotations ([pitfalls](agents/pitfalls.md#windows)).
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
 - **The canary goes on after a failed stage** (`.github/workflows/canary.yml`, `continue-on-error` on steps, never on
   a job): only so that the later stages, the summary and the artifact still come. Each job's last step

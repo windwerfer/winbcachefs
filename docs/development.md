@@ -297,8 +297,8 @@ Locally: `scripts/port-tests.sh corpus --subset WORK ORACLE RESULTS "" FIXTURE`.
 the hostile run on the same rows on upstream master nightly (`corpus.py hostile --subset WORK EXE RESULTS`:
 7 rows, 224 variants; only after `check --subset` has built them in WORK).
 
-**Windows in CI.** Two jobs of `ci.yml` run on `windows-latest`, GitHub's Windows Server. Both are
-`continue-on-error` until they have run ([G17](gaps.md#g17-known-ci-exceptions)); no result exists yet.
+**Windows in CI.** Two jobs of `ci.yml` run on `windows-latest`, GitHub's Windows Server. Both
+passed on 2026-12-24 and gate since ([G17](gaps.md#g17-known-ci-exceptions)).
 
 - `port-windows`, for windows-gnu (linked by the runner's MinGW) and windows-msvc: `scripts/port-tests.sh windows
   TARGET` in Git Bash, which is the engine's tests with Wine's skip list, then `crates/bcw`'s.

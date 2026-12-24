@@ -147,8 +147,8 @@ Every push to `main` runs these checks, and anyone can read the results in the
   `x86_64-pc-windows-gnu` cross build, the Windows build's tests under Wine, and
   `bcw.exe` under Wine against the Linux tools on a subset of the test images (the
   full set runs locally, `scripts/verify.sh 1`). Two jobs run the
-  tests and read the test images on `windows-latest`; they are new, do not gate and
-  have no result yet. What ran on a real Windows PC is in
+  tests and read the test images on `windows-latest`; they
+  passed on 2026-12-24 and must pass since. What ran on a real Windows PC is in
   [docs/real-windows-results.md](docs/real-windows-results.md).
 - **Real disks.** Agents work on image files, and on the whitelisted partitions of two dedicated
   test drives, only through `scripts/realdev.sh`. Any other device needs an explicit go-ahead from

@@ -59,8 +59,6 @@ Next is B1.
   first runs of the new `fuzz.yml` on GitHub.
 - **Mounted-disk check:** `scripts/corpus/prepare_nvme.py` does not see a mounted btrfs partition
   ([pitfalls](pitfalls.md#real-devices)); it should also compare the mount's source device. With a test.
-- **Windows CI gates:** the two "tests on Windows" jobs passed on `main` at 3d89994. Once the bundle job has passed
-  too, drop `continue-on-error` as [G17](../gaps.md#g17-known-ci-exceptions) says.
 - **Canary:** it runs on GitHub now; record a result in row CANARY-1 (`cargo xtask canary-record`).
 - **Contracts:** the *Tests* section of [windows-semantics](../contracts/windows-semantics.md) says images are missing
   that exist; [test-images](../contracts/test-images.md) names the retired SD card as the correctness drive. Both
