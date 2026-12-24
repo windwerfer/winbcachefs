@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-23 · **Change:** minor (G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -87,7 +87,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `VirtualAlloc`, `gettid` on `GetCurrentThreadId`. Win32 errors map to errnos in one function,
   `sys::errno()`. Tests: `sys::tests` (4, under Wine). The module constructor (`bcachefs_init()`)
   runs from `.CRT$XCU` (`module.rs`), PE's equivalent of `.init_array`, which never ran on Windows.
-  What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status).
+  What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status). There are no stack traces: a message
+  of `fs/` that has one on Linux ends without it, and addresses are printed as numbers
+  ([why no panic](hardening.md#panics-only-windows-has-2026-12-24)).
 - **Freed with another alignment (2026-12-15, Windows 11 VM; an upstream bug):** on real Windows, `list` and
   `export` of the `unclean` row abort with `0xC0000374` (heap corruption); Wine lets it pass, with 7
   `warn:heap` "invalid block type". Upstream's `JournalReplay::alloc()` (`fs/journal/read.rs`) takes its memory

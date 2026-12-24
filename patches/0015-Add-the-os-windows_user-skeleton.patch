@@ -1,4 +1,4 @@
-From 02e9e6852b567626124d0e4a6b4e2ce9ebf90cc8 Mon Sep 17 00:00:00 2001
+From 9754ad3ddf62e39817e0a9bba9b19c27adca2a1b Mon Sep 17 00:00:00 2001
 From: Thomas Barth <windwerfer@gmail.com>
 Date: Sun, 6 Dec 2026 20:53:44 +0700
 Subject: [PATCH] Add the os/windows_user skeleton
@@ -15,9 +15,9 @@ prompt, futex waits).
  os/windows_user/mod.rs           |  89 ++++++++++++++++++++++++
  os/windows_user/prompt.rs        |  77 +++++++++++++++++++++
  os/windows_user/shim_bindings.rs |  88 ++++++++++++++++++++++++
- os/windows_user/stacktrace.rs    |  25 +++++++
+ os/windows_user/stacktrace.rs    |  71 +++++++++++++++++++
  os/windows_user/sys.rs           |  69 +++++++++++++++++++
- 9 files changed, 651 insertions(+)
+ 9 files changed, 697 insertions(+)
  create mode 100644 os/windows_user/blkdev.rs
  create mode 100644 os/windows_user/compress.rs
  create mode 100644 os/windows_user/futex.rs
@@ -629,14 +629,15 @@ index 0000000..6e6d266
 +pub const ZSTD_ErrorCode_ZSTD_error_srcBuffer_wrong: u32 = 105;
 diff --git a/os/windows_user/stacktrace.rs b/os/windows_user/stacktrace.rs
 new file mode 100644
-index 0000000..06e3d62
+index 0000000..dea0374
 --- /dev/null
 +++ b/os/windows_user/stacktrace.rs
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,71 @@
 +// SPDX-License-Identifier: GPL-2.0
 +
-+//! Stack traces: no other thread's stack can be walked here, and no symbol
-+//! lookup is bound. Both say so, rather than print a wrong frame.
++//! Stack traces: none are taken here, and no symbol lookup is bound. fs/
++//! prints a trace in its messages about a damaged filesystem, so a stack is
++//! empty, not a panic, and an address is printed as one: never a wrong frame.
 +
 +use crate::c;
 +use crate::util::ffi::c_ulong;
@@ -645,10 +646,12 @@ index 0000000..06e3d62
 +mod common;
 +pub use common::*;
 +
++/// linux_user's, with no frames, whichever thread @task is.
++///
 +/// # Safety
 +/// @task is live, and @store has room for @size.
 +pub unsafe fn save_tsk(_task: *mut c::task_struct, _store: *mut c_ulong, _size: usize, _skipnr: u32) -> usize {
-+    unimplemented!("windows_user: save_tsk needs RtlCaptureStackBackTrace and SuspendThread")
++    0
 +}
 +
 +pub fn fn_name(f: c_ulong) -> String {
@@ -657,6 +660,49 @@ index 0000000..06e3d62
 +
 +pub fn symbolize(addr: c_ulong) -> String {
 +    format!("{addr:#x}")
++}
++
++#[cfg(test)]
++mod tests {
++    use crate::os::kernel::LiveThread;
++    use crate::util::backtrace::{prt_current_backtrace, prt_thread_backtrace};
++    use crate::util::Printbuf;
++
++    /* As a damaged btree node's message ends: node_gap_err() */
++    #[test]
++    fn a_message_with_a_backtrace_ends_without_one() {
++        let mut out = Printbuf::new();
++        crate::prt!(&mut out, "backtrace:\n");
++        assert!(prt_current_backtrace(&mut out, 1).is_ok());
++        assert_eq!(out.as_str(), "backtrace:\n");
++    }
++
++    #[test]
++    fn another_threads_backtrace_is_empty() {
++        let (tx, rx) = std::sync::mpsc::channel();
++        let (done, wait) = std::sync::mpsc::channel::<()>();
++        let t = std::thread::spawn(move || {
++            tx.send(LiveThread::current().get_ref()).unwrap();
++            let _ = wait.recv();
++        });
++        let thread = rx.recv().unwrap();
++
++        let mut out = Printbuf::new();
++        assert!(prt_thread_backtrace(&mut out, &thread).is_ok());
++        assert_eq!(out.as_str(), "");
++
++        drop(done);
++        t.join().unwrap();
++    }
++
++    /* The trace kept from before is not passed off as this one */
++    #[test]
++    fn a_saved_stack_is_emptied() {
++        let mut stack = crate::util::alloc::Vec::new();
++        stack.push(1usize).unwrap();
++        assert!(super::save_current(&mut stack, 0).is_ok());
++        assert!(stack.is_empty());
++    }
 +}
 diff --git a/os/windows_user/sys.rs b/os/windows_user/sys.rs
 new file mode 100644

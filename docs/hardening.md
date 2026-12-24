@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-23 · **Change:** minor (an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-24 · **Change:** minor (panics only Windows has; an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -222,6 +222,24 @@ eviction, `fsck -n` clean after it, nor in the healthy images at hand. Left in `
   `extents` leaf: `check_topology` takes nodes with a read error, and gets the one cached for the damaged pointer.
 - **A version 1 pointer behind a gap**, a made-up case, was repaired by `fsck -y` before in one of two images and is not now:
   the error sends it to `check_topology`, whose rewritten key the journal replay refuses.
+
+## Panics only Windows has (2026-12-24)
+
+`fs/` prints a stack trace in some of its messages about a damaged filesystem. `save_tsk()` of `os/windows_user` was an
+`unimplemented!()`, so such an image ended `bcw.exe` with exit 9 where the Linux build ends with exit 6. The corpus row
+`above-leaves` found it, with a damaged key above the leaves of `inodes` and of `dirents`: a walk down that btree finds
+no child for its position, and `node_gap_err()` (`fs/btree/traverse.rs`) says so with a trace. Now no frames are saved
+and the message ends without a trace, as it does for a thread that is gone on Linux. The other callers print or keep
+what was saved and cope with nothing. Test: `os::stacktrace::tests`, under Wine.
+
+The other panics in `os/windows_user`, tests aside, and why a damaged image does not reach them (read on 2026-12-24;
+`crates/bcw` has none):
+
+| Where | What | Why not |
+|---|---|---|
+| `compress.rs`, five functions | lz4, zlib and zstd compression | called only by `attempt_compress()`, for `write_extent()`. A read starts a write only to promote or to heal itself, and `InFlight::tryget()` refuses both on a filesystem that is not read-write; `bcw` opens read-only, without changes |
+| `sys.rs`, `sysinfo()` | `GlobalMemoryStatusEx()` failed | the computer's answer, not the image's |
+| `urcu.rs`, `queue()` | the thread for RCU callbacks does not start | once in a process, whatever the image |
 
 ## What we do and do not change
 

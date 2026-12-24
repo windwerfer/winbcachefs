@@ -47,7 +47,7 @@ reason is its safety comment (AGENTS.md rule 1.9).
 | bcachefs-tools/os/windows_user/rcu_tests.rs | 266 | 1 | no | `unsafe { urcu::rcu_barrier() };` |
 | bcachefs-tools/os/windows_user/rcu_tests.rs | 269 | 1 | no | `unsafe { urcu::rcu_barrier() };` |
 | bcachefs-tools/os/windows_user/shim_bindings.rs | 11 | 8 | no | `pub func: Option<unsafe extern "C" fn(*mut rcu_head)>,` |
-| bcachefs-tools/os/windows_user/stacktrace.rs | 15 | 3 | yes | `pub unsafe fn save_tsk(_task: *mut c::task_struct, _store: *mut c_ulon` |
+| bcachefs-tools/os/windows_user/stacktrace.rs | 18 | 3 | yes | `pub unsafe fn save_tsk(_task: *mut c::task_struct, _store: *mut c_ulon` |
 | bcachefs-tools/os/windows_user/sys.rs | 41 | 1 | yes | `win32_error(unsafe { GetLastError() })` |
 | bcachefs-tools/os/windows_user/sys.rs | 84 | 1 | yes | `unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() a` |
 | bcachefs-tools/os/windows_user/sys.rs | 100 | 1 | no | `let mut m: MEMORYSTATUSEX = unsafe { core::mem::zeroed() };` |

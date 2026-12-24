@@ -67,5 +67,5 @@ is too). `crates/bcw/src/lib.rs:261-262,297` speak of "phase 2" for symlinks and
 point at the gap instead. `crates/bcw-core/src/listing.rs:55` restates `& 0o7777`.
 
 Nothing in scope has a `TODO`, `FIXME`, `todo!` or `unimplemented!` standing in for work, except
-the port's loud stubs (`prompt.rs`, `stacktrace.rs`, `compress.rs` compression), which the
+the port's loud stubs (`prompt.rs`, `compress.rs` compression; `stacktrace.rs` until 2026-12-24), which the
 [os-backend](../contracts/os-backend.md) contract asks for.
