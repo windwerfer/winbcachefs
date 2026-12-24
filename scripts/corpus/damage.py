@@ -23,6 +23,7 @@ SECTORS_DIRTY = 1 << 6  # an inode's flag: its count of sectors is not to be bel
 INODES, DIRENTS, DT_REG = 1, 2, 8  # btrees; a dirent's type, which its inode number is before and its name after
 UNSEEN = (10, 11, 12, 13, 20)  # btrees for writing only: lru, freespace, need_discard, backpointers, accounting
 KEY_TYPE, KEY_OFFSET, KEY_VALUE, DIRENT = 2, 24, 40, 10  # in an unpacked key; the type of a dirent's
+PTR_WRITTEN = 16  # in a pointer to a node: how many of its sectors are
 MIN_KEY, MAX_KEY = 32, 52  # of a node: snapshot, offset and inode number, 4, 8 and 8 bytes
 KEYS, ROOT, LOG = 0, 1, 9  # types of a journal entry's items, and of the clean field's
 
@@ -367,6 +368,33 @@ def left_out(image):
                 made.add(struct.unpack_from("<Q", value)[0])
         changed |= {inum for inum, _, _ in keys(image, entry, INODES)}
     return names, len(changed - made)
+
+
+def newest_names(image):
+    """The names in the dirents of the newest entry of @image."""
+    return {value[9:].partition(b"\0")[0] for e in entries(image)[-1:]
+            for _, kind, value in keys(image, e, DIRENTS) if kind == DIRENT}
+
+
+def roots(image, entry, number):
+    """Where the value of each pointer to the root of btree @number is that @entry of @image has, and where it ends."""
+    return [(at + 8 + KEY_VALUE, at + 8 + 8 * image[at + 8]) for at, btree, _, kind
+            in items(image, entry.at + START, entry.end) if (btree, kind) == (number, ROOT)]
+
+
+def not_written_since(image, number):
+    """@image, a bytearray of an unclean image, made one whose btree @number, a single node, was last written before its
+    newest journal entry, the only one to replay: that entry says so of the root. What the node got since then is no
+    part of it, as after a power cut."""
+    before, newest = entries(image)[-2:]
+    if not newest.flush or newest.last_seq != newest.seq:
+        raise ValueError("journal entry %d is not all that is replayed" % newest.seq)
+    old, old_end = roots(image, before, number)[-1]
+    for at, end in roots(image, newest, number):
+        image[at + PTR_WRITTEN:at + PTR_WRITTEN + 2] = image[old + PTR_WRITTEN:old + PTR_WRITTEN + 2]
+        if image[at + 8:end] != image[old + 8:old_end]:  # the first 8 bytes are for memory only
+            raise ValueError("btree %d has another root than before" % number)
+    flushed(image, newest, newest.seq)
 
 
 def missing_newest(image):

@@ -995,6 +995,7 @@ class Losses(unittest.TestCase):
                     mock.patch.object(corpus, "check_early", fake("early")), \
                     mock.patch.object(corpus, "check_unchecked", fake("unchecked")), \
                     mock.patch.object(corpus, "check_one_disk", fake("one disk")), \
+                    mock.patch.object(corpus, "check_unplugged", fake("unplugged")), \
                     contextlib.redirect_stdout(io.StringIO()):
                 code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results)
             with open(results) as f:
@@ -1002,10 +1003,11 @@ class Losses(unittest.TestCase):
 
     def test_each_runs_on_its_row(self):
         rows = ("v1.40-plain", "compress-zstd", "snapshots", "big-dir", "unclean", "multi-2dev")
-        every = ["lost", "rescue", "parts", "parts", "counts", "repaired", "above", "journal", "early", "unchecked", "one disk"]
-        self.assertEqual(self.run_check(rows), (every, 0, "11"))
+        every = ["lost", "rescue", "parts", "parts", "counts", "repaired", "above", "journal", "early", "unchecked", "one disk",
+                 "unplugged"]
+        self.assertEqual(self.run_check(rows), (every, 0, "12"))
         self.assertEqual(self.run_check(rows, passes=False), (every, 1, "0"))
-        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:], 0, "9"))
+        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:-1], 0, "9"))
         self.assertEqual(self.run_check(rows[:1]), (["parts", "counts", "repaired", "unchecked"], 0, "4"))
 
 

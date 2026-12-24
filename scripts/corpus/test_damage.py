@@ -51,6 +51,12 @@ def made(name, inum):
     return keys_item(damage.DIRENTS, dirent) + keys_item(damage.INODES, key(inum, 29, bytes(16))) + LRU
 
 
+def root(sectors, node=1):
+    """The journal's item for the root of the btree of inodes, the node @node, @sectors of it written."""
+    held = key(0, 18, struct.pack("<QQHxxxxxx", 0, node, sectors))
+    return struct.pack("<HBBBxxx", len(held) // 8, damage.INODES, 0, ROOT) + held
+
+
 def btree_image():
     """An image with one node of btree 2, its last set of keys at 1024 and an empty one after that, and one of
     btree 9."""
@@ -308,6 +314,22 @@ class Journal(unittest.TestCase):
                                (15, False, 0, made(b"e", 10))])
         self.assertEqual(damage.left_out(image), ({b"c", b"dd"}, 2))
 
+    def test_a_btree_not_written_since_the_newest_entry(self):
+        def image(sectors, last_seq=6, node=1):
+            return journal_image([(5, True, 5, root(8) + made(b"before", 1)),
+                                  (6, True, last_seq, root(9) + made(b"one", 2) + made(b"two", 3) + root(sectors, node))])
+        changed = image(12)
+        self.assertEqual(damage.newest_names(changed), {b"one", b"two"})
+        damage.not_written_since(changed, damage.INODES)
+        self.assertEqual(damage.entries(changed), damage.entries(image(12)))  # its checksum is right
+        newest = damage.entries(changed)[-1]
+        said = [struct.unpack_from("<H", changed, at + damage.PTR_WRITTEN)[0]
+                for at, _ in damage.roots(changed, newest, damage.INODES)]
+        self.assertEqual(said, [8, 8])
+        for wrong in (image(12, last_seq=5), image(12, node=2)):  # more is replayed; another node
+            with self.assertRaises(ValueError):
+                damage.not_written_since(wrong, damage.INODES)
+
     def test_a_btree_in_the_journal_alone(self):
         def of(*held, last_seq=3):
             return damage.unwritten(journal_image([(2, True, 2, item(KEYS, 5)), (3, True, 3, item(KEYS, 1)),
@@ -492,6 +514,50 @@ class CheckEarly(unittest.TestCase):
     def test_a_format_that_is_never_caught_is_an_error(self):
         with mock.patch.object(corpus, "EARLY_TRIES", 2), self.assertRaisesRegex(RuntimeError, "no format of 2"):
             self.check((None, None), Format(journal_image(LATE), ends=True))
+
+
+UNPLUGGED_LIST = b"".join(b"d 0755 0 1.000000000 %s\n" % path for path in sorted(corpus.FOUND))
+
+
+class CheckUnplugged(unittest.TestCase):
+    """With a stand-in for bc-fixture that leaves a journal with every name in it, and runs on or ends."""
+    def check(self, answer, fsck=0, first=0, ends=False, replays=5, recovered=UNPLUGGED_LIST):
+        t = corpus.Tally()
+        held = b"".join(made(name, i + 1) for i, name in enumerate(sorted(corpus.CHANGED)))
+
+        def native(args, imgs, *a, **places):
+            return reply(0, recovered) if "recovered" in imgs[0] else answer
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
+            img, writer = os.path.join(d, "unplugged.img"), os.path.join(d, "fixture")
+            with open(img, "wb") as f:
+                f.write(journal_image([(4, True, 4, root(8)), (5, True, replays, root(9) + (b"" if ends else held))]))
+            with open(writer, "w") as f:  # the first session has few ops
+                f.write("#!/bin/sh\n[ $(wc -l < $2) -gt 100 ] || exit %d\n%s\n" % (first, "" if ends else "exec sleep 60"))
+            os.chmod(writer, 0o755)
+            p = corpus.Programs(lambda args, imgs: reply(fsck, b""), native, lambda *a, **places: answer, False)
+            with mock.patch.object(corpus, "format_own", lambda *a: [img]):
+                good = corpus.check_unplugged(t, p, d, writer)
+        return good, t.failures
+
+    def test_the_answer_must_be_the_recovered_one(self):
+        self.assertEqual(self.check(reply(0, UNPLUGGED_LIST)), (True, []))
+        old = UNPLUGGED_LIST.replace(b"1.0", b"0.0", 1)
+        for wrong in (reply(0, old), reply(6, UNPLUGGED_LIST), reply(0, b"")):
+            good, failures = self.check(wrong)
+            self.assertFalse(good)
+            self.assertTrue(failures[0].startswith("unplugged: list"), failures[0])
+
+    def test_a_recovery_that_fails_or_lacks_the_changes_proves_nothing(self):
+        self.assertIn("unplugged: fsck: exit 4", self.check(reply(0, UNPLUGGED_LIST), fsck=4)[1][0])
+        self.assertIn("not there: [b'd/after'", self.check(reply(0, b""), recovered=b"")[1][0])
+
+    def test_no_image_is_an_error(self):
+        with mock.patch.object(corpus, "UNPLUG_TRIES", 2):
+            for case, error in ((dict(ends=True), "2 killed writers will do: the writer ended"),
+                                (dict(replays=4), "2 killed writers will do: journal entry 5"),
+                                (dict(first=3), "bc-fixture exited 3")):
+                with self.assertRaisesRegex(RuntimeError, error):
+                    self.check(reply(0, UNPLUGGED_LIST), **case)
 
 
 if __name__ == "__main__":

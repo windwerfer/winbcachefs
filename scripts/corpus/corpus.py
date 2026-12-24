@@ -16,7 +16,8 @@ manifest.py (schema v1) is imported, to read manifests.
         and message; and copies of it with one btree's nodes or root damaged (LOST): a loss that can change an
         answer must not end with exit 0; and copies with damaged files (v1.40-plain too): all but those must
         be given, and those named; with the unclean row, copies that replay several journal entries, one
-        of them damaged, and filesystems whose format was killed early, which are not damaged. bti's
+        of them damaged, and filesystems whose format was killed early, which are not damaged; with FIXTURE,
+        a filesystem not shut down after a snapshot, which must read as Linux recovers it. bti's
         self-checks of each image (index.json) count as checks. Every image must be unchanged by the reads.
         Write the counts to RESULTS (TOML). Exit 1 on any difference.
         WRITER (lib.sh build_writer) writes the rows the pure oracle cannot write; without it they are
@@ -59,6 +60,7 @@ import random
 import re
 import select
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -1348,14 +1350,91 @@ def check_one_disk(t, p, scratch):
     return good
 
 
-def check_losses(t, built, p, work):
-    """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole."""
+# A filesystem whose writer is killed after it took snapshots, by bc-fixture's ops: what is done and shut down before; what is
+# changed then, before the snapshots and after them
+SHUT_DOWN = "mkdir /d\ntouch /d/old 644 1500000000000000000\ntouch /d/gone 644 1500000000000000000\nsubvol /vol\nmkdir /vol/v\n"
+UNPLUGGED = ("rename /d/old /d/renamed\nunlink /d/gone\ntouch /d/new 640 1400000000000000000\nmkdir /d/sub\n"
+             "touch /d/sub/deep 600 1400000000000000000\nsubvol /vol2\nrename /vol/v /vol/w\nmkdir /vol/in\n"
+             "snapshot / /snap\nsnapshot /vol /volsnap ro\nmkdir /d/after\nmkdir /last\n")
+BUSY = "rename /last /last2\nrename /last2 /last\n" * 20000  # keeps the writer from its end
+CHANGED = {b"renamed", b"new", b"sub", b"deep", b"vol2", b"w", b"in", b"after", b"last"}  # the names in the journal
+FOUND = {b"d/renamed", b"d/new", b"d/after", b"vol2", b"vol/in", b"snap/d/renamed", b"snap/d/sub/deep", b"volsnap/w", b"volsnap/in"}
+UNPLUG_TRIES = 10
+
+
+def unplug(cmd, img):
+    """The writer @cmd of the image @img killed once CHANGED is in its newest journal entry; the image's bytes, or None if
+    it ended before. It is stopped for each look, as it would soon use its journal again."""
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+        try:
+            while p.poll() is None:
+                p.send_signal(signal.SIGSTOP)
+                with open(img, "rb") as f:
+                    data = f.read()
+                # it is often in a btree node first, which counts for nothing until the journal is written
+                if b"last\0" in data and CHANGED <= damage.newest_names(data):
+                    return bytearray(data)
+                p.send_signal(signal.SIGCONT)
+                time.sleep(0.002)
+        finally:
+            p.kill()  # also ends one that is stopped
+    return None
+
+
+def format_unplugged(oracle, scratch, fixture):
+    """A new image in @scratch with UNPLUGGED in its journal. The writer may have written the inodes since: that is undone,
+    so that they are in the journal alone."""
+    ops = [os.path.join(scratch, name) for name in ("shut-down.ops", "unplugged.ops")]
+    for path, text in zip(ops, (SHUT_DOWN, UNPLUGGED + BUSY)):
+        with open(path, "w") as f:
+            f.write(text)
+    why = "the writer ended"
+    for _ in range(UNPLUG_TRIES):
+        img, = format_own(oracle, scratch, [], ["unplugged.img"])
+        r = run([fixture, img, ops[0]])
+        if r.returncode:
+            raise RuntimeError("bc-fixture exited %d: %s" % (r.returncode, r.stderr[-300:]))
+        data = unplug([fixture, img, ops[1]], img)
+        try:
+            if data:
+                damage.not_written_since(data, damage.INODES)
+                with open(img, "wb") as f:
+                    f.write(data)
+                return img
+        except ValueError as e:  # it was too fast
+            why = e
+    raise RuntimeError("no journal of %d killed writers will do: %s" % (UNPLUG_TRIES, why))
+
+
+def check_unplugged(t, p, scratch, fixture):
+    """A filesystem that was not shut down after snapshots were taken: every answer, dates too, is that of a copy that Linux
+    has recovered."""
+    img, copy = format_unplugged(p.oracle, scratch, fixture), os.path.join(scratch, "recovered.img")
+    shutil.copyfile(img, copy)
+    fsck, there = p.oracle(["fsck", "-y", IMGS], [copy]), set(parse_listing(p.native(LIST, [copy]).stdout.decode()))
+    good = t.check(fsck.returncode == 0 and FOUND <= there, "unplugged: fsck: exit %d, want 0; not there: %s: %s"
+                   % (fsck.returncode, sorted(FOUND - there), fsck.stderr[-300:]))
+    for args in (LIST, EXPORT, SUBVOLUMES):
+        base = p.native(args, [copy], out=copy + ".base")
+        for who, a in zip(("bcw.exe", "native"), run_both(args, [img], img, p)):
+            differ = set(a.stdout.splitlines()) ^ set(base.stdout.splitlines())
+            good &= t.check(a.returncode == 0 == base.returncode and not differ and a.files == base.files,
+                            "unplugged: %s: %s: exit %d, want 0; not as Linux recovers it: %s: %s"
+                            % (asked(args), who, a.returncode, sorted(differ)[:4], a.stderr[-300:]))
+    print("%-14s %s" % ("unplugged", ok(good)))
+    return good
+
+
+def check_losses(t, built, p, work, fixture=None):
+    """The checks of what fs/ loses and reads past, on the rows that were built; how many passed whole. @fixture is
+    there if a row that needs it was built."""
     def own(check):
         return lambda t, img, p, scratch: check(t, p, scratch)
     checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue),
               *((row, functools.partial(check_parts, row=row)) for row in PARTS),
               ("v1.40-plain", check_counts), ("v1.40-plain", check_repaired), ("big-dir", check_above), ("unclean", check_journal),
-              ("unclean", own(check_early)), ("v1.40-plain", own(check_unchecked)), ("multi-2dev", own(check_one_disk))]
+              ("unclean", own(check_early)), ("v1.40-plain", own(check_unchecked)), ("multi-2dev", own(check_one_disk)),
+              (DAMAGED_BASE, own(functools.partial(check_unplugged, fixture=fixture)))]
     passed = 0
     for row, check in checks:
         if row not in built.rows or row in built.blocked():
@@ -1574,7 +1653,7 @@ def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, pro
     t = Tally()
     p = programs(oracle, native, exe)
     counts = check_images(t, built, p, work)
-    counts["lost_data"] = check_losses(t, built, p, work)
+    counts["lost_data"] = check_losses(t, built, p, work, fixture)
     counts["checks"], counts["passes"] = t.checks, t.passes
     write_results(results, counts, "check: bcw.exe under Wine vs the generator, bcw native and the oracle")
     return report(t, counts)

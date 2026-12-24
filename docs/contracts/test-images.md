@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-24 · **Change:** minor (a superblock the open repairs; before that: a link repaired; files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-24 · **Change:** minor (a filesystem not shut down after a snapshot; before that: a superblock the open repairs; a link repaired; files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -115,7 +115,7 @@ image gives (stdout but for `lost+found`'s time, every exported file's sha256). 
 exports of `names`), else its row fails and none of its variants run. An error's answer is not compared.
 
 `check` also makes copies in which `fs/` loses data and reads on, and wants exit 6 and the message whenever
-that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the eleven parts):
+that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` counts the twelve parts):
 
 | Made from | Change | Expected |
 |---|---|---|
@@ -129,6 +129,7 @@ that can change an answer, from `bcw.exe` and bcw on Linux alike (`lost_data` co
 | a filesystem formatted here with `--data_checksum=none`, one with `--nocow`, one with neither | one bit in a file's data | exit 0 and every file, the changed one too, as nothing can notice it: the end says "2 files have no checksums", not counting the empty file and the hole; with checksums it says nothing of that |
 | a filesystem of two images formatted here, its metadata on both, its data on one each | one image left out | exit 6; no file is called damaged and `--rescue` is not named; the end says that a disk is missing (1 of 2 given) and asks for all image files; every file under its own name is right, none missing without a word |
 | nothing | `format` killed while a btree every filesystem has is in the journal alone | exit 0, no message: undamaged |
+| a filesystem formatted here, with FIXTURE | not shut down: files, directories and subvolumes made, renamed and deleted, then two snapshots, then FIXTURE is killed. If it had written the inodes' btree node since, `corpus.py` takes the root's count of written sectors back to what it was before, so that these changes are in the journal alone | exit 0; `list -R` (dates too), `export` and `subvolumes` give what bcw on Linux gives of a copy that the oracle's `fsck -y` recovered. Without FIXTURE it is not run |
 
 Results are recorded in `scorecard/corpus-results.toml` and `scorecard/hostile-results.toml`;
 their floors are `scorecard/floors.toml`, checked by `cargo xtask verify` (below the floor, or a
@@ -268,3 +269,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-23 | minor | Same rules (`reader-behaviour.md`), after a second review: files without checksums are said (`unchecked`), without one of two images no file is called damaged (`one-disk`), and past 100 names the list is asked, so that `big-dir` misses no file silently |
 | 2026-12-24 | minor | Only a link: how the NVMe drive is plugged in is said in `docs/development.md` now; no promise changed |
 | 2026-12-24 | minor | `check` has an eleventh part, `repaired-super`: a superblock that the open repairs is read, exit 0, and the repair is said (AGENTS.md 1.4; no promise changed) |
+| 2026-12-24 | minor | `check` has a twelfth part, `unplugged`: a filesystem that was not shut down after snapshots were taken reads as Linux recovers it (AGENTS.md 1.4; no promise changed) |
