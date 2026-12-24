@@ -1530,6 +1530,19 @@ def report(t, counts):
     return 0 if not t.failures else 1
 
 
+ANNOTATIONS = 10  # GitHub keeps no more errors of one step
+
+
+def annotate(failures):
+    """On GitHub the first @failures as error annotations, a line each: a job's log needs a login, these do not
+    (scripts/ci-findings.py)."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    for f in failures[:ANNOTATIONS]:
+        line = " ".join(f.split()).encode("ascii", "backslashreplace").decode()
+        print("::error::" + line.replace("%", "%25"), flush=True)
+
+
 def cmd_check(work, oracle, native, exe, results, writer=None, fixture=None, profile=FULL):
     build_images(work, profile, oracle, writer, fixture, rows=list(DAMAGED))  # damaged rows: --subset too
     built = Built(work, [r for r, _ in profile_rows(profile)])
@@ -1559,6 +1572,16 @@ def cmd_bundle(work, oracle, native, path, fixture):
 
 def cmd_check_bundle(path, exe, results):
     t = Tally()
+    try:
+        code = check_bundle(t, path, exe, results)
+    except Exception as e:
+        annotate(["check-bundle ended early: %s: %s" % (type(e).__name__, e), *t.failures])
+        raise
+    annotate(t.failures)
+    return code
+
+
+def check_bundle(t, path, exe, results):
     with tempfile.TemporaryDirectory() as work:
         bundle = Bundle(path, work)
         p = Programs(Recorded("oracle", bundle.answers), Recorded("native", bundle.answers), windows(exe), False)

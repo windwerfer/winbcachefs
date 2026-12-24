@@ -222,6 +222,35 @@ class BundleFormat(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertRegex(out, "FAIL: %s: FileNotFoundError.*%s" % (re.escape(self.ROW), re.escape(name)))
 
+    def annotations(self, github, fail):
+        """The exit code of check-bundle (None if it raised) and its annotations, with check_images() replaced by @fail."""
+        env = {"GITHUB_ACTIONS": "true"} if github else {}
+        with mock.patch.dict(os.environ, env), mock.patch.object(corpus, "check_images", fail), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            if not github:
+                os.environ.pop("GITHUB_ACTIONS", None)
+            try:
+                code = corpus.cmd_check_bundle(self.path, "bcw.exe", os.path.join(self.dir, "results.toml"))
+            except ZeroDivisionError:
+                code = None
+        return code, [line for line in out.getvalue().splitlines() if line.startswith("::")]
+
+    def test_on_github_the_first_failures_are_annotations(self):
+        def fail(t, *_, **__):
+            for i in range(12):
+                t.check(False, "row %d: 5%% of\r\nStra\xdfe" % i)
+            return {"images": 1}
+        self.assertEqual(self.annotations(True, fail), (1, ["::error::row %d: 5%%25 of Stra\\xdfe" % i for i in range(10)]))
+        self.assertEqual(self.annotations(False, fail), (1, []))
+        self.assertEqual(self.annotations(True, lambda t, *_, **__: {"images": 1}), (0, []))
+
+    def test_on_github_what_ends_the_check_is_an_annotation(self):
+        def fail(t, *_, **__):
+            t.check(False, "row 0")
+            raise ZeroDivisionError("why")
+        self.assertEqual(self.annotations(True, fail),
+                         (None, ["::error::check-bundle ended early: ZeroDivisionError: why", "::error::row 0"]))
+
     def test_a_bundle_is_written_only_after_every_check_passed(self):
         with mock.patch.object(corpus, "build_images") as build, \
                 mock.patch.object(corpus, "profile_rows", lambda p: [(self.ROW, "image")]), \
