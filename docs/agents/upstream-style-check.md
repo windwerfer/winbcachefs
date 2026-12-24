@@ -1,4 +1,4 @@
-# Upstream style check: would the series read as commits Kent takes?
+# Upstream style check: does the series read like upstream's own commits?
 
 Status: a check to redo before anything is offered on issue #983 (phase 4). Written 2026-12-06
 against the series at 11c35f7 (then patches/0001-0010; 0001 was split into 0001, 0002 and 0004 on 2026-12-13). The detailed findings are in

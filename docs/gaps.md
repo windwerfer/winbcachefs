@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -35,7 +35,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
 | G15 | Distribution: build, installer, WinFsp dependency | release | phase 2 | [parity](parity.md#mount) |
 | G16 | Performance: throughput, mount latency, big directories | performance | phase 2 | [performance](performance.md) |
 | G17 | Known CI exceptions: upstream advisories, upstream test bugs, stub failures | process | none (CI green) | [layout](agents/layout.md) |
-| G18 | Upstream bugs the port found and fixed: to report | process | phase 4 | [layout](agents/layout.md) |
+| G18 | Fixes in the shared engine, to offer upstream | process | phase 4 | [layout](agents/layout.md) |
 
 ## Port gaps
 
@@ -90,7 +90,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   What stays a loud stub: [os-backend](contracts/os-backend.md#windows-status). There are no stack traces: a message
   of `fs/` that has one on Linux ends without it, and addresses are printed as numbers
   ([why no panic](hardening.md#panics-only-windows-has-2026-12-24)).
-- **Freed with another alignment (2026-12-15, Windows 11 VM; an upstream bug):** on real Windows, `list` and
+- **Freed with another alignment (2026-12-15, Windows 11 VM; fixed in the engine):** on real Windows, `list` and
   `export` of the `unclean` row abort with `0xC0000374` (heap corruption); Wine lets it pass, with 7
   `warn:heap` "invalid block type". Upstream's `JournalReplay::alloc()` (`fs/journal/read.rs`) takes its memory
   from `kvzalloc()`, aligned by `kv_layout()` to the largest power of two in the size, up to a page; `ThinBox`'s
@@ -238,8 +238,8 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   Linux build, the pin plus `writer-fix.patch` (`size.max(1)`, two lines), built by
   `writer/build-writer.sh` (both in bcachefs-test-images since 2026-12-21); the pure oracle still reads them (`list -b extents` shows 19 lz4
   and 16 gzip extents plus incompressible ones) and its `show-super` is compared as for every row.
-  Result: **5 images, 260 checks, 260 passes** (W5 for all three codecs). The upstream bug stays an
-  issue candidate, to raise with results when the owner opens contact (AGENTS.md §7).
+  Result: **5 images, 260 checks, 260 passes** (W5 for all three codecs). The same error is upstream's
+  issue 1296, closed on 2026-12-19.
 - **Manifests committed** (bcachefs-test-images `manifests/<tree>.tsv`; here until 2026-12-21): `check` fails when
   the seed no longer makes the committed tree (umask and FIFO mtime pinned for that).
 - **The generator in its own repository (2026-12-21, session bti-s3; decision 2026-12-21):** trees, rows, image
@@ -318,16 +318,9 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   entry (`read_target()`, `subvolume::lookup_not_deleted()`) and ends the walk on its error. The other names in that directory are still reached by
   path (`cat /keep/k`). Listing the rest would need a change in
   upstream's readdir; it would go upstream, not into our tree.
-- **An overflow on a hostile superblock (2026-12-22, fixed by patch 0006):** a member whose `first_bucket` is past its `nbuckets`
-  passes upstream's `validate_member()` (`fs/sb/members.rs:373`, the subtraction wraps, "as C's"); `buckets_alloc()`
-  (`fs/alloc/buckets.rs:1032`) then panics in a debug build and wraps in a release build. `v1.24-empty`,
-  `flip-05-block16128` gets there because an image never opened since its format has no superblock checksum, and
-  of copies with the same sequence number the last one read wins. An image with a journal section is refused before that
-  (`journal/sb.rs:38`), except for the member of *another* device. Seen in release, native and `bcw.exe` under Wine
-  alike: that variant exits 4 (ENOSPC_disk_reservation), no crash, no hang, image unchanged; images made on purpose
-  (checksums remade) exit 4 or 6, or 0 with wrong data (next entry). A native debug run over 597 of the 640
-  hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no other panic site.
-  With patch 0006 `validate_member()` refuses such a member.
+- **A member of a damaged superblock with an impossible size (2026-12-22, fixed by patch 0006)** is refused: no crash, no hang, image
+  unchanged. A native debug run over 597 of the 640 hostile variants (not run: `encrypted-big-dir`, 11 of `big-dir`) found no
+  other panic.
 - **Damage that ended with exit 0 (2026-12-22, closed but for the limits below):** `fs/` drops a key it finds invalid and
   reads on, and uses a btree node or a journal entry whose checksum is wrong. `bcw` now reads what `fs/` noted of that in
   its own state (`crates/bcw/src/damage.rs`), says so on stderr in two lines (what happened, what to do, last the damaged
@@ -386,28 +379,15 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   the flag `i_sectors_dirty` proves nothing; it says that data is missing, not where. By the code, not tried: if an
   older extent of the same length shows through from a snapshot, the sum is right and the data is not.
 - **Open (larger):** the btree-node and journal fuzz targets make the checksums again since 2026-12-22
-  ([hardening](hardening.md#fuzz-targets-safe-4)). The journal target found three panics in `fs/` within minutes,
-  and a debug build a fourth on a corpus variant: fixed by patches 0006 to 0009. Damaged btree roots panicked in three
-  more ways and lost a btree in silence in two: patches 0007 and 0010 to 0012
-  ([hardening](hardening.md#fuzz-targets-safe-4)). Each has its test; none is sent upstream (G18). With all of them `journal` and
-  `btree_node` ran 15 minutes each without a finding (2026-12-22); `fuzz.yml` in its new form has not run on GitHub yet. Still silent: a
-  root entry whose type byte is damaged, or that names another valid btree, when no other entry repeats it; it looks
-  like a btree that never had a root. The extent and dirent targets do not make the checksums again yet. No AddressSanitizer run (needs nightly). Upstream's
-  `bio_uncompress` has `assert!`s on extent offsets that a hostile extent might reach; the fuzz
-  targets are where that would show.
-- **Found by the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
-  formats 1.0 to 1.35, before and after the series).
-  - **An endless loop in `fs/` (fixed by patch 0013):** a child pointer that is a copy of an earlier sibling, or has its
-    parent's `seq`, kept `list -R` at full load for ever. Older than the series; 0011 and 0012 cover roots only. Such a
-    lookup is an error now ([hardening](hardening.md#a-pointer-to-another-node-2026-12-22)). `fsck -y` ends as well, but
-    does not repair the btree, and still panics on one such pointer into another btree (same place).
-  - **A damaged snapshots root refuses the whole image** (exit 4) since 0010, also when the filesystem has no
-    snapshots and could be read before. `fsck -y` on Linux repairs it. To look at again with `--rescue`.
-  - **A flipped bit in the length of a journal entry's part** drops the rest of that entry, roots included, and no btree
-    is marked as lost (`fs/journal/validate.rs`, `jset_validate_entries`); logged, exit 6.
-  - **Patch 0012** covers only the root that is read second; if the damaged one is read first, `fsck -y` reports and repairs
-    a missing backpointer. A damaged level on a journal key makes `fsck -y` fail every time
-    (`EINVAL_journal_replay_key_bad_btree_depth`), as before the series.
+  ([hardening](hardening.md#fuzz-targets-safe-4)). What they and
+  the hostile corpus found is fixed by patches 0006 to 0012, each with its test; none is sent upstream yet (G18). With all of them
+  `journal` and `btree_node` ran 15 minutes each without a finding (2026-12-22). **Still not noticed:** some damage to the entry of a
+  btree's root, when nothing else on the disk repeats it. The extent and dirent targets do not make the checksums again yet. No
+  AddressSanitizer run (needs nightly).
+- **From the review of patches 0006 to 0012 (2026-12-22), open:** none is a healthy image refused (53 image sets,
+  formats 1.0 to 1.35, before and after the series). Damage to a pointer inside the index is an error since patch 0013. A damaged
+  root of the snapshots btree refuses the whole image (exit 4) since 0010, also when the filesystem has no snapshots; to look at
+  again with `--rescue`.
 - **Evidence:** upstream's `fs/` is written for the kernel, where a damaged filesystem is something
   fsck repairs. A Windows user opening an image from someone else makes the image untrusted input.
 - **Impact:** an agent rule ("never panic on hostile input") with nothing yet enforcing it. Phase 1
@@ -479,9 +459,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   - Unlocking once for several commands (`bcachefs unlock`): not offered, and needs a decision first.
   - Questions (`Prompt::put`) and a watch on the prompt fail with `Unsupported`; a mount may want them.
   - File data with 128-bit MACs (`wide_macs`) has no row; metadata always uses them and is read.
-  - scrypt's parameters are bounded in `bcw` only: `derive_passphrase()` (`fs/data/checksum.rs`) aborts on a
-    superblock that asks for more memory than there is. An upstream issue candidate, not raised
-    (AGENTS.md 7).
+  - scrypt's parameters are bounded in `bcw`, so that a damaged superblock cannot ask for more memory than there is.
 - **Impact:** encrypted filesystems are readable under Wine and on Windows 11; at a real console the
   passphrase is asked, hidden and checked. The passphrase must never reach logs or the repository.
 
@@ -490,7 +468,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   `--replicas=2` and three with `--erasure_code` (2+1 stripes) read equal to the manifest and to Linux.
   With each member left out in turn, erasure coding still gives every file; with two replicas a file is
   right or refused exactly as on Linux, never wrong.
-- **Oracle limit, an upstream issue candidate (not raised, AGENTS.md 7):** `bcachefs format --source
+- **Oracle limit:** `bcachefs format --source
   --replicas=2` at 11c35f7 writes most file data *once* on two large members (all 210 extents of the
   `dev-bulk` tree on two 50 GB files; `ptr: 255:0` and a pending `need_rb=data_replicas`), btree nodes
   twice. Small members (`--fs_size=128M`) get most extents twice, which ones varies. So a filesystem
@@ -526,8 +504,7 @@ them after every upstream rebase and drop the ones that no longer apply.
   "attempt to subtract with overflow" at `os/linux_user/stacktrace.rs:182:43` in a debug build.
   Reproduced on a pure 11c35f7 checkout with no patches (2026-12-06, Rust 1.100.0,
   `cargo test --locked --bin bcachefs backtrace_test`), so it is upstream's. Not fixed here (no
-  upstream logic edits). Upstream-issue candidate, to raise with results when the owner opens
-  contact (AGENTS.md §7).
+  upstream logic edits).
 - **A test that needs a console** (`#[ignore]`d in the engine tests, `scripts/console-test.sh` runs it):
   `os::sys::tests::echo_is_off_until_dropped` turns a console's echo off and back on. The test runner has
   no console, so CI's `port-wine` job and `scripts/verify.sh 1` run it alone on a terminal of its own.
@@ -556,7 +533,7 @@ them after every upstream rebase and drop the ones that no longer apply.
     which must not get it.
 - **The Windows jobs do not gate** (`.github/workflows/ci.yml`, `port-windows` and `port-windows-corpus`:
   `continue-on-error: true`). No port code had run on Windows before them, the first runs will probably find
-  something, and each try needs a push by the owner. A failed one is a red job in a green run.
+  something, and each try needs a push. A failed one is a red job in a green run.
   Goes away job by job: remove the line once the job has passed on `main`, for `port-windows` with both targets.
   Until then nothing may cite them as a pass. They replace the strict `cargo check` for MSVC.
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
@@ -565,27 +542,10 @@ them after every upstream rebase and drop the ones that no longer apply.
   (`scripts/canary-verdict.py`) then turns it red, so that GitHub can mail the owner (his decision, 2026-12-22). Until then
   a broken canary was a green run: 51035022838 was, though the series did not apply on upstream master.
 
-### G18. Upstream bugs the port found and fixed
-- **Status (2026-12-22):** ten patches. Patch 0004, `journal/read: allocate a replay at the layout its ThinBox
-  frees`: upstream frees a journal replay at another alignment than it allocated it with, undefined
-  behaviour that glibc hides and Windows ends with `0xC0000374` (G2). Patch 0005 (from
-  upstream efb9417c8 on; on main since the merge of 2026-12-18), `sb/io: repair() walks only the sections that fit`: a superblock section
-  longer than the superblock, or empty, panics a read instead of being refused; found by the hostile corpus,
-  upstream's own `show-super` dumps core on it ([upstream-trial](agents/upstream-trial.md)). Patches 0006 to 0013,
-  damage that panics, loses a btree without a record or loops for ever; the tests of 0007 to 0013 make their own images
-  (`src/wrappers/fs.rs`):
-  - 0006 `sb/members`: a member's first bucket past its last;
-  - 0007 `journal/validate`: keys and roots of a btree there can't be (ids of 63 and more);
-  - 0008 `journal/validate`: an entry that ends partway through an element;
-  - 0009 `recovery`: the entry replayed for want of a flush wasn't validated;
-  - 0010 `recovery`: a root whose key validation dropped was an empty btree, not a lost one;
-  - 0011 `btree`: a node pointer of a type or sequence number the node cache can't find a node by;
-  - 0012 `btree/read`: two roots that name one node;
-  - 0013 `btree/cache`: a pointer inside a btree that names another node of the cache.
-
-  The commit messages are written to be sent unchanged.
-- **Missing:** the report upstream, with the patch and its evidence (phase 4; the owner's call, AGENTS.md 7).
-  Upstream issue *candidates* without a patch stay in their gaps (G11 scrypt, G12 replicas).
+### G18. Fixes in the shared engine, to offer upstream
+- **Status:** ten patches, 0004 to 0013: for damaged or unusual images, and one for an allocator that looks at the alignment (G2). What each
+  does is in its commit message; each has its test, those of 0007 to 0013 in `src/wrappers/fs.rs`.
+- **Missing:** the reports upstream, one at a time, sent by the owner (decision 2026-12-24). The notes for them are kept outside this repository.
 - **Impact:** until upstream takes it, the patch is one more edit to an upstream file to rebase.
 
 ### G14. Write support

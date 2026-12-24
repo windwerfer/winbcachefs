@@ -68,8 +68,7 @@ Windows does with a bcachefs disk.
 Our test script, `scripts/realdev.sh`, formats partitions of two dedicated test
 drives; nothing else in this repository writes to a disk.
 
-This is experimental software for a filesystem that is itself moving fast. Do not
-rely on it as your only way to your data.
+This reader is experimental. Do not rely on it as your only way to your data.
 
 ## A damaged image, or a dying disk
 
@@ -111,7 +110,7 @@ the list look right, use `--no-limit`. With `--rescue` only the files it saves c
 
 Almost all code and documentation here is written by AI agents (Claude Code).
 Thomas Barth directs the work: he decides what is built, sets the rules, and makes
-every release and every push. He reviews the results and the plans, but not every
+every release. He reviews the results and the plans, but not every
 line of code.
 
 Because of that, we rely on checks anyone can repeat: every claim of "works" links to

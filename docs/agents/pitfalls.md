@@ -27,7 +27,7 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **The corpus is used at the `CORPUS` pin,** not as `../bcachefs-test-images` happens to be. `scripts/env.sh`
   keeps a clone at the pin. `BCW_CORPUS_UNPINNED=1` is only for trying a new corpus commit before moving the pin.
 - **CI fetches the pin from GitHub.** `main` goes red if `CORPUS` names a commit of `bcachefs-test-images` that is
-  not pushed (it did on 2026-12-22). The owner pushes that repository first.
+  not pushed (it did on 2026-12-22). Push that repository first.
 
 ## Reading images
 

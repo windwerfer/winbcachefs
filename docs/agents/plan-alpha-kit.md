@@ -26,10 +26,8 @@ the script asks for 4 GB.
 
 ## Found on the way
 
-- `bundle` records the Linux answers with a debug `bcw` (`scripts/port-tests.sh`); `bcw.exe` is a release build. On
-  `v1.24-empty`, `flip-05-block16128`, the debug build panics (`attempt to subtract with overflow`,
-  `fs/alloc/buckets.rs:1032`, reproduced 2026-12-22). A release build has no such check; what it does there was not
-  run. Record the answers with a release build, and note the panic in [G7](../gaps.md#g7-hostile-images).
+- `bundle` records the Linux answers with a debug `bcw` (`scripts/port-tests.sh`); `bcw.exe` is a release build. Record the answers
+  with a release build.
 - On a hang `hostile_one` calls `wineserver -k`, which Windows does not have.
 - `docs/hardening.md` wants a non-zero exit for every hostile variant; the contract and the code allow 0. The contract
   names two commands, the code runs three. The W7 note says 576 variants, the last run had 640.

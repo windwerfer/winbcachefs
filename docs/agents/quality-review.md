@@ -1,7 +1,7 @@
 # Quality review of the port
 
 Step E of slice 3b, 2026-12-06. A read-only review: no code was changed for it. It judges style,
-maintainability and elegance by what Kent Overstreet would take upstream (small, readable,
+maintainability and elegance by upstream's own standard (small, readable,
 idiomatic to the code around it, no needless abstraction, clear errors and safety arguments), under
 [code-quality](../contracts/code-quality.md). It reviews the series at the current pin, fresh-apply tree
 `0b40ed3d`, after the shortcut-audit fixes (bebb1e3). Line numbers refer to the applied clone

@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-24 · **Change:** minor (panics only Windows has; an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-24 · **Change:** minor (details of findings in the engine are kept outside until they are reported; panics only Windows has; an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -135,20 +135,10 @@ First run (2026-12-06, this box, 61 s per target, no finding; evidence of that r
 input opens the whole filesystem. The replay mode ran 40 seeded mutations per target, all clean.
 
 Second run (2026-12-22, the same box, 25 to 28 min per target, the harness as above, cargo-fuzz's default build: release
-with overflow checks and debug assertions): `btree_node` 6942 inputs, no finding; `journal` 4257 inputs in 10
-starts, 9 of them ended by the first panic below, the first after 27 s. The replay mode found the other two.
-All three are fixed since, in the patch series:
-
-| Panic in `fs/` | Input, minimised to | Needs | Fixed by |
-|---|---|---|---|
-| `data_structures/enum_set.rs:63` (`EnumSet::from`), "index 128 out of range", from `set_btrees_lost_data_ever()` | 3 bytes: a journal entry's btree id above 63 whose key is then dropped as invalid | right checksum | 0007: such an entry is dropped, and the loss is flagged as btree 63, the bit no btree has |
-| `journal/validate.rs:318` (`EntryOps::arm`), "its size, checked" | 1 bit of a journal entry | right checksum | 0008: an entry that ends partway through an element has a bad size |
-| `alloc/accounting_mem.rs:531` (`validate_late`), "assertion failed: r.validate(..)" | 1 bit of the newest journal entry | wrong checksum, so that no entry with a flush is left | 0009: the entry recovery falls back to is validated |
-
-A fourth, `alloc/buckets.rs:1032`, "attempt to subtract with overflow", came from the hostile corpus in a debug
-build (`v1.24-empty`, variant `flip-05-block16128`: a member's first bucket past its last; a release build
-wrapped). Patch 0006 refuses the superblock. The tests are in the series too: `fs/sb/members.rs` for 0006, and
-`src/wrappers/fs.rs` for the others, which open images they make and damage. `port-tests.sh native` runs both.
+with overflow checks and debug assertions): `btree_node` 6942 inputs, no finding; `journal` 4257 inputs, three findings, all from
+damaged journal entries. They are fixed by patches 0007 to 0009, and one from the hostile corpus by 0006. The tests are in the
+series: `fs/sb/members.rs` for 0006, and `src/wrappers/fs.rs` for the others, which open images they make and damage.
+`port-tests.sh native` runs both.
 
 Third run (2026-12-22, the same box, with the four fixes, both targets at once, 20 min each, starting from the
 second run's corpus): `journal` 1330 inputs, 581 of them that corpus; `btree_node` 2898, 601 of them that
@@ -157,20 +147,9 @@ corpus. No finding. The three inputs above no longer panic.
 Fourth run (2026-12-23, a cloud computer with 4 cores, at 6ba3432, 9 runs, 85 minutes together): 70,953 inputs over the five targets, no crash, time-out or
 lack of memory. The number is from its session's report; the run was not repeated here.
 
-A review of 0006 to 0009 the same day fuzzed on and damaged btree roots by hand. A root is an entry of the journal,
-or of the superblock's clean section after a clean shutdown. What it found, and what turned up while fixing it:
-
-| Damage to a btree root's entry | Before | Fixed by |
-|---|---|---|
-| a btree id of 63 or more | the root was dropped without a record: `dirents` listed 0 of 265 lines | 0007, which claimed this and did it only for ids whose key was refused |
-| a key refused by the validation: a level too high, any damaged key in the clean section | an empty btree, no error (found here) | 0010: a lost root, recorded |
-| a key type that isn't a node pointer; a `btree_ptr_v2` with sequence number 0 | panic, `btree/cache/state.rs:166`, "a node hashed in with bc->lock already held" | 0011: refused where every node pointer is validated |
-| a sequence number of the range the cache keeps for btrees without a root | panic, `btree/interior/root.rs:251`, "a fake root's transition to live: EEXIST" (found here) | 0011 |
-| the node of another btree's root | panic, `btree/read.rs:1005`, "hashing a btree root's node: EEXIST" | 0012: the damaged root is lost, the other btree stays readable, whichever is read first |
-
-A lost root is an error in the log, and the btree is flagged in the superblock's `btrees_lost_data`, in memory
-only, as our images are read-only. **Not caught:** a root entry whose type byte is damaged, or that is renamed to
-another valid btree, and that no other journal entry repeats: a btree that never had a root looks the same.
+A review of 0006 to 0009 the same day fuzzed on and damaged the entries of btree roots by hand. What it found is fixed by patches
+0010 to 0012: such a root is now a recorded loss, and `bcw` ends with an error. **Not caught:** some damage to a root's entry that no
+other journal entry repeats; that btree looks as if it never had a root.
 
 Fourth run (2026-12-22, the same box, with patches 0006 to 0012): `journal`, 30 min, 5344 inputs, one finding, a timeout
 and no panic: a damaged inode claims 4.4 GB of holes, and `export` wrote their zeroes for 37 s, as its limit of 64 GiB
@@ -184,47 +163,8 @@ the review above, all of `journal`, were replayed one by one: each ends cleanly,
 
 ## A pointer to another node (2026-12-22)
 
-A node pointer inside a btree says which node it means by its sequence number, and which range that node has. `fs/`
-checks a node against its pointer (sequence number, btree, level, `min_key`, `max_key`: `validate_bset()` in
-`fs/btree/validate.rs`) only when it reads the node from the disk, and then for the pointer it was read by. A node that
-is in the cache is found by the sequence number alone; `btree_check_header()` compares it with its *own* key. So a
-damaged pointer that has the sequence number of a cached node was followed without any check:
-
-- **Another range** (a copy of a sibling's pointer): the walk finds nothing at its position in that node, goes on
-  right behind the node's end, which is where it was, and gets the same pointer again.
-- **Another level** (the parent, the root, a node further down): `btree_node_get_slowpath()` took it for a node reused
-  while it waited for the lock, and looked it up again, for ever. With intent locks it waited for a lock of its own.
-- **Another btree**, same level: nothing compared the two. With the root of a btree without leaves the walk ended there,
-  without an error: 287 of 1202 names.
-
-Patch 0013 compares the pointer with the cached node in that function and ends the lookup with
-`btree_need_topology_repair`, naming both. A version 1 pointer has no `min_key`; there the position looked up has to be
-in the node, or the walk backwards loops before a gap. The lookup that hits the cache through the pointer's `mem_ptr` is
-unchanged: only a pointer that passed the check gets one.
-
-Tried on damaged pointers, the middle one of its node, in btrees of two and of three levels (`dirents`, `extents`,
-`xattrs`; 43 images, native debug build, `list` of the btree): a copy of an earlier or a later sibling's; the `seq` of an
-earlier or a later sibling, of two swapped, of the parent, the root, a node further down, another btree's node; another
-`min_key`; a version 1 pointer behind a gap. Each ends with an error within 5 s; the undamaged images take 1 to 6 s.
-Without the patch the copies of an earlier sibling's and the `seq` of the parent or the root ran until they were
-stopped after 20 s, but for one that ended by itself; where the node is not in the cache, the checks of the read refused the pointer already. A lookup by
-path below a pointer to its parent looped too (5 of 5), and is an error. The test, `child_pointer_to_another_node`
-in `src/wrappers/fs.rs`, walks seven such btrees both ways, with and without prefetch and with intent locks, a minute at
-most each; without the patch, six of the seven fail.
-
-`fsck` on Linux walks through the same function. On a copy of an earlier sibling's pointer and on the parent's `seq`,
-`fsck -y` and `fsck -n` of the unpatched build hung in `check_allocations` (stopped after 60 s; the copy tried three
-times). With the patch they end within seconds, with the topology error: `check_topology` stops there too and does not
-repair the pointer, so a repair is still missing. One earlier unpatched run did repair the copy: there the node was read
-from the disk for the damaged pointer, which is then dropped as unreadable. An undamaged image stays clean.
-
-The review (2026-12-23) found no healthy filesystem refused: none in a read-write stress of 149560 lookups with forced
-eviction, `fsck -n` clean after it, nor in the healthy images at hand. Left in `fsck`, not in what `bcw` does:
-
-- **It still panics** (`btree/iter.rs:694`, with and without the patch) when a pointer in `inodes` has the `seq` of an
-  `extents` leaf: `check_topology` takes nodes with a read error, and gets the one cached for the damaged pointer.
-- **A version 1 pointer behind a gap**, a made-up case, was repaired by `fsck -y` before in one of two images and is not now:
-  the error sends it to `check_topology`, whose rewritten key the journal replay refuses.
+A damaged pointer inside a btree can name a node that belongs somewhere else. Since patch 0013 such a pointer is an error
+(`btree_need_topology_repair`), and the read ends. Its tests are in `src/wrappers/fs.rs`; no healthy filesystem was refused.
 
 ## Panics only Windows has (2026-12-24)
 

@@ -46,9 +46,9 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
 - **NEED_MANAGER**: Older documents' word for a decision or block only
   the owner can resolve. Today a worker stops and says so in its report,
   and the manager asks the owner.
-- **Owner**: Thomas Barth. Decides, pushes to `main`, talks to
+- **Owner**: Thomas Barth. Decides, releases, talks to
   upstream, opens devices, changes frozen decisions.
-- **Manager**: The one agent the owner talks to. Plans, briefs workers,
+- **Manager**: The one agent the owner talks to. Plans, pushes, briefs workers,
   checks and merges their work, records the owner's decisions. Commits,
   but does not push ([manager](manager.md)).
 - **Worker**: A subagent with one brief and a fresh context

@@ -138,3 +138,4 @@ Upstream 11c35f7 (bcachefs-tools 1.39.7, on-disk 1.40), Rust 1.100.0, `cargo che
 - 2026-12-24 win-stack: `bcw.exe` panicked (exit 9) where `fs/` prints a stack trace about a damaged btree, found by the row `above-leaves` under Wine; the trace is now empty (patch 0015, three tests), and no other panic of `os/windows_user` is reached by reading. Wine 10.0 crashes when `TMPDIR` is set (pitfalls).
 - 2026-12-24 `scripts/verify.sh 1` at c05b320: 26668 of 26668, hostile 640 clean; floors of passes and lost_data raised.
 - 2026-12-24 general-docs: the public documents are general; our own set-up (manager's way of working, machine, NVMe drive, cloud jobs, session timings, manager-turn.sh) is in `../bcachefs-shared/windows-setup/`, outside the repository.
+- 2026-12-24 The manager pushes to GitHub itself (owner's decision); AGENTS.md section 4 and the documents that said otherwise.

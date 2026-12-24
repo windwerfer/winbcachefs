@@ -43,15 +43,12 @@ Three kinds of patch, in this order, so a rebase conflicts in as few places as p
    - `0001` linux_user names its OS calls in one module, `sys` in `os/linux_user/mod.rs`;
    - `0002` percpu reserves address space and commits what is used;
    - `0003` percpu gives a thread's slot back without the lock (a better-design exception);
-   - `0004` a journal replay is allocated at the layout its `ThinBox` frees (an upstream bug, gaps G25);
-   - `0005` a superblock's read-time repair walks only the sections that fit (an upstream bug, G18, since
+   - `0004` a journal replay is allocated at the layout its `ThinBox` frees (a fix to offer upstream, gaps G25);
+   - `0005` a superblock's read-time repair walks only the sections that fit (a fix to offer upstream, G18; needed since
      upstream efb9417c8);
-   - `0006`..`0012` damage that panicked, or lost a btree in silence, is refused, a cause each (gaps G7): a member's
-     first bucket past its last; journal keys, and roots, of a btree there can't be; a journal entry that ends partway
-     through an element; the entry replayed for want of a flush, not validated; a btree root whose key was dropped; a
-     node pointer the node cache can't find a node by; two roots that name one node;
-   - `0013` a pointer inside a btree that names another node of the cache, which kept a reader busy for ever, is
-     refused (gaps G7). The tests of `0007` to `0013` open images they make, in `src/wrappers/fs.rs`, so they run in `scripts/port-tests.sh native` without `-p` (CI's native job and `scripts/verify.sh 1`);
+   - `0006`..`0013` damaged superblocks, journal entries, btree roots and pointers are refused or recorded, a cause each (gaps G7). The
+     tests of `0007` to `0013` open images they make, in `src/wrappers/fs.rs`, so they run in `scripts/port-tests.sh native`
+     without `-p` (CI's native job and `scripts/verify.sh 1`);
    - `0014` the `cfg` hooks: the path hook in `fs/mod.rs`, and the gates around Unix-only items.
 2. `0015`..`0023`: files under `os/windows_user/` only (`0022`, raw disks, edits `0018`'s `blkdev.rs`;
    `0023`, the process's end by `TerminateProcess`, adds a test to `0016`'s `exit_tests.rs`).
@@ -151,7 +148,7 @@ adjusted carefully and recorded in the rebase notes.
 
 Our AGENTS.md, HANDOFF, agent documents, devcontainer, Wine runner, test
 image corpus generators, and this project's README. Those remain in
-`winbcachefs`. The PR to Kent is: `os/windows_user` + the cfg hook
+`winbcachefs`. A pull request upstream would be: `os/windows_user` + the cfg hook
 + the minimum Cargo/`fs` dependency wiring.
 
 ## CARGO_TARGET_DIR

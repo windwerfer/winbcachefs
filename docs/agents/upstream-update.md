@@ -157,7 +157,7 @@ included, since it is part of an update.
 
 Of the failures, upstream interface changes: 4 (stacktrace, zlib constants, the engine API bcw uses, the new
 dependencies); ours adapted: 1 (the root workspace's `exclude`); upstream behaviour: 1, a regression only the
-hostile corpus caught (a damaged superblock panics a read; upstream's own `show-super` dumps core on it). Without
+hostile corpus caught (fixed by patch 0005). Without
 the hostile run the update would have looked clean: it is not optional.
 
 ## What will conflict again

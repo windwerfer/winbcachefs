@@ -13,7 +13,8 @@ else, and follow it too. The rules here hold with or without it.
   leftover worktree mean a worker was cut off: find out what it is before you build on it or drop it.
 - **The owner decides** what AGENTS.md section 5 lists; record each decision in [decisions.md](decisions.md), at the bottom,
   at once. You decide the rest and say what you chose.
-- **Say when there is something to push:** `bcachefs-test-images` first whenever `CORPUS` pins a commit GitHub does not have yet.
+- **You push,** what passed the gates (AGENTS.md section 4): `bcachefs-test-images` first whenever `CORPUS` pins a commit GitHub does not
+  have yet. A push is public at once: look for secrets and private data before it, and at GitHub's checks after it (`scripts/ci-findings.py`).
 - **Before you end,** HANDOFF is up to date, the tree is clean and `cargo xtask verify` passes.
 
 ## Delegating

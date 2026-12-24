@@ -739,3 +739,21 @@ On the owner's decision (Thomas, 2026-12-23). The rules R1 to R8 and their wordi
 - **A disk that was not removed safely** is not damaged: a note says so, and up to when everything is there.
 - **`bcw check`** reads all, copies nothing and gives both numbers and the list.
 - **Order:** `--rescue`, the torn write, `bcw check`, `--ignore-checksums`; later a previous version and undelete.
+
+## 2026-12-24 (adopted, owner): general documents here, our own set-up outside
+
+On the owner's decision (Thomas, 2026-12-24). What is specific to the owner's computer, accounts and way of organising agents is kept
+outside this repository, in `../bcachefs-shared/windows-setup/`. The documents here are for anybody who works on the project.
+
+## 2026-12-24 (adopted, owner): the manager pushes to GitHub
+
+On the owner's decision (Thomas, 2026-12-24). The managers push their projects themselves, `main` included, with a separate GitHub account for
+agents; the checks run on GitHub, so this is simpler. For this project: `winbcachefs` and `bcachefs-test-images`; any other repository only
+after asking. Workers and cloud sessions do not push. Tags, releases and settings stay the owner's. Supersedes "the owner pushes" in
+every earlier entry.
+
+## 2026-12-24 (adopted, owner): findings in the engine are reported first
+
+On the owner's decision (Thomas, 2026-12-24). The shared list of findings in upstream's engine is no longer kept in `bcachefs-test-images`, which is public:
+upstream hears of a finding from us first, not by chance. One report at a time, sent by the owner. The fixes stay in `patches/`. Our public
+texts say what we did and saw, without judging upstream's work. Supersedes the place named in "engine bugs are shared through one file" (2026-12-22).
