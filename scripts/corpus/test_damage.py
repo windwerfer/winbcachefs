@@ -212,11 +212,26 @@ class Btrees(unittest.TestCase):
         at = image.index(struct.pack("<I", damage.FIELD_EXT), 4096 + superblock.SB_FIELDS) - 4
         self.assertEqual(struct.unpack_from("<Q", image, at + damage.EXT_LOST_DATA)[0], 1 << 1 | 1 << 4)
 
+    def test_a_field_gets_8_bytes_more(self):
+        before, image = superblock_image(), superblock_image()
+        self.assertEqual(damage.lengthen_field(image, damage.FIELD_JOURNAL_V2), 0)
+        self.assertEqual(image, before)
+        self.assertEqual(damage.lengthen_field(image, damage.FIELD_CLEAN), 2)
+        for o in superblock.offsets(image):
+            self.assertEqual(superblock.length(image, o), superblock.length(before, o) + 8)
+            (clean, _), (ext, kind) = damage.fields(image, o)
+            (_, _), (old, _) = damage.fields(before, o)
+            self.assertEqual((ext, kind), (old + 8, damage.FIELD_EXT))
+            self.assertEqual(image[clean + 4:old] + bytes(8), before[clean + 4:old] + image[old:ext])
+            self.assertEqual(image[ext:ext + 128], before[old:old + 128])
+            self.assertEqual(struct.unpack_from("<I", image, o)[0], superblock.checksum(image, o))
+
     def test_another_checksum_type_is_refused(self):
         image = superblock_image()
         struct.pack_into("<Q", image, 4096 + superblock.SB_FLAGS0, 5 << 2)
-        with self.assertRaisesRegex(ValueError, "not a crc32c one"):
-            damage.mark_lost(image, 1)
+        for change in (damage.mark_lost, damage.lengthen_field):
+            with self.assertRaisesRegex(ValueError, "not a crc32c one"):
+                change(image, 1)
 
 
 class Journal(unittest.TestCase):

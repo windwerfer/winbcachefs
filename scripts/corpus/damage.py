@@ -12,7 +12,7 @@ from bti import superblock
 from bti.superblock import CSUM_CRC32C_NONZERO, SB_OFFSET, crc32c
 
 SB_UUID = 40  # the internal one, which the magics are made from
-FIELD_CLEAN, FIELD_EXT = 6, 13  # superblock fields
+FIELD_CLEAN, FIELD_JOURNAL_V2, FIELD_EXT = 6, 9, 13  # superblock fields
 CLEAN_START, EXT_LOST_DATA = 24, 88  # in them: the first item; the btrees that lost data, a bit each
 BTREE_NODE_MAGIC, BTREE_NODE = 0x90135c78b99e07f5, 64 << 10  # bytes, the default size
 JSET_MAGIC = 0x245235c1a3625032
@@ -169,6 +169,17 @@ def break_later_leaves(image, number, field=CSUM):
     return len(found)
 
 
+def fields(image, o):
+    """(where, type) of each field of the superblock at @o."""
+    at, end = o + superblock.SB_FIELDS, o + superblock.length(image, o)
+    while at < end:
+        u64s, kind = struct.unpack_from("<II", image, at)
+        if not u64s:
+            break
+        yield at, kind
+        at += 8 * u64s
+
+
 def change_fields(image, kind, change):
     """@change(where it starts, where it ends) for the field @kind of every superblock copy, the checksums made
     again; the sum of what it returns."""
@@ -176,14 +187,9 @@ def change_fields(image, kind, change):
     for o in superblock.offsets(image):
         if superblock.csum_type(image, o) != CSUM_CRC32C_NONZERO:
             raise ValueError("superblock at %d: not a crc32c one" % o)
-        at, end = o + superblock.SB_FIELDS, o + superblock.length(image, o)
-        while at < end:
-            u64s, this = struct.unpack_from("<II", image, at)
-            if not u64s:
-                break
+        for at, this in fields(image, o):
             if this == kind:
-                changed += change(at, at + 8 * u64s)
-            at += 8 * u64s
+                changed += change(at, at + 8 * struct.unpack_from("<I", image, at)[0])
         struct.pack_into("<I", image, o, superblock.checksum(image, o))
     return changed
 
@@ -215,6 +221,27 @@ def mark_lost(image, number):
         struct.pack_into("<Q", image, at + EXT_LOST_DATA, lost | 1 << number)
         return 1
     return change_fields(image, FIELD_EXT, change)
+
+
+def lengthen_field(image, kind):
+    """The field @kind of every superblock copy 8 zero bytes longer, those after it moved up, the checksums made again;
+    how many."""
+    changed = 0
+    for o in superblock.offsets(image):
+        if superblock.csum_type(image, o) != CSUM_CRC32C_NONZERO:
+            raise ValueError("superblock at %d: not a crc32c one" % o)
+        end = o + superblock.length(image, o)
+        at = next((at for at, this in fields(image, o) if this == kind), None)
+        if at is None:
+            continue
+        u64s, = struct.unpack_from("<I", image, at)
+        after = at + 8 * u64s
+        image[after:end + 8] = bytes(8) + image[after:end]
+        struct.pack_into("<I", image, at, u64s + 1)
+        struct.pack_into("<I", image, o + superblock.SB_U64S, (end - o - superblock.SB_FIELDS) // 8 + 1)
+        struct.pack_into("<I", image, o, superblock.checksum(image, o))
+        changed += 1
+    return changed
 
 
 class Entry(typing.NamedTuple):

@@ -273,3 +273,7 @@ Entry shape:
 - 2026-12-24, session general-docs: what is only about our computer, accounts and managers left this repository for `../bcachefs-shared/windows-setup/`
   (owner, 2026-12-24): the way the manager works, the set-up of the NVMe drive, cloud jobs, session timings, `manager-turn.sh` with its tests. `manager.md` stays,
   short: delegating, checking, merging. The ROADMAP's "Measured sessions" heading is gone, which supersedes the choice of 2026-12-19: nothing links to it.
+- 2026-12-24, session sb-repair: both causes are in patch 0005, under its old title, not in a new patch after it: they are one walk in one function, and a new
+  patch would renumber 0006 to 0024 in every document that names them.
+- 2026-12-24, session sb-repair: `bcw` exits 0 when the open repaired the superblock, with the engine's message on stderr, as for its other notes on a superblock
+  it can read (`future-minor-ok`). Exit 6 says that files may be missing or wrong, and here none can be.

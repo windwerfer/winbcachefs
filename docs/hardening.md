@@ -1,6 +1,6 @@
 # Hostile images
 
-> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-24 · **Change:** minor (details of findings in the engine are kept outside until they are reported; panics only Windows has; an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
+> **Last reviewed:** 2026-12-20 · **Last updated:** 2026-12-24 · **Change:** minor (a repaired superblock; details of findings in the engine are kept outside until they are reported; panics only Windows has; an export's checks of a damaged file; `list` and `export` go on past what cannot be read; damage that `fs/` reads past ends with an error; the hostile run compares answers; a damaged btree root is an error or a recorded loss; a pointer to another btree node no longer loops for ever; fuzzing per target in CI) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15)
 
 An image from the internet, a failing USB stick and a deliberately corrupted file are all
 untrusted input to a program that reads them as a filesystem. Parser
@@ -165,6 +165,16 @@ the review above, all of `journal`, were replayed one by one: each ends cleanly,
 
 A damaged pointer inside a btree can name a node that belongs somewhere else. Since patch 0013 such a pointer is an error
 (`btree_need_topology_repair`), and the read ends. Its tests are in `src/wrappers/fs.rs`; no healthy filesystem was refused.
+
+## A superblock the open repairs (2026-12-24)
+
+`fs/` drops a partial entry at the end of a superblock section when it reads one, and says so. With the first version of patch
+0005 the superblock was then refused all the same, and `bcw` ended with exit 4; now it is checked at its new length and read.
+`bcw` exits 0: the superblock is repaired in memory, a partial entry holds nothing `fs/` could use, and no file is touched by
+it. That is what it does for the engine's other notes on a superblock it can read, such as a newer minor version or a copy
+that could not be read. The message is on stderr. A section that says it is empty or longer than the superblock is still an
+error, exit 4. Tests: two in `fs/sb/io.rs`, and `corpus.py check`'s part `repaired-super`: `show-super`, `list -R` and `export`
+give what they give of the undamaged image.
 
 ## Panics only Windows has (2026-12-24)
 

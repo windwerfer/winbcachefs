@@ -318,6 +318,7 @@ class CmdCheck(unittest.TestCase):
                     mock.patch.object(corpus, "programs", lambda *a: world.programs()), \
                     mock.patch.object(corpus, "check_parts", lambda *a, **kw: True), \
                     mock.patch.object(corpus, "check_counts", lambda *a, **kw: True), \
+                    mock.patch.object(corpus, "check_repaired", lambda *a, **kw: True), \
                     mock.patch.object(corpus, "check_unchecked", lambda *a: True), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
                 code = corpus.cmd_check(work, "oracle", "native", "bcw.exe", results, "", "fixture",
@@ -854,6 +855,30 @@ class Counts(unittest.TestCase):
         self.assertEqual(len(self.check(self.reader(), found=0)), 12)
 
 
+class Repaired(unittest.TestCase):
+    """The copy whose superblock has a partial entry."""
+    def check(self, found=2, **other):
+        whole = {"code": 0, "out": b"text\n", "err": b"a.img: " + corpus.DROPPED + b"\n", "files": {b"a": "1"}}
+        t = corpus.Tally()
+
+        def read(args, imgs, key=b"", timeout=600, **places):
+            return answer(**(whole if imgs[0].endswith("a.img") else {**whole, **other}))
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(corpus.damage, "lengthen_field", lambda *a: found):
+            img = os.path.join(d, "a.img")
+            with open(img, "wb") as f:
+                f.write(b"x")
+            good = corpus.check_repaired(t, img, corpus.Programs(None, read, read, False), d)
+        self.assertEqual((t.checks, good), (6, not t.failures))
+        return len(t.failures)
+
+    def test_the_answers_are_the_undamaged_image_s_and_it_is_said(self):
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.check(out=b"text\r\n"), 0, "bcw.exe")
+        for flaw in ({"found": 0}, {"code": 4}, {"out": b"other\n"}, {"err": b"log\n"}, {"files": {}}):
+            self.assertEqual(self.check(**flaw), 6, flaw)
+
+
 class Above(unittest.TestCase):
     """The copies with nodes above the leaves damaged."""
     def check(self, damaged, found=1):
@@ -964,6 +989,7 @@ class Losses(unittest.TestCase):
                     mock.patch.object(corpus, "check_rescue", fake("rescue")), \
                     mock.patch.object(corpus, "check_parts", fake("parts")), \
                     mock.patch.object(corpus, "check_counts", fake("counts")), \
+                    mock.patch.object(corpus, "check_repaired", fake("repaired")), \
                     mock.patch.object(corpus, "check_above", fake("above")), \
                     mock.patch.object(corpus, "check_journal", fake("journal")), \
                     mock.patch.object(corpus, "check_early", fake("early")), \
@@ -976,11 +1002,11 @@ class Losses(unittest.TestCase):
 
     def test_each_runs_on_its_row(self):
         rows = ("v1.40-plain", "compress-zstd", "snapshots", "big-dir", "unclean", "multi-2dev")
-        every = ["lost", "rescue", "parts", "parts", "counts", "above", "journal", "early", "unchecked", "one disk"]
-        self.assertEqual(self.run_check(rows), (every, 0, "10"))
+        every = ["lost", "rescue", "parts", "parts", "counts", "repaired", "above", "journal", "early", "unchecked", "one disk"]
+        self.assertEqual(self.run_check(rows), (every, 0, "11"))
         self.assertEqual(self.run_check(rows, passes=False), (every, 1, "0"))
-        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:], 0, "8"))
-        self.assertEqual(self.run_check(rows[:1]), (["parts", "counts", "unchecked"], 0, "3"))
+        self.assertEqual(self.run_check(rows, blocked=("snapshots",)), (every[2:], 0, "9"))
+        self.assertEqual(self.run_check(rows[:1]), (["parts", "counts", "repaired", "unchecked"], 0, "4"))
 
 
 class BtiCalls(unittest.TestCase):

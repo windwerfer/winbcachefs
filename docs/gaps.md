@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -551,7 +551,11 @@ them after every upstream rebase and drop the ones that no longer apply.
 
 ### G18. Fixes in the shared engine, to offer upstream
 - **Status:** ten patches, 0004 to 0013: for damaged or unusual images, and one for an allocator that looks at the alignment (G2). What each
-  does is in its commit message; each has its test, those of 0007 to 0013 in `src/wrappers/fs.rs`.
+  does is in its commit message; each has its test, those of 0007 to 0013 in `src/wrappers/fs.rs`. 0005 has two causes since 2026-12-24: before,
+  a superblock with a partial entry in a section was repaired and then refused all the same. Now `bcw` reads such an image
+  (the corpus part `repaired-super`).
+- **A message that says too much:** after such a repair `fs/` also prints "successful read from backup", as it does whenever a superblock was
+  read with something to say; no backup need have been used. Left as it is.
 - **Missing:** the reports upstream, one at a time, sent by the owner (decision 2026-12-24). The notes for them are kept outside this repository.
 - **Impact:** until upstream takes it, the patch is one more edit to an upstream file to rebase.
 

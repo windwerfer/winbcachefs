@@ -1216,6 +1216,28 @@ def check_counts(t, img, p, scratch):
     return good
 
 
+DROPPED = b"Superblock section journal_v2: 8 bytes past its last whole entry, dropped"
+
+
+def check_repaired(t, img, p, scratch):
+    """A copy of the image @img whose superblock has a section with a partial entry at its end, which holds nothing: the open
+    drops it and says so, and every answer is the undamaged image's."""
+    with open(img, "rb") as f:
+        data = bytearray(f.read())
+    changed, good, copy = damage.lengthen_field(data, damage.FIELD_JOURNAL_V2), True, os.path.join(scratch, "repaired.img")
+    with open(copy, "wb") as f:
+        f.write(data)
+    for args in (["show-super", IMGS], LIST, EXPORT):
+        base = p.native(args, [img], out=copy + ".base")
+        for who, a in zip(("bcw.exe", "native"), run_both(args, [copy], copy, p)):
+            same = (a.stdout.splitlines(), a.files) == (base.stdout.splitlines(), base.files)
+            good &= t.check(changed > 0 and a.returncode == 0 == base.returncode and same and DROPPED in a.stderr,
+                            "repaired superblock: %s: %s: exit %d, want 0; %d copies changed; %s answer: %s"
+                            % (asked(args), who, a.returncode, changed, "the same" if same else "another", a.stderr[-300:]))
+    print("%-14s %s" % ("repaired-super", ok(good)))
+    return good
+
+
 def check_above(t, img, p, scratch):
     """Copies of the image @img, whose btrees have more than one level and nearly all files in one directory, with the nodes
     above the leaves damaged, or the leaves with that directory's names but for the first, also so that they cannot be
@@ -1332,7 +1354,7 @@ def check_losses(t, built, p, work):
         return lambda t, img, p, scratch: check(t, p, scratch)
     checks = [(DAMAGED_BASE, check_lost), (DAMAGED_BASE, check_rescue),
               *((row, functools.partial(check_parts, row=row)) for row in PARTS),
-              ("v1.40-plain", check_counts), ("big-dir", check_above), ("unclean", check_journal),
+              ("v1.40-plain", check_counts), ("v1.40-plain", check_repaired), ("big-dir", check_above), ("unclean", check_journal),
               ("unclean", own(check_early)), ("v1.40-plain", own(check_unchecked)), ("multi-2dev", own(check_one_disk))]
     passed = 0
     for row, check in checks:
