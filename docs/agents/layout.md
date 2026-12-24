@@ -99,7 +99,6 @@ winbcachefs/                  # our repo (this project)
   scripts/
     env.sh                         # the build and test environment, sourced
     verify.sh                      # the full gate
-    manager-turn.sh                # which of two manager sessions may work (agents/manager.md)
     ci-findings.py                 # what GitHub's jobs found; ci-accepted.toml: known, harmless warnings
     format-image.sh                # create a disposable .img with Linux bcachefs-tools
     apply-patches.sh               # clone the pin into bcachefs-tools/, git am patches/
@@ -164,15 +163,14 @@ and `/var/tmp/NAME/target` for a worktree `/var/tmp/NAME/wt`.
 
 | Phase | Where | Needs real disk? | Needs Windows kernel? |
 |---|---|---|---|
-| 0 Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | this cloud box | no (no images required) | no |
-| 1 Image reader under Wine (`bcachefs list` and friends on a `.img`) | this cloud box, once mingw + Wine are installed | no, `.img` files | no |
-| 2 Read-only WinFsp mount | Thomas's machine / the dedicated box, headless Windows VM | yes, later; start with images passed into the VM | yes |
+| 0 Spike: cross-compile `fs/` for `x86_64-pc-windows-gnu`, list what breaks | any Linux computer | no (no images required) | no |
+| 1 Image reader under Wine (`bcachefs list` and friends on a `.img`) | any Linux computer with MinGW and Wine | no, `.img` files | no |
+| 2 Read-only WinFsp mount | a Linux computer with KVM, headless Windows VM ([winvm](winvm.md)) | yes, later; start with images passed into the VM | yes |
 | Upstream offer | manager, after results | — | — |
 | Write support | not planned (decision 2026-12-13) | — | — |
 
-If `/var/tmp` builds still threaten the box, or a Windows VM image is
-needed, stop and tell the manager to switch to Thomas's computer. A
-Windows VM disk (40–80 GB) does not fit comfortably on `/workspace`.
+Builds in `/var/tmp` take several GB and a Windows VM disk 40–80 GB: check the free space
+first, and stop and say so when it is short.
 
 ## Bringing up the tree (checklist)
 

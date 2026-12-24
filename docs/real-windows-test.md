@@ -114,7 +114,7 @@ ersten gleichen (`linux/manifest.sh compare ssd.tsv ssd-after.tsv`): Windows hat
 
 ## The NVMe 4K test
 
-The NVMe test drive (MZVLB256 in a USB enclosure, [how it is plugged in](agents/nvme-testdrive.md)) has
+The NVMe test drive (MZVLB256 in a USB enclosure, [how it is plugged in](development.md#real-device-tests)) has
 4096-byte physical sectors; the SD card has 512. On 2026-12-16 it held no bcachefs
 ([results](real-windows-results.md)). Two steps make it a test.
 

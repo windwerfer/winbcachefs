@@ -270,3 +270,6 @@ Entry shape:
   whole name before the new one. Supersedes "a name of 255 bytes: nothing is kept" above, which now holds only where the target refuses the shorter name too.
 - 2026-12-24, manager: on Windows a stack trace is empty (`save_tsk` returns 0) instead of a loud stub: `fs/` prints one in its message about a damaged
   btree node, so the stub was a panic on a damaged image (AGENTS rule 1.4). Binding `RtlCaptureStackBackTrace` would add unsafe code for addresses nobody can read.
+- 2026-12-24, session general-docs: what is only about our computer, accounts and managers left this repository for `../bcachefs-shared/windows-setup/`
+  (owner, 2026-12-24): the way the manager works, the set-up of the NVMe drive, cloud jobs, session timings, `manager-turn.sh` with its tests. `manager.md` stays,
+  short: delegating, checking, merging. The ROADMAP's "Measured sessions" heading is gone, which supersedes the choice of 2026-12-19: nothing links to it.

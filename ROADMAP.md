@@ -2,7 +2,7 @@
 
 **Stage: pre-alpha** · a read-only reader (`bcw.exe`) works under Wine and on a Windows 11 VM (452 of 452); on a real Windows PC it lists, reads and exports the SD card's filesystems, the encrypted one included (2026-12-16), and passes the bundle, 561 of 561 (2026-12-21, [results](docs/real-windows-results.md)); alpha still needs W1, W5 and W7 in full there
 
-> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-23 · **Change:** minor (later: a previous version of a file, undelete) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
+> **Last reviewed:** 2026-12-17 · **Last updated:** 2026-12-24 · **Change:** minor (the session timings are no longer kept here) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15), readable on Windows
 
 One-page summary of how close winbcachefs is to "a Windows user can read a bcachefs filesystem". It
 is a summary: the ranked work list is [gaps](docs/gaps.md), the measured checklists are the
@@ -69,10 +69,6 @@ row is `partly` at most, ready for the real test.
 [G7](docs/gaps.md#g7-hostile-images)). After it comes the read-only mount
 ([G9](docs/gaps.md#g9-read-only-winfsp-mount-and-its-licence)). The work queue, in order:
 [docs/agents/backlog.md](docs/agents/backlog.md).
-
-## Measured sessions
-
-Session timings: [docs/agents/sessions.md](docs/agents/sessions.md).
 
 ## Progress log
 

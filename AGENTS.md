@@ -15,13 +15,16 @@ Decide this first. There are two roles, and they load different things.
 
 | You are | When | Do this |
 |---|---|---|
-| **Manager** | The owner says so ("you are the manager"), or the owner talks to you directly and gives no other role | Read [docs/agents/manager.md](docs/agents/manager.md) now and follow its start-up list before anything else |
+| **Manager** | The owner says so ("you are the manager"), or the owner talks to you directly and gives no other role | Read [docs/agents/manager.md](docs/agents/manager.md) now, then, if it exists beside the main checkout, `../bcachefs-shared/windows-setup/manager.md`, and follow its start-up list before anything else |
 | **Worker** | Another agent started you with a brief | Follow [docs/agents/worker.md](docs/agents/worker.md) and your brief. Never act as manager, never start agents |
 
 The owner (Thomas) talks only to the manager. The manager plans, delegates, checks and records. Workers read,
 code, test and review, each in a fresh context. This is the owner's standing request to use subagents in this
 project ([decision](docs/agents/decisions.md), 2026-12-22): it keeps contexts small and stops old or wrong text
 from steering new work.
+
+The owner's own set-up notes (computer, drives, how the managers work) are kept outside this repository, in `../bcachefs-shared`
+if it is there: `windows-setup/README.md`. Without it, everything here still holds.
 
 ## 1. Never break these
 
@@ -30,8 +33,8 @@ from steering new work.
    `/dev/loop*`, `/dev/mapper/*`, `/dev/disk/*`, or `/host-dev/*`. Do not run the host's udev helper. Reading
    `/proc/partitions` or `lsblk` is fine. The one exception ([decisions](docs/agents/decisions.md), 2026-12-13
    and 2026-12-14): the whitelisted partitions of the owner's dedicated test drives, only when the owner names
-   them for the task, taken only from the dev container's `testdrive.sh path` (`testdrive.sh path nvme` for
-   `/dev/bcw-hot/nvmeN`), never typed by hand, and only through `scripts/realdev.sh`. Formatting those is
+   them for the task, taken only from the dev container's `testdrive.sh path`, never typed by hand, and only
+   through `scripts/realdev.sh`. Formatting those is
    allowed; no other device is, and our own reader never writes to one.
 2. **Keep the upstream diff small and rebasable.** Windows behaviour goes in `os/windows_user/`. The only
    expected edits *outside* it are the `cfg` path hook ([layout](docs/agents/layout.md)) and, if unavoidable,
@@ -55,10 +58,10 @@ from steering new work.
    data a test cannot do without, with the reason and its origin explained beside it.
 9. **Our own Rust is `unsafe`-free** (`#![forbid(unsafe_code)]`). In the Windows port `unsafe` is allowed only
    where FFI needs it; every site has a safety comment and shows up in the `Unsafe` CI report.
-10. **Where we write.** This repository, `../bcachefs-test-images` and `../bcachefs-shared` (what the three
-    ports share; each has its own `AGENTS.md`, which applies there).
-    `../.devcontainer` may be changed if the owner is told of every change. Nothing else in the parent folder:
-    read `../androidbcachefs` and `../macosbcachefs` freely; to change one, ask.
+10. **Where we write.** This repository, its worktrees and scratch files in `/var/tmp/NAME`, `../bcachefs-test-images` and,
+    if it is there, `../bcachefs-shared` (the last two have their own `AGENTS.md`, which applies there). The dev
+    container (`../.devcontainer`) may be changed if the owner is told of every change. Nothing else in the parent
+    folder: the sibling ports of bcachefs there may be read freely; to change one, ask.
 
 Not planned, so never promise it: a Windows kernel driver, Disk Management or IFS driver signing, write
 support, rewriting `fs/`. There is **no** clean-room rule: reading and following upstream is required.
@@ -157,7 +160,6 @@ Corpus floors and parity numbers only go up.
 | [docs/development.md](docs/development.md) | commands: build, test, regenerate |
 | [docs/contracts/](docs/contracts/README.md) | promises that change only with an owner decision |
 | [docs/agents/manager.md](docs/agents/manager.md), [worker.md](docs/agents/worker.md) | the two roles; at most 150 lines each |
-| [docs/agents/cloud-jobs.md](docs/agents/cloud-jobs.md) | how a long job is given to a cloud computer |
 | [docs/agents/pitfalls.md](docs/agents/pitfalls.md) | what broke or will, and what to do |
 | [docs/agents/decisions.md](docs/agents/decisions.md) | the owner's decisions, dated; an entry is superseded, never edited |
 | [docs/agents/choices.md](docs/agents/choices.md) | agents' own engineering choices |

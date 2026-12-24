@@ -60,7 +60,7 @@ Next is B1.
 - **Fuzzing:** the `extent` and `dirent` targets do not make the checksums again yet ([G7](../gaps.md#g7-hostile-images)). See the
   first runs of the new `fuzz.yml` on GitHub.
 - **Mounted-disk check:** `scripts/corpus/prepare_nvme.py` does not see a mounted btrfs partition
-  ([pitfalls](pitfalls.md#this-machine)); it should also compare the mount's source device. With a test.
+  ([pitfalls](pitfalls.md#real-devices)); it should also compare the mount's source device. With a test.
 - **Windows CI gates:** the two "tests on Windows" jobs passed on `main` at 3d89994. Once the bundle job has passed
   too, drop `continue-on-error` as [G17](../gaps.md#g17-known-ci-exceptions) says.
 - **Canary:** it runs on GitHub now; record a result in row CANARY-1 (`cargo xtask canary-record`).
@@ -72,6 +72,6 @@ Next is B1.
 
 - **D1:** cross-check `snapshots.img` against the kernel's bcachefs, on a Linux host that has it.
 - **W12, W13:** `replicas=2` with all members and 4096-byte sectors on a real PC
-  ([how](../real-windows-test.md#the-nvme-4k-test)). The drive now also holds `/var/tmp`: needs the owner.
+  ([how](../real-windows-test.md#the-nvme-4k-test)). It erases the test drive: needs the owner.
 - **A previous version of a file, and undelete** ([ROADMAP](../../ROADMAP.md#phases)): one trial with `journal_rewind` for both.
 - **Phase 2, the read-only mount** ([G9](../gaps.md#g9-read-only-winfsp-mount-and-its-licence)): after alpha.

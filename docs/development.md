@@ -25,7 +25,7 @@ git config core.hooksPath .githooks    # once per clone: the commit-message chec
 `scripts/env.sh` (bash or zsh) sets the build directory outside the repository (one per worktree), the Wine prefix,
 the corpus at the `CORPUS` pin, `$ORACLE`, `$WRITER`, `$NATIVE`, `$EXE`, and puts `shellcheck` and `actionlint` on the
 `PATH`. It also puts the shell at the lowest priority for good, and makes `cargo` run through `scripts/heavy.sh`: one heavy job
-at a time on this computer. Its paths are the dev container's. Traps: [pitfalls](agents/pitfalls.md).
+at a time on the computer. Its paths are the dev container's. Traps: [pitfalls](agents/pitfalls.md).
 
 ## Everyday commands
 
@@ -43,7 +43,6 @@ cargo xtask reused OLD NEW     # upstream's changes to the files the port reuses
 cargo xtask canary-record F    # write a downloaded canary-result (canary.txt) into row CANARY-1
 scripts/verify.sh [phase]      # the full gate: verify + ci + phase checks
 python3 -I scripts/ci-findings.py  # did a GitHub job find something, also in a green run? No login; --help
-scripts/manager-turn.sh --help # whose turn it is, of two manager sessions (docs/agents/manager.md)
 python3 -I scripts/pycover.py OUT.xml   # every tracked test_*.py; line coverage of every tracked
                                # *.py (stdlib sys.monitoring) as SonarCloud's generic report, a table on stderr
 ```
@@ -144,8 +143,16 @@ scripts/realdev.sh run dev-encrypted            # one case: erases partition 4 o
 scripts/realdev.sh run --full-hash dev-plain    # one case, the whole partition hashed before and after
 ```
 
-These are the SD card's partitions; the card is retired since 2026-12-22, so without `--on` nothing is found. The hot-pluggable NVMe drive ([how it works](agents/nvme-testdrive.md)) is
-used only when named, and its results are printed, not recorded:
+Two test drives are known, both on USB. The dev container's `testdrive.sh` lists their partitions and nothing else:
+
+- The first, an SD card in the recorded results: `N` is `/dev/bcachefs-testN`. A run without `--on` takes these.
+- A hot-pluggable NVMe drive in a USB enclosure, for speed, TRIM and 4096-byte sectors: `nvmeN` is `/dev/bcw-hot/nvmeN`. The host's
+  `install-nvme-testdrive.sh` (in the dev container's `host/`) partitions it once and installs a udev rule and a unit, which copy each partition's
+  device node into a directory the container sees on plug-in and remove it on unplug. The whole disk never appears there.
+  `testdrive.sh path nvme` lists a node only if sysfs says it is that partition of that model on USB; `realdev.sh` adds its own
+  checks. Trimmed blocks need not read as zeros.
+
+The second is used only when named, and its results are printed, not recorded:
 
 ```sh
 ../.devcontainer/testdrive.sh nvme --strict            # plugged in? USB 3? TRIM on? opens no device
@@ -174,8 +181,8 @@ cd fuzz && BCW_FUZZ_SEEDS=/var/tmp/finding cargo fuzz run --sanitizer none --fea
 
 ## The kit for a real Windows PC
 
-The test the owner runs on a Windows PC of his own ([real-windows-test](real-windows-test.md)); nothing here
-touches a device of this box.
+The test that is run by hand on a real Windows PC ([real-windows-test](real-windows-test.md)); nothing here
+touches a device of the computer it runs on.
 
 ```sh
 scripts/real/kit.sh OUT [BUNDLE]          # OUT/winbcachefs-real-kit-COMMIT.zip; without BUNDLE one is made
@@ -281,7 +288,7 @@ snapshots from the fixture writer, which the job builds (`port-tests.sh fixture`
 `""`); the canary passes none, so there the row and its damaged copies are BLOCKED. Each job that needs the generator
 clones it beside the checkout with `scripts/corpus-fetch.sh`. Left out, each for a reason: `compress-lz4` and
 `compress-gzip` need the corpus writer (a second upstream build with a patch, G6); `unclean` kills
-the format at a time tuned to this box, so what it writes varies by machine; `big-dir` (5000
+the format at a time tuned to one computer, so what it writes varies by machine; `big-dir` (5000
 files) is the slowest row under Wine and its code path (a multi-node dirent btree) is the only
 thing it adds; `snapshots-deep` (72 chained snapshots, 2991 paths) is slow and adds only the
 skiplist path of the ancestor check; the other old-version rows share `v1.37-empty`'s path (an empty image opened with
@@ -301,7 +308,7 @@ the hostile run on the same rows on upstream master nightly (`corpus.py hostile 
   the job summary, not in `scorecard/`, whose counts are Wine's.
 
 Not run there: the console test and typed passphrases (they need a Unix terminal), raw disks, the Linux programs.
-Both, on the box, where `bcw.exe` runs under Wine:
+Both, on Linux, where `bcw.exe` runs under Wine:
 
 ```sh
 scripts/port-tests.sh windows x86_64-pc-windows-gnu      # msvc needs a Windows machine: no linker here

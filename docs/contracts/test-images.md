@@ -1,6 +1,6 @@
 # Test image contract
 
-> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-23 · **Change:** minor (files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-21 · **Last updated:** 2026-12-24 · **Change:** minor (a link repaired; before that: files without checksums, one of two images, and what is missing past 100 names; the new end of an export and its list; an inode that says something else than its extents; the codec samples made again by a script; damaged files: nothing without a flag, all but the damaged extents with `--rescue`; decision 2026-12-22) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 How corpus images are made, stored, pinned and compared. winbcachefs is
 judged against real bcachefs images and the **Linux build of the same engine as the oracle for the
@@ -165,7 +165,7 @@ the refusals). The only writer is the Linux oracle's (for lz4 the corpus writer'
 which **erases** the partition, and for `dev-encrypted` its `set-passphrase`. Never `dd`, `wipefs`, `mkfs` or discard.
 
 The SD card is the correctness drive: every case runs on it, and only its results are recorded. The NVMe
-drive (decision 2026-12-14, [how it works](../agents/nvme-testdrive.md)) is for speed and TRIM tests; a case
+drive (decision 2026-12-14, [how it works](../development.md#real-device-tests)) is for speed and TRIM tests; a case
 runs there only with `--on nvme1,...`. Its trimmed blocks need not read as zeros: no test may assume zeros.
 
 `scripts/realdev.sh run` formats each case of `realdev.py`'s `DEVICE_ROWS` on real partitions and then
@@ -265,3 +265,4 @@ upstream SHA, our SHA. Wine results never count toward the WinFsp or device rows
 | 2026-12-23 | minor | A file under its own name must be the undamaged image's, whatever else is said (owner, 2026-12-23); what the damaged index leaves in doubt is `not verified` and `photo.unverified.jpg`: `lost data`, `check`'s bit flips and `hostile` compare the files of exit 6 too |
 | 2026-12-23 | minor | `--rescue` alone gives only what a normal export skips (owner, 2026-12-23): `parts` asks both forms, the other checks `--rescue --all` |
 | 2026-12-23 | minor | Same rules (`reader-behaviour.md`), after a second review: files without checksums are said (`unchecked`), without one of two images no file is called damaged (`one-disk`), and past 100 names the list is asked, so that `big-dir` misses no file silently |
+| 2026-12-24 | minor | Only a link: how the NVMe drive is plugged in is said in `docs/development.md` now; no promise changed |

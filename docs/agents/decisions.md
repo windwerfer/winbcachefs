@@ -444,7 +444,7 @@ enclosure is a whitelisted second test drive, for speed comparisons and TRIM tes
 partitions only (`/dev/bcw-hot/nvmeN`), taken from `.devcontainer/testdrive.sh path nvme` and through
 `scripts/realdev.sh`, which uses them only when they are named. The SD card remains the correctness drive:
 its setup, its numbering and what `realdev.sh run` does by default are unchanged. The container must
-start without the NVMe drive. Mechanism and open proofs: [nvme-testdrive](nvme-testdrive.md). Extends
+start without the NVMe drive. Mechanism and open proofs: nvme-testdrive.md. Extends
 "real-device tests on the dedicated test partitions" and "`scripts/realdev.sh` hands out device paths"
 (both 2026-12-13): a partition is now named by `N` or `nvmeN`.
 
@@ -713,7 +713,7 @@ one place, `scripts/env.sh`, with `scripts/heavy.sh`. A test that then fails onl
 ## 2026-12-22 (adopted, owner): long jobs may run on a cloud computer
 
 On the owner's decision (Thomas, 2026-12-22): long jobs on pushed code may go to a cloud session that the owner creates,
-by the rules in [cloud-jobs](cloud-jobs.md). It never pushes and has no login; its answer is a report to check. Until a full run
+by the rules in cloud-jobs.md. It never pushes and has no login; its answer is a report to check. Until a full run
 there has matched one here, the local run counts. Reports to upstream are prepared in the separate folder
 `../bcachefs-upstream-reports`; nothing goes to upstream without the owner's yes.
 
