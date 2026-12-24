@@ -277,3 +277,7 @@ Entry shape:
   patch would renumber 0006 to 0024 in every document that names them.
 - 2026-12-24, session sb-repair: `bcw` exits 0 when the open repaired the superblock, with the engine's message on stderr, as for its other notes on a superblock
   it can read (`future-minor-ok`). Exit 6 says that files may be missing or wrong, and here none can be.
+- 2026-12-24, session old-inode: `bcw` looks up every inode itself (`Image::inode()`) instead of through `inode::find_by_inum()`, on clean images too: so every row
+  tests the one way there is. A test refuses the other lookups in `crates/bcw/src`.
+- 2026-12-24, session old-inode: `corpus.py` makes the image of the part `unplugged` from a killed `bc-fixture`, and takes back what the writer wrote of the
+  inodes since. Reason: whether a killed writer has written them is chance, and then the test would prove nothing; so it failed in 9 of 9 images with the old `bcw`.

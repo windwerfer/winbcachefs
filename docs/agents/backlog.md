@@ -37,8 +37,7 @@ androidbcachefs switches its image script to `bti` itself. That is that project'
 
 [G7](../gaps.md#g7-hostile-images); before the kit, because it changes `bcw.exe`.
 
-The rules: [decisions](decisions.md), 2026-12-23. First, **E17**: does `bcw` read the newest state
-of a file's size and dates on a disk that was not shut down and has a snapshot? `engine.rs` uses `inode::find_by_inum`; not tried yet. Then, in this order:
+The rules: [decisions](decisions.md), 2026-12-23. In this order:
 
 1. The advice "rescue your files first, repair only a copy" in the end of an export and in the guide. (`export --rescue` itself is done, 2026-12-24.)
 2. **An ordinary torn write often looks like damage:** with the newest flushed journal entry's checksum broken, 46 of 60

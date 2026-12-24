@@ -1,6 +1,6 @@
 # Where winbcachefs falls short of the goal
 
-> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
+> **Last reviewed:** 2026-12-16 · **Last updated:** 2026-12-24 · **Change:** minor (G7: the newest state of a file on a disk that was not shut down after a snapshot; G18: patch 0005 has a second cause, and a test through `bcw`; G17: why the bundle failed in CI on Windows; G7, G11, G12, G17, G18: details of findings in the engine are kept outside until they are reported; the manager pushes, not the owner; G2: a stack trace is empty on Windows, not a panic; G5, G7: how an export ends, and which damage it cannot see; G5, G7: `list` and `export` go on past what cannot be read; damage no longer ends with exit 0; a damaged btree root is an error or a recorded loss, a pointer to another node an error and not an endless loop; files a lost extent leaves as zeroes; G18 lists patches 0006 to 0013) · **Target:** bcachefs-tools at the pinned upstream SHA, readable on Windows
 
 Every known shortfall between this repository and "a Windows user can read a bcachefs filesystem", one
 entry each, ranked by what blocks the next phase. This is the work list agents pick from: take the
@@ -367,6 +367,11 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   message says that. With a device missing, the message says that and not "damaged", also if only a file's data
   could not be read or the filesystem did not open; the end of an export calls no file damaged then (2026-12-23), as a damaged one cannot be told from
   one on the missing disk, and asks for all image files instead of `--rescue`; a device removed from the filesystem is not missing.
+- **An older state of a file, or none, with a snapshot (2026-12-24, fixed in `bcw`; E17 in bcachefs-shared's `engine-findings.md`, which has the
+  details):** on an image that was not shut down, `bcw` missed changes made shortly before a snapshot. A file came out in its old size,
+  with its old data, date and permissions, and a new one was `not read`; if only old ones were met, the exit code was 0.
+  Now every inode is looked up in the btree with the journal's keys over it (`Image::inode()`). By reading the code, no other lookup of `bcw` is
+  concerned: names, extents, shared data and subvolumes. Test: the corpus part `unplugged`.
 - **A file as zeroes under its own name (2026-12-22, fixed for `export`):** with a lost `extents` key the place reads as a
   hole. On an image known to be damaged `export` now compares each file's extents with its inode's sector count
   (`bi_sectors`); where they differ, the file is damaged: named, not copied, and with `--rescue` a `NAME.incomplete` whose

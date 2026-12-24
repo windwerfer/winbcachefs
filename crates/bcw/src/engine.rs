@@ -443,15 +443,21 @@ fn no_checksum(fs: &Fs, k: BkeySC<'_>) -> bool {
 }
 
 impl Tree for Image {
+    /// Not by inode::find_by_inum(): as a journal is not replayed into the btrees here, that can
+    /// give an older state of the inode, or none (docs/gaps.md, G7).
     fn inode(&self, inum: SubvolInum) -> Result<InodeUnpacked> {
-        self.noted(inode::find_by_inum(self.fs(), inum))
-            .map_err(|e| {
-                engine_error(
-                    Class::Read,
-                    &format!("inode {}:{}", inum.subvol, inum.inum),
-                    &e,
-                )
-            })
+        let trans = bcachefs_kernel::btree_trans!(self.fs());
+        let found = trans.lockrestart_do(|t| {
+            let snapshot = subvolume::lookup_live(t, inum.subvol)?.snapshot();
+            inode::find_by_inum_snapshot(t, inum.inum, snapshot, BtreeIterFlags::empty())
+        });
+        self.noted(found).map_err(|e| {
+            engine_error(
+                Class::Read,
+                &format!("inode {}:{}", inum.subvol, inum.inum),
+                &e,
+            )
+        })
     }
 
     /// @name in directory @dir, if it is there.
