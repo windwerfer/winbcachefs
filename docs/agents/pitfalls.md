@@ -40,6 +40,10 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **Windows offers to format or initialise a bcachefs disk.** That erases it: say no.
 - **PowerShell for the owner's PC** is a readable `.ps1` file with every step explained, never `-EncodedCommand`.
 
+- **Wine 10.0 (Debian) dies at the start when `TMPDIR` is set,** to anything, even `/tmp` or nothing: `free(): invalid
+  pointer` or `double free or corruption`, exit 134, for `wine cmd /c ver` as for `bcw.exe`, in a new prefix too
+  (2026-12-24). It is Wine, not `bcw`. Run Wine without it (`env -u TMPDIR`); `TEMP` and `TMP` do no harm.
+
 ## This machine
 
 - **The test SSD holds `/var/tmp` and `/vm`** (since 2026-12-22: partitions 1-4 are the test partitions `nvme1` to
