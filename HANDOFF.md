@@ -20,7 +20,7 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 ## In work
 - **`export --rescue` is merged** (2026-12-24, reviewed twice, all findings fixed). Native: corpus 26653 of 26653, hostile 640 clean, 1200 damaged copies
   without a wrong file under its own name. **Waiting for `scripts/verify.sh 1`** (log `/var/tmp/bcw/full.log`); not pushed.
-- Once, with a worker's own environment instead of `scripts/env.sh`, `bcw.exe` under Wine ended with "free(): invalid pointer" in 16 of 16 kit checks. Not explained.
+- The first full gate found a Windows-only panic (a stack trace asked for in the message about a damaged node); fixed in patch 0015 (6af5f36).
 - The owner's idea, `proposed` in `../bcachefs-shared/reader-behaviour.md`: a mode "Like Linux", perhaps `--trust-index`. After the push of `--rescue`.
 - Notes for a later question to upstream: `../bcachefs-shared/one-index-copy.md`. Sent only on the owner's word.
 

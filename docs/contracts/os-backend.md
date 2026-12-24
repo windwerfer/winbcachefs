@@ -1,6 +1,6 @@
 # OS backend contract
 
-> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-19 · **Change:** minor (rule 2: stubs listed in the Windows status table) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
+> **Last reviewed:** 2026-12-13 · **Last updated:** 2026-12-24 · **Change:** minor (rule 2: an empty stack trace is no stub) · **Target:** bcachefs-tools at 66f0d49 (2026-12-15) · **Status:** draft
 
 What `fs/` needs from an OS port. Upstream selects the port in `fs/mod.rs` (lines 222–224):
 
@@ -22,6 +22,7 @@ column is a plan, to be confirmed or replaced by the spike (PORT-0-2).
 2. **A stub fails loudly.** It returns an error or logs once at `error` level naming the module
    and the call; it never reports success for work it did not do. Every stub is listed in the
    *Windows status* table below when it lands.
+   A stack trace is the exception: it is empty, since `fs/` prints one in its message about a damaged btree node.
 3. **The block backend is read-only** (SAFE-1). No module here may open a device for writing; write
    support is not planned.
 4. **No `unsafe` outside FFI.** Every `unsafe` site shows in the CI unsafe report.
@@ -80,13 +81,13 @@ read reach. Real: implemented and tested under Wine. Loud: fails with a message 
 | decompression (lz4, zlib, zstd) | real | `compress.rs` |
 | compression | loud stub (write support is not planned) | `compress.rs` |
 | write and discard bios | fail (`BLK_STS_IOERR`, `EROFS`) | `blkdev.rs` |
-| stack traces (`save_tsk`) | loud stub; symbols print as addresses | `stacktrace.rs` |
+| stack traces (`save_tsk`) | none taken: a trace is empty, not an error; symbols print as addresses | `stacktrace.rs` |
 | passphrase prompt | real: the console with echo off, or a line from a pipe or file | `prompt.rs`, `sys.rs` |
 | questions (`Prompt::put`, `answer_record`), a watch on a prompt | fail with `Unsupported`; only upstream's `src/` uses them | `prompt.rs` |
 | keyring | none by design: never finds a key | `keyring.rs` |
 
 Not reached by the image reader's read path (checked by running the corpus, G6): compression,
-writes, discards, stack traces, questions.
+writes, discards, questions.
 
 ## Not part of the contract
 
@@ -115,3 +116,4 @@ compile error in `os/windows_user`; fix the port, never `fs/`.
 | 2026-12-13 | minor | Rule 3: read-only without an end date; write support is not planned (decision 2026-12-13, the cleanup plan) |
 | 2026-12-18 | minor | Target: the pin is 66f0d49 (2026-12-15); the format range is unchanged (decision 2026-12-18) |
 | 2026-12-19 | minor | Rule 2: the *Windows status* table is the one list of stubs (decision 2026-12-19) |
+| 2026-12-24 | minor | Rule 2: stack traces are empty instead of loud; the loud stub was a panic on a damaged image (AGENTS rule 1.4, choices 2026-12-24) |

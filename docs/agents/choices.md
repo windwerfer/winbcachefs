@@ -268,3 +268,5 @@ Entry shape:
 - 2026-12-23, session rescue-fix (second review): a name that is too long with `.incomplete` or `.unverified` is cut before its ending, to 255 UTF-16 units
   on Windows and 255 bytes elsewhere, whatever the target could take; an ending of more than 32 counts as part of the name then. The list has the
   whole name before the new one. Supersedes "a name of 255 bytes: nothing is kept" above, which now holds only where the target refuses the shorter name too.
+- 2026-12-24, manager: on Windows a stack trace is empty (`save_tsk` returns 0) instead of a loud stub: `fs/` prints one in its message about a damaged
+  btree node, so the stub was a panic on a damaged image (AGENTS rule 1.4). Binding `RtlCaptureStackBackTrace` would add unsafe code for addresses nobody can read.
