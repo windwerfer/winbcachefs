@@ -154,6 +154,9 @@ Third run (2026-12-22, the same box, with the four fixes, both targets at once, 
 second run's corpus): `journal` 1330 inputs, 581 of them that corpus; `btree_node` 2898, 601 of them that
 corpus. No finding. The three inputs above no longer panic.
 
+Fourth run (2026-12-23, a cloud computer with 4 cores, at 6ba3432, 9 runs, 85 minutes together): 70,953 inputs over the five targets, no crash, time-out or
+lack of memory. The number is from its session's report; the run was not repeated here.
+
 A review of 0006 to 0009 the same day fuzzed on and damaged btree roots by hand. A root is an entry of the journal,
 or of the superblock's clean section after a clean shutdown. What it found, and what turned up while fixing it:
 

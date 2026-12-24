@@ -5,7 +5,8 @@ How a manager gives a long job to a cloud session, so that the owner's computer 
 
 ## The machine
 
-What the owner said on 2026-12-22; nothing of ours has been built there yet. Correct this section after the trial.
+Tried on 2026-12-23: the build, the native tests and 85 minutes of fuzzing ran there. Numbers, and how to set one up again: `cloud-computer.md` and
+`cloud-kit-windows/` in `../bcachefs-shared`.
 
 - 4 cores, 15 GB of memory, git, Rust, clang, Python. No Wine. The documentation promises 30 GB of disk.
 - GitHub and crates.io work; many other sites are blocked.
@@ -26,6 +27,9 @@ What the owner said on 2026-12-22; nothing of ours has been built there yet. Cor
    each byte it changes.
 
 ## Passing files
+
+The web folder of `file-exchange.md`, way C, is tested both ways (2026-12-23) and may be used whenever it is handier than the artifact below (owner,
+2026-12-23). SSH does not get out of there. No address or login goes into a repository.
 
 What all three ports know about it, a server for later included: `file-exchange.md` and `cloud-computer.md` in `../bcachefs-shared`.
 

@@ -5,9 +5,9 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 ## State
 - The reader `bcw.exe` works under Wine, in the VM and on the owner's Windows PC. Stage: pre-alpha; W1, W5 and W7
   are still `partly` on a real PC ([ROADMAP](ROADMAP.md#stage-gates)).
-- Last full gate: `scripts/verify.sh 1` on the box on 2026-12-23 at ae7ec54: 26488 of 26488 checks, hostile 640 of 640 clean, 0 wrong.
-- **Pushed by the owner on 2026-12-23:** `main` 6ba3432 and `bcachefs-test-images` a219516. That one has newer local commits
-  (engine findings): they go with the next push. The nightly canary is red until the series applies on upstream master (backlog, section 0).
+- Last full gate: `scripts/verify.sh 1` on the box on 2026-12-24 at c05b320: 26668 of 26668 checks, hostile 640 of 640 clean, 0 wrong.
+- GitHub: `main` is at 6ba3432. **Ready to push, told to the owner on 2026-12-24:** this repository; `bcachefs-test-images` is up to date there (b4fbb21).
+  The nightly canary is red until the series applies on upstream master (backlog, section 0).
 - 2026-12-23, evening: the SSD behind `/var/tmp` dropped out and the container was restarted. It is back; read in full, no error counted. Builds, the corpus
   and scratch folders are on it, commits are in this clone. If it drops out again: stop, and tell the owner.
 - The test images are pinned by `CORPUS` at 0a67790; newer rows wait in `../bcachefs-test-images` (backlog, section 1).
@@ -18,18 +18,18 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 - `scripts/manager-turn.sh` ([how](docs/agents/manager.md#taking-turns)) guards the turn: `take`, `hold`, `release`.
 
 ## In work
-- **`export --rescue` is merged** (2026-12-24, reviewed twice, all findings fixed). Native: corpus 26653 of 26653, hostile 640 clean, 1200 damaged copies
-  without a wrong file under its own name. **Waiting for `scripts/verify.sh 1`** (log `/var/tmp/bcw/full.log`); not pushed.
-- The first full gate found a Windows-only panic (a stack trace asked for in the message about a damaged node); fixed in patch 0015 (6af5f36).
+- Nothing is running. `export --rescue` is finished: reviewed twice, all findings fixed, a Windows-only panic fixed in patch 0015. Not tried on real Windows.
 - The owner's idea, `proposed` in `../bcachefs-shared/reader-behaviour.md`: a mode "Like Linux", perhaps `--trust-index`. After the push of `--rescue`.
 - Notes for a later question to upstream: `../bcachefs-shared/one-index-copy.md`. Sent only on the owner's word.
 
 ## Exact next step
-1. Read the result of `scripts/verify.sh 1`, record it (floor of `lost_data`: 5, now 10), fill in the Windows column in `reader-behaviour.md`.
-2. Tell the owner to push: `bcachefs-test-images` first. After the push the owner opens a new manager session.
-3. With the next commit on `main`: the cloud trial, its fuzzing (70,953 inputs, nothing found) and the web folder in `cloud-jobs.md` and `hardening.md`; the
-   advice "rescue your files first, repair only a copy" in the message and the guide.
-4. Then: a stick not removed safely, `bcw check`, and the [backlog](docs/agents/backlog.md), section 2 on. The cloud's next job, after the push: 640 hostile variants.
+1. The owner pushes; then a new manager session starts. Look at the CI run of that push.
+2. **E17** (backlog, section 2): is `bcw` affected? If so, fix it first: a wrong file under its own name.
+3. The advice "rescue your files first, repair only a copy" in the message and the guide; then a stick not removed safely, `bcw check`, and on in the
+   [backlog](docs/agents/backlog.md), section 2.
+4. In the Linux VM, a small test: what does `bcachefs scrub` do with a damaged index block on a single disk? Does it say so, or write it again with a valid
+   checksum? The answer goes into `reader-behaviour.md`.
+5. The cloud's next job, after the push: the 640 hostile variants natively, then a try with Wine.
    The daily look at GitHub's jobs (`scripts/ci-findings.py`) needs a timer in each new session.
 
 ## Open questions to the owner

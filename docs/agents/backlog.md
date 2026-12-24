@@ -37,9 +37,11 @@ androidbcachefs switches its image script to `bti` itself. That is that project'
 
 [G7](../gaps.md#g7-hostile-images); before the kit, because it changes `bcw.exe`.
 
-The rules: [decisions](decisions.md), 2026-12-23. In this order:
+The rules: [decisions](decisions.md), 2026-12-23. First, **E17** in the list of engine bugs (found by androidbcachefs, 2026-12-24): on a disk not shut down that has
+a snapshot, `inode::find_by_inum` can give an old inode with success, and `engine.rs` uses it. Not tried here yet; if it is so, a file has the wrong size under
+its own name. Then, in this order:
 
-1. **`export --rescue`**, strict by default: in work, branch `rescue`.
+1. The advice "rescue your files first, repair only a copy" in the end of an export and in the guide. (`export --rescue` itself is done, 2026-12-24.)
 2. **An ordinary torn write often looks like damage:** with the newest flushed journal entry's checksum broken, 46 of 60
    unclean images ended with exit 6. A trial build with the engine's option `read_entire_journal` gave exit 0 and the note
    on all 46, without a change in `fs/`. To find out first: are the listings right (compare them with the undamaged
