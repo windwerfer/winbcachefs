@@ -540,8 +540,9 @@ them after every upstream rebase and drop the ones that no longer apply.
     built on Windows: the compiler there writes the source file that an engine error names as `btree\iter.rs`, on Linux as
     `btree/iter.rs`. Since `bcw-skipped.txt` holds these errors, the list of the rows `dangling-subvol` and `drop-subvol`
     was not Linux's byte for byte. No exported file was wrong. `bcw` now writes `/` everywhere (`engine_error()`), and
-    `check-bundle` names its first failures as annotations, which need no login. Inferred from a `bcw.exe` with such names
-    made here ([pitfalls](agents/pitfalls.md#windows)); CI's own log was not read.
+    `check-bundle` names its first failures as annotations, which need no login. CI's own log was not
+    read: the cause was found with a `bcw.exe` with such names made here ([pitfalls](agents/pitfalls.md#windows)), which in
+    the Windows 11 VM passes 561 of 563 checks without the change, those two rows' exports failing, and 563 with it.
   - They skip `no_torn_reads` as `port-wine` does, though the reason is Wine's: try it there once the jobs pass.
 - **The canary goes on after a failed stage** (`.github/workflows/canary.yml`, `continue-on-error` on steps, never on
   a job): only so that the later stages, the summary and the artifact still come. Each job's last step
