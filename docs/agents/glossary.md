@@ -37,8 +37,8 @@ Use these words as defined here in docs, HANDOFF, and commit messages.
   or Windows install. Not Wine.
 - **Wine**: Userspace Windows API emulation on Linux. Good enough for
   a CLI image reader. Not a Windows kernel; cannot load WinFsp.
-- **CARGO_TARGET_DIR**: Where Rust build artifacts go. On this box,
-  `/var/tmp/bcachefs-windows-target` (root disk), never `/workspace/.../target`.
+- **CARGO_TARGET_DIR**: Where Rust build artifacts go: a directory outside the
+  repository, set by `scripts/env.sh` ([layout](layout.md#cargo_target_dir)).
 - **HANDOFF.md**: What the next manager needs: current state, exact next
   step, open questions to the owner, uncommitted work. Rewritten, at
   most 60 lines. Not a reference: decisions, choices, findings and open

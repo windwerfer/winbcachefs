@@ -11,12 +11,12 @@ virtual machine. Not raw disks, not WinFsp, not hardware ([AGENTS.md](../../AGEN
 | Media | `scripts/winvm/winvm.lock` pins the Windows 11 ISO (build 26300, en-US) and virtio-win 0.1.302 by SHA-256; `create.sh` checks both. The ISOs are fetched by hand into `/vm` |
 | Firmware | OVMF `OVMF_CODE_4M.secboot.fd` with `OVMF_VARS_4M.ms.fd` (Microsoft keys): Secure Boot on; the ISO's loader is signed by Windows Production PCA 2011, which these keys hold |
 | TPM | swtpm 0.7.1, TPM 2.0 over a socket, state in `$WINVM_DIR/tpm`. No `swtpm_setup` (not installed): swtpm makes a fresh TPM itself, without an EK certificate, which setup does not ask for. No LabConfig bypass |
-| Machine | q35, KVM, `-cpu host` with Hyper-V hints, 2 vCPUs, 4 GiB (`WINVM_MEM`, at most 6 GiB on this box), 80 GB qcow2 |
+| Machine | q35, KVM, `-cpu host` with Hyper-V hints, 2 vCPUs, 4 GiB (`WINVM_MEM`, at most 6 GiB, `WINVM_MEM_MAX` in `lib.sh`), 80 GB qcow2 |
 | Devices | Disk and DVD on q35's AHCI, network e1000e: Windows has drivers for both in the box, so setup needs no driver path and no guess at drive letters. virtio (viostor, NetKVM) would be faster; the virtio-win ISO is pinned for that switch, not used yet |
 | Network | QEMU user networking; the only forward is `127.0.0.1:2222` to the guest's port 22. The guest reaches the internet; setup no longer needs it (OpenSSH comes from the stick) |
 | Display | none; `screen.sh` saves the screen as PNG through QMP (`$WINVM_DIR/qmp.sock`) |
 
-The CPU, an i5-6300U, is not on Windows 11's CPU list; a clean install from the ISO does not check that list.
+The CPU of the computer it was built on, an i5-6300U, is not on Windows 11's CPU list; a clean install from the ISO does not check that list.
 
 ## The unattended install
 
@@ -59,9 +59,8 @@ Windows with `snapshot.sh restore clean`.
 Everything the VM writes is under `$WINVM_DIR` (default `/vm/winvm`), outside the repository: disk, keys,
 password, TPM state, logs. Never commit any of it.
 
-**The spare VM** (owner, 2026-12-16): `/vm/winvm-msi` is a second VM of the same install, built in session W2b
-with the pinned OpenSSH package, snapshot `clean`, ssh on port 2223. Every script takes it with
-`WINVM_DIR=/vm/winvm-msi WINVM_SSH_PORT=2223`. It stays, for when `/vm/winvm` is busy or broken.
+**A second VM** beside the first: give every script another directory and ssh port, for example
+`WINVM_DIR=/vm/winvm-msi WINVM_SSH_PORT=2223`.
 
 **What the VM proves:** Windows user mode on a virtual machine. It is no evidence for alpha or beta (owner,
 2026-12-16, [decisions](decisions.md)): a workflow reaches alpha only on a real Windows PC.
@@ -72,7 +71,7 @@ with the pinned OpenSSH package, snapshot `clean`, ssh on port 2223. Every scrip
 `port-windows-corpus` job does: it builds `bcw.exe` (windows-gnu, release), restores `clean`, boots, copies in
 `bcw.exe`, `scripts/corpus/` and the bundle, runs the checks in the guest, copies the counts out to RESULTS (all
 it printed to `RESULTS.log`) and stops the VM. BUNDLE comes from `scripts/port-tests.sh bundle WORK ORACLE DIR`
-on this box, or CI's `corpus-bundle` artifact.
+on Linux, or CI's `corpus-bundle` artifact.
 
 Python in the guest is Python.org's **embeddable package** for Windows amd64, pinned in `winvm.lock` by the
 SHA-256 python.org publishes on the release page (checked by hand when pinned, by the script on every run). It is
@@ -81,7 +80,7 @@ running the checks from Linux over ssh: corpus.py then runs exactly as on CI's W
 path, Windows paths, files hashed where they were written), and no second way of calling bcw.exe exists.
 
 Then, still in the same boot, `scripts/winvm/console.py` types passphrases at bcw.exe's prompt in a real
-Windows console (gaps G11): from this box over `ssh -tt`, so Windows' sshd gives the session a pseudo console
+Windows console (gaps G11): from Linux over `ssh -tt`, so Windows' sshd gives the session a pseudo console
 (ConPTY), and a local pty of ours sees what that console shows. With a pty Windows' sshd ends every session
 with status 0, so the remote is `cmd /v:on /c "... & echo bcw-exit=!errorlevel!"`. Cases: the right
 passphrase; a wrong one then the right; a wrong one then end of input (Ctrl-Z, Enter); a non-ASCII passphrase

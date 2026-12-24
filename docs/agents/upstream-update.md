@@ -13,7 +13,7 @@ at the pin and main's gates keep passing. It is not merged until every step belo
 ```sh
 git worktree add -b upstream-update /var/tmp/upd/wt main
 cd /var/tmp/upd/wt
-git clone -q /workspaces/winbcachefs/bcachefs-tools bcachefs-tools      # or a fresh clone of upstream
+git clone -q MAIN_CHECKOUT/bcachefs-tools bcachefs-tools      # or a fresh clone of upstream
 git -C bcachefs-tools fetch -q origin master
 export CARGO_TARGET_DIR=/var/tmp/upd/target GIT_PAGER=cat GIT_EDITOR=true
 OLD=$(sed -n 's/^sha=//p' UPSTREAM); NEW=$(git -C bcachefs-tools rev-parse origin/master)
