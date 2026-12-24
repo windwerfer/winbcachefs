@@ -10,14 +10,14 @@
 # Raised 2026-12-20 (W6 S2): the snapshots and snapshots-deep rows (crates/bcw-fixture).
 # Raised 2026-12-20 (W6 S3): the three damaged subvolume rows and the subvolumes goldens; hostile 640 over 20 rows.
 # Raised 2026-12-23: passes, and lost_data, the checks that lost data is said (scripts/verify.sh 1, 26488 of 26488).
-# Raised 2026-12-24: the same two, with export --rescue (scripts/verify.sh 1, 26668 of 26668).
+# Raised 2026-12-24: the same two, with export --rescue (scripts/verify.sh 1, 26668 of 26668), then with the repaired superblock (26674 of 26674).
 images = 20
 list_match = 20
 hash_match = 20
 show_super_match = 20
 refused_correctly = 1
 compressed_rows_verified = 4
-passes = 26667
+passes = 26673
 images_unchanged = 20
 old_version_rows = 6
 unclean_rows = 1
@@ -30,7 +30,7 @@ damaged_subvol = 3
 refused_future = 4
 future_compatible_read = 1
 refused_damaged = 2
-lost_data = 10
+lost_data = 11
 # Raised 2026-12-13 (cleanup session B): 576 variants over 18 rows, the encrypted ones included, all clean.
 hostile_variants = 640
 hostile_clean = 640

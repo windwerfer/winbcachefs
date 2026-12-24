@@ -5,7 +5,7 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
 ## State
 - The reader `bcw.exe` works under Wine, in the VM and on a real Windows PC. Stage: pre-alpha; W1, W5 and W7
   are still `partly` on a real PC ([ROADMAP](ROADMAP.md#stage-gates)).
-- Last full gate: `scripts/verify.sh 1` on 2026-12-24 at c05b320: 26668 of 26668 checks, hostile 640 of 640 clean, 0 wrong.
+- Last full gate: `scripts/verify.sh 1` on 2026-12-24 at 469f003: 26674 of 26674 checks, hostile 640 of 640 clean, 0 wrong.
 - GitHub: the manager pushes itself since 2026-12-24 (AGENTS.md section 4); compare with `git ls-remote origin main`. `bcachefs-test-images` is up to date there (b4fbb21).
   The nightly canary is red until the series applies on upstream master (backlog, section 0).
 - The test images are pinned by `CORPUS` at 0a67790; newer rows wait in `../bcachefs-test-images` (backlog, section 1).
