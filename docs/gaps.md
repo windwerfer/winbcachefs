@@ -196,7 +196,7 @@ bcachefs-tools at 11c35f7 (2026-12-04) and must be re-checked after a rebase.
   - Next to a btree node of extents that cannot be read, `--rescue` can lose up to 64 KiB that are good.
   - No test image has shared (reflinked) data, as the fixture writer in `bcachefs-test-images` cannot make it. So no test sees whether a damaged
     node of shared data makes a file damaged, whether `--rescue` leaves out the shared pieces it cannot read, or whether shared data without
-    checksums is counted: the code for it can be taken out and every test passes (tried 2026-12-23). The pieces `--rescue` leaves out of data without
+    checksums is counted: the code for the first two can be taken out, and the unit tests and `check`'s copies with lost data pass (tried 2026-12-23). The pieces `--rescue` leaves out of data without
     checksums are tried in no test either.
   - A killed `bcw` can leave a file of at most 1 MiB cut short under its own name, and a larger one if the target takes no
     name as long as `NAME.incomplete`, though it is cut to 255 (2026-12-23). Between the look whether a name is free and the rename, another program can take it,
