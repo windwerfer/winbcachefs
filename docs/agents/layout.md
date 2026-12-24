@@ -44,8 +44,8 @@ Three kinds of patch, in this order, so a rebase conflicts in as few places as p
    - `0002` percpu reserves address space and commits what is used;
    - `0003` percpu gives a thread's slot back without the lock (a better-design exception);
    - `0004` a journal replay is allocated at the layout its `ThinBox` frees (a fix to offer upstream, gaps G25);
-   - `0005` a superblock's read-time repair walks only the sections that fit (a fix to offer upstream, G18; needed since
-     upstream efb9417c8);
+   - `0005` a superblock's read-time repair walks only the sections that fit, and what it shortened is checked at its
+     new length (a fix to offer upstream, G18);
    - `0006`..`0013` damaged superblocks, journal entries, btree roots and pointers are refused or recorded, a cause each (gaps G7). The
      tests of `0007` to `0013` open images they make, in `src/wrappers/fs.rs`, so they run in `scripts/port-tests.sh native`
      without `-p` (CI's native job and `scripts/verify.sh 1`);
