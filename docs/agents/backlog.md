@@ -47,6 +47,11 @@ The rules: [decisions](decisions.md), 2026-12-23. In this order:
    "This stick was not removed safely. Everything saved up to 14:32 is fine.", with the time from the journal.
 3. **`bcw check`:** reads all, copies nothing.
 4. **`export --rescue --ignore-checksums`.** First find out in what pieces the engine gives out data with a wrong checksum.
+5. **Points of a review of the reader** (2026-12-25), before the next kit; a worker checked that they hold in `bcw`:
+   small files are written under their real name at once, so an export killed in between leaves a short one (`export.rs`); errors that come only with the
+   close of a file are dropped (`out.rs`, `export.rs`); the label in `show-super` reaches the terminal with its escape sequences (`lib.rs`); `export` keeps every
+   entry with its full path, memory without a bound (`judge.rs`); `cat` ignores a doubtful index; `--passphrase-file` takes the whole file and only
+   UTF-8 (`unlock.rs`); a pipe as the image hangs; `subvolumes` skips a key it cannot decode, exit 0 (`engine.rs`).
 
 ## 2b. Alpha: one kit for one run on the real Windows PC
 
@@ -56,7 +61,8 @@ Next is B1.
 ## 3. Small and independent
 
 - **Fuzzing:** the `extent` and `dirent` targets do not make the checksums again yet ([G7](../gaps.md#g7-hostile-images)). See the
-  first runs of the new `fuzz.yml` on GitHub.
+  first runs of the new `fuzz.yml` on GitHub. What the newest run found is being looked into;
+  the details are kept outside until upstream has them ([decision](decisions.md), 2026-12-24).
 - **Mounted-disk check:** `scripts/corpus/prepare_nvme.py` does not see a mounted btrfs partition
   ([pitfalls](pitfalls.md#real-devices)); it should also compare the mount's source device. With a test.
 - **Canary:** it runs on GitHub now; record a result in row CANARY-1 (`cargo xtask canary-record`).
