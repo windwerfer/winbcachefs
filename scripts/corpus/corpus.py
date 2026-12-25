@@ -783,8 +783,20 @@ def lost_wanted(a, base, btree, what, code, roots=()):
     # a lost key can leave another in sight, of a file that is gone: named as unread then
     changed = got != whole or b"\nbcw: not read: " in a.stderr
     parts = {f for f in a.files if f not in base.files and saved_from(f) != f and named(a, saved_from(f))}
-    got = got[0], {f: data for f, data in a.files.items() if f not in parts and not is_list(a, f)}
+    text = got[0]
+    if btree == "subvolumes":
+        text = b"".join(line for line in text.splitlines(True) if not cut_short(line, whole[0]))
+    got = text, {f: data for f, data in a.files.items() if f not in parts and not is_list(a, f)}
     return changed and any(got) and entries_of(got, roots) <= entries_of(whole, roots)
+
+
+def cut_short(line, listing):
+    """Whether @line of `bcw subvolumes` says that the way from the subvolume up to the root ends too early, all else in
+    it being as in the undamaged @listing: with the newest key of a subvolume lost, fs/ takes the one before, whose
+    snapshot does not have what was made in it since."""
+    m = re.fullmatch(rb"((?:\S+ ){4})\([^()]+: disconnected at \d+\.\d+\)((?:/[^/]+)*)", line.rstrip(b"\r\n"))
+    return m is not None and any(whole.startswith(m[1]) and whole[len(m[1]):].endswith(m[2])
+                                 for whole in listing.splitlines())
 
 
 def subvolume_roots(row):

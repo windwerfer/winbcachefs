@@ -369,6 +369,28 @@ class Lost(unittest.TestCase):
         self.assertTrue(self.wanted(corpus.ROOT, 6, b""))
         self.assertFalse(self.wanted(corpus.ROOT, 6, self.WHOLE), "the root was not lost")
 
+    def test_a_subvolume_whose_parent_is_in_an_older_state(self):
+        whole = b"1 - 0 0 /\n4 - 0 1 /vol\n5 ro,snapshot 4 4 /vol/x/nested-snap\n"
+        note = b"(ENOENT_bkey_type_mismatch at btree/iter.rs:329: disconnected at 2147483662.4294967290)"
+        rest = whole[:whole.index(b"5 ")]
+
+        def wanted(text, btree="subvolumes", code=6, said=True):
+            err = damaged_line(b"btrees: " + btree.encode()) if said else b""
+            return corpus.lost_wanted(answer(code, text, err=err), answer(0, whole), btree, corpus.KEY, 6, [b"vol"])
+        # `bcw`'s answer for 2 of 128 builds: the node's last set held the newest keys of subvolumes 1 and 4 alone
+        self.assertTrue(wanted(rest + b"5 ro,snapshot 4 4 " + note + b"\n"))
+        self.assertTrue(wanted(rest + b"5 ro,snapshot 4 4 " + note + b"/x/nested-snap\n"), "the names below")
+        for line in (b"5 ro,snapshot 4 4 " + note + b"/y/nested-snap", b"5 ro,snapshot 4 4 " + note + b"/snap",
+                     b"5 ro,snapshot 4 4 " + note + b"nested-snap", b"5 snapshot 4 4 " + note, b"5 ro,snapshot 1 4 " + note,
+                     b"7 ro,snapshot 4 4 " + note, b"5 ro,snapshot 4 4 ", b"5 ro,snapshot 4 4 /vol/x",
+                     b"5 ro,snapshot 4 4 (loop at 1:2)", b"5 ro,snapshot 4 4 " + note + b" /vol/x/nested-snap"):
+            self.assertFalse(wanted(rest + line + b"\n"), line)
+        cut = rest + b"5 ro,snapshot 4 4 " + note + b"\n"
+        self.assertFalse(wanted(cut, code=0, said=False), "a silent loss")
+        self.assertFalse(wanted(cut, said=False), "the damage not said")
+        self.assertFalse(wanted(cut, btree="dirents"), "only the subvolumes have such a line")
+        self.assertFalse(wanted(cut[len(rest):]), "what could be read is not given")
+
     def test_a_file_exported_to_a_wrong_directory(self):
         whole = answer(0, files={b"d/a": "1", b"b": "2"})
         for files, named, right in (({b"d/a": "1"}, (b"b",), True), ({b"d/a": "1"}, (), False),
