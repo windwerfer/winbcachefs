@@ -34,6 +34,9 @@ What broke, or will if nobody knows. Short entries: what, why, what to do. What 
 - **A locked image without a passphrase asks on the inherited stdin,** `show-super` too, and looks like a hang.
   Always give the engine a pipe or a file as stdin.
 - **Images are not byte-identical between builds** (times, UUIDs, allocation). Compare manifests, never images.
+- **Which keys lie together in a set of a btree node differs from build to build too,** so a check that damages one key can fail
+  on 1 or 2 of 100 builds with `bcw` right each time (2026-12-22, 2026-12-25). A lost key can bring back the state before
+  it, not only remove something. Try such a check on some hundred builds, and on every set of the node (`damage.break_keys`).
 
 ## Windows
 

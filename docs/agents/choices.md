@@ -283,3 +283,6 @@ Entry shape:
   inodes since. Reason: whether a killed writer has written them is chance, and then the test would prove nothing; so it failed in 9 of 9 images with the old `bcw`.
 - 2026-12-24, session old-inode: `corpus.py hostile` gets the state before a torn write by asking the same `bcw.exe` about a copy with the newest flushed entry's checksum
   broken, not from the bytes of the journal. Reason: only so can every file and date be compared; that this state itself is right is `check_journal()`'s to prove.
+- 2026-12-25, session lost-key: `LOST`'s damaged subvolume key takes a line whose path is upstream's note `(ERROR: disconnected at INODE.SNAPSHOT)`, if ID, flags and
+  parents are the undamaged line's and names after the note are the end of its path. Reason: a lost newest key brings back the one before, whose snapshot lacks
+  what was made since; exit 6 and the damage said are wanted as before. Not chosen: to go on to the next set, which would leave this answer unjudged.
