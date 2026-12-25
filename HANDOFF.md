@@ -17,16 +17,19 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   2026-12-24, issue 1312 of bcachefs-tools. Look for an answer daily; only the owner answers; the next report waits for it.
 
 ## In work
-Since the evening of 2026-12-25; the review's findings: `../bcachefs-shared/windows-setup/resume-2026-12-25.md`.
+Paused on 2026-12-25 at 18:32 at the usage limit; both workers were stopped, nothing is lost. The review's findings: `../bcachefs-shared/windows-setup/resume-2026-12-25.md`.
 
-- Branch `torn-write` (`/var/tmp/torn-write/wt`), a worker: the note "This disk was not removed safely"; the proof of patch 0014, open test failures, documents.
-- Branch `join` (`/var/tmp/join/wt`), a worker: `kit` and `bcw check` together; fixes the cases in which `check` said "no damage found" without knowing it.
-- Branch `kit` (`/var/tmp/kit/wt`), the manager: the alpha kit, B1 to B3 done and reviewed, tried in the VM cut to three rows; only documents are left to commit.
-- The cloud computer: what the newest fuzz run on GitHub found (backlog, section 3); its report is read with `list_events`.
+- Branch `torn-write` (`/var/tmp/torn-write/wt`): the note "This disk was not removed safely". The native tests pass now (`jobs2.log` there); what made the first run
+  abort is not written down yet. Open: the proof of patch 0014 (`@@PROOF@@` in gaps), `p/flips1`, the gates. Its newest commit is "wip", documents only: `git reset --soft HEAD~1`.
+- Branch `join` (`/var/tmp/join/wt`): `kit` and `bcw check` together, clean; eight commits fix what the review found. Open: the last measurement of the rare abort
+  (`abort2.log`), `corpus.py check` under Wine, the gates, the worker's report. It stands on 10da564; `kit` has one newer commit, documents only.
+- Branch `kit` (`/var/tmp/kit/wt`): the alpha kit, B1 to B3 done and reviewed, tried in the VM cut to three rows, documents committed. Finished until the merge.
+- The cloud computer: what the newest fuzz run on GitHub found; it has a draft fix and fuzzes it for an hour. Its report is read with `list_events`; check it here first.
+  Its next job: what the patch series needs on upstream's newest code (backlog, section 0).
 - The branches `advice` and `check` are contained in the others; delete them after the merge.
 
 ## Exact next step
-1. Review `torn-write` (patch 0014, the reader) and the fixes on `join`, by workers that did not write them.
+1. Finish both branches (one worker each, briefed from the lines above). Review `torn-write` (patch 0014, the reader) and the fixes on `join`, by workers that did not write them.
 2. All of it together on one branch, the review points of backlog section 2 on top, one `scripts/verify.sh 1`, merge, push, look at the CI.
 3. **The alpha kit** ([plan](docs/agents/plan-alpha-kit.md)) built from the merged commit, passed in the VM; then tell the owner, who runs it once on the real Windows PC.
 4. Then `--rescue --ignore-checksums` and a progress display ([backlog](docs/agents/backlog.md), section 2); the series on upstream's master (section 0).
