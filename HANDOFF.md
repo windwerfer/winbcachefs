@@ -17,25 +17,27 @@ Current state only, at most 60 lines, rewritten by the manager. History is in gi
   2026-12-24, issue 1312 of bcachefs-tools. Look for an answer daily; only the owner answers; the next report waits for it.
 
 ## In work
-Paused on 2026-12-25 at 18:32 at the usage limit; both workers were stopped, nothing is lost. The review's findings: `../bcachefs-shared/windows-setup/resume-2026-12-25.md`.
+Paused in the night to 2026-12-26 before the usage limit; no worker runs, nothing is lost.
 
-- Branch `torn-write` (`/var/tmp/torn-write/wt`): the note "This disk was not removed safely". The native tests pass now (`jobs2.log` there); what made the first run
-  abort is not written down yet. Open: the proof of patch 0014 (`@@PROOF@@` in gaps), `p/flips1`, the gates. Its newest commit is "wip", documents only: `git reset --soft HEAD~1`.
-- Branch `join` (`/var/tmp/join/wt`): `kit` and `bcw check` together, clean; eight commits fix what the review found. Open: the last measurement of the rare abort
-  (`abort2.log`), `corpus.py check` under Wine, the gates, the worker's report. It stands on 10da564; `kit` has one newer commit, documents only.
-- Branch `kit` (`/var/tmp/kit/wt`): the alpha kit, B1 to B3 done and reviewed, tried in the VM cut to three rows, documents committed. Finished until the merge.
-- The cloud computer: what the newest fuzz run on GitHub found; it has a draft fix and fuzzes it for an hour. Its report is read with `list_events`; check it here first.
-  Its next job: what the patch series needs on upstream's newest code (backlog, section 0).
+- Branch `join` (`/var/tmp/join/wt`, d4efb37): `kit` (but for its last commit, documents) and `bcw check`, with the fixes for what a review found. **Finished, gates passed**: `corpus.py check`
+  26808 of 26808 under Wine. Not reviewed again yet. A one-line change waits in `/var/tmp/join/count.patch` for the owner (question 1).
+- Branch `torn-write` (`/var/tmp/torn-write/wt`): the note "This disk was not removed safely". Agreed with the macOS port: one journal flush lost is the note and exit 0, more is damage, exit 6.
+  Open: read the last trials (`jobs5.log`, `jobs6.log`, `p/`), the documents (its newest commit is "wip": `git reset --soft HEAD~1`; a placeholder for the proof may still stand in gaps), the gates.
+- Branch `kit` (`/var/tmp/kit/wt`): finished until the merge.
+- The cloud computer is idle. Its report on the superblock: E21 to E24 in `../bcachefs-shared/engine-findings.md`, draft fixes to be tried here.
 - The branches `advice` and `check` are contained in the others; delete them after the merge.
 
 ## Exact next step
-1. Finish both branches (one worker each, briefed from the lines above). Review `torn-write` (patch 0014, the reader) and the fixes on `join`, by workers that did not write them.
-2. All of it together on one branch, the review points of backlog section 2 on top, one `scripts/verify.sh 1`, merge, push, look at the CI.
+1. Finish `torn-write`. Then its review, by a fresh worker, on images, with the list in `/var/tmp/torn-write/review-points.md` (journals of more than 32 buckets above all). The fixes on `join`
+   get a review of their own.
+2. Both on one branch (they conflict in `engine.rs`, `lib.rs`, `report.rs`, `tests/read_only.rs`, `corpus.py`), then the review points of backlog section 2, one `scripts/verify.sh 1`, merge, push, look at the CI.
 3. **The alpha kit** ([plan](docs/agents/plan-alpha-kit.md)) built from the merged commit, passed in the VM; then tell the owner, who runs it once on the real Windows PC.
-4. Then `--rescue --ignore-checksums` and a progress display ([backlog](docs/agents/backlog.md), section 2); the series on upstream's master (section 0).
+4. The cloud's next job: what the patch series needs on upstream's newest code (backlog, section 0). Then `--rescue --ignore-checksums` and a progress display (section 2).
 
 ## Open questions to the owner
-1. Not urgent: which drive replaces the retired first test drive as the correctness drive?
+1. A file whose count of sectors does not fit what is there, on an image with no other damage: call it damaged (exit 6)? The contract says exit 0 today. Recommended: yes.
+2. May `/var/tmp/review-loop`, `review-rescue` and `review-fuzz` (old reviews, about 53 GB) be deleted, after a look for unsaved work?
+3. Not urgent: which drive replaces the retired first test drive as the correctness drive?
 
 ## Uncommitted work
 None.
