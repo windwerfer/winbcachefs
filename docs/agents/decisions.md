@@ -757,3 +757,10 @@ every earlier entry.
 On the owner's decision (Thomas, 2026-12-24). The shared list of findings in upstream's engine is no longer kept in `bcachefs-test-images`, which is public:
 upstream hears of a finding from us first, not by chance. One report at a time, sent by the owner. The fixes stay in `patches/`. Our public
 texts say what we did and saw, without judging upstream's work. Supersedes the place named in "engine bugs are shared through one file" (2026-12-22).
+
+## 2026-12-26 (adopted, owner): a file whose recorded space does not fit its data is damaged
+
+On the owner's decision (Thomas, 2026-12-26). The inode counts the sectors its file uses. If the extents hold another number, the file is damaged, also on an
+image with no other damage: an error (exit 6) **and** a message to the user. By default it is not copied; `--rescue` gives what is there. Upstream's `fsck`
+calls the difference an error too. An inode marked as having an unsure count (`i_sectors_dirty`) is excepted. Changes the row "8 sectors too many" in the
+[test-images contract](../contracts/test-images.md), which said exit 0; the contract changes in the commit that changes `bcw`.
